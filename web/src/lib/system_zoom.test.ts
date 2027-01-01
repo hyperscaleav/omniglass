@@ -526,3 +526,27 @@ describe("a slot that holds child systems", () => {
     expect(alarmRows(whole, SEEDED_LEVELS).find((r) => r.id === "al-kid")!.where).toBe("in Room Half");
   });
 });
+
+// A name is unique only within a location, so two systems in one can share it.
+describe("two member systems of one name", () => {
+  const slotted = uuidFor("sz-av-a");
+  const loose = uuidFor("sz-av-b");
+  const other = uuidFor("sz-av-c");
+  const member = (id: string, slot?: string) => ({ kind: "system", id, name: "av", health: "healthy", outside_slot: !slot, slot, alarms: [] });
+  const report = {
+    health: "healthy",
+    members: [member(slotted, "audio"), member(loose), member(other)],
+    slots: [{ name: "audio", label: "Audio", quorum: 1, satisfying: 1, healthy: 1, short: 0, active: true, impaired: false, assigned_to: ["av"] }],
+  } as unknown as FleetHealth;
+  const decl = [{ name: "audio", quorum: 1, holds: "systems", assigned_to: ["av"], positions: [1], understaffed: 0 }] as unknown as EffectiveSlot[];
+  const zoom = () => systemZoomVM(report, decl, view, uuidFor("sz-sys"));
+
+  it("links the slot to the one that fills it", () => {
+    expect(zoom().unconditional[0].occupants.map((o) => o.systemId)).toEqual([slotted]);
+  });
+
+  it("gives each one with no slot its own row", () => {
+    const cards = componentCards(zoom()).cards.filter((c) => c.systemId !== undefined);
+    expect(cards.map((c) => [c.systemId, c.noSlot, c.slots.length])).toEqual([[slotted, false, 1], [loose, true, 0], [other, true, 0]]);
+  });
+});

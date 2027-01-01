@@ -750,8 +750,8 @@ func (p *PG) assignSlotOnce(ctx context.Context, actorID, systemName, slotName, 
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit assign slot: %w", err)
 	}
-	for i := range made {
-		p.rejudgePortRules(ctx, &made[i])
+	if len(made) > 0 {
+		p.settleEvents(ctx)
 	}
 	return nil
 }
@@ -1025,16 +1025,17 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	}
 	// The system's members moved: its calc rules recompute on the next tick.
 	// Its standard rules read its members and slots (#3207).
-	if err := p.markSystemsChanged(ctx, tx, sys.ID); err != nil {
+	kind := changedSlots
+	if service {
+		kind = changedMembers // no calc rule reads a service
+	}
+	if err := p.rerunRules(ctx, tx, dataChange{kind: kind, systems: []string{sys.ID}}); err != nil {
 		return nil, err
 	}
 	if service {
-		// No calc rule reads a service that only serves the system, and its own
+		// A service that only serves the system: its own
 		// health is not this system's to move.
 		return nil, p.recomputeOrDefer(ctx, tx, deferred, nil, []ownerRef{{ID: sys.ID, Name: sys.Name}})
-	}
-	if err := markSystemCalcRules(ctx, tx, sys.ID); err != nil {
-		return nil, err
 	}
 	made, err := p.applyWires(ctx, tx, actorID, sys.ID, wires, nil)
 	if err != nil {
@@ -1140,10 +1141,7 @@ func (p *PG) UnassignSlot(ctx context.Context, actorID, systemName, slotName, co
 	}
 	// The system's members moved: its calc rules recompute on the next tick.
 	// Its standard rules read its members and slots (#3207).
-	if err := p.markSystemsChanged(ctx, tx, sys.ID); err != nil {
-		return err
-	}
-	if err := markSystemCalcRules(ctx, tx, sys.ID); err != nil {
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedSlots, systems: []string{sys.ID}}); err != nil {
 		return err
 	}
 	// The assignment row is already gone, so walking the component's assignments

@@ -333,7 +333,10 @@ func (p *PG) beforeComponentDelete(ctx context.Context, tx pgx.Tx, actorID strin
 	if err := p.noteServiceGone(ctx, tx, before.ID); err != nil {
 		return err
 	}
-	return p.markSystemsChanged(ctx, tx, systems...)
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: systems}); err != nil {
+		return err
+	}
+	return p.portsGoWith(ctx, tx, before.ID)
 }
 
 // refuseOwnedEndpoints is a *ComponentHasEndpointsError when any endpoint still
@@ -767,7 +770,7 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 	}
 	if spec.SystemName != nil {
 		// The system's rules read every component in it (#3696).
-		if err := p.markSystemsChanged(ctx, tx, sysID); err != nil {
+		if err := p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: []string{sysID}}); err != nil {
 			return nil, err
 		}
 	}

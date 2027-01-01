@@ -379,7 +379,7 @@ func locationChildren(ctx context.Context, q querier, ids []string) ([]locationC
 			         where sd.property_type_id = (select id from health) and sd.system_id = s.id
 			           and sd.instance = '' and sd.provenance = 'calculated'
 			         order by sd.id desc limit 1) as row_id
-			from system s where s.location_id = any($1::uuid[])
+			from system s where s.location_id = any($1::uuid[]) and `+countedAtItsPlace+`
 			union all
 			select c.parent_id, c.id, true,
 			       (select ld.id from property ld

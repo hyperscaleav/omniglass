@@ -8389,6 +8389,17 @@
       "name": "eval_key",
       "type": "text",
       "nullable": false
+     },
+     {
+      "name": "evaluate_anyway",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     },
+     {
+      "name": "lost_ports",
+      "type": "ARRAY",
+      "nullable": true
      }
     ]
    },
@@ -9416,6 +9427,16 @@
      {
       "name": "health_transition_owner_kind_check",
       "expr": "CHECK ((owner_kind = ANY (ARRAY['component'::text, 'system'::text, 'location'::text, 'fleet'::text])))"
+     }
+    ]
+   },
+   "location_health_recount_due": {
+    "columns": [
+     {
+      "name": "location_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
      }
     ]
    },

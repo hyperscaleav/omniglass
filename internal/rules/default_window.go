@@ -12,7 +12,7 @@ import (
 
 // The default window (#3172, epic #3103): an input naming `window: default`
 // reads its owner's default window, a json variable resolved through the
-// fleet variable cascade (platform, location tree, system tree, component
+// fleet variable cascade (platform, location tree, the system, component
 // tree; the most specific binding wins), so one window is set for the
 // platform and overridden where it differs, and no rule is edited to change
 // it. The storage layer resolves it at compute time; this is its pure half.

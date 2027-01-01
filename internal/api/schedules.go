@@ -350,7 +350,7 @@ func registerServiceHoursOwnerRoutes(api huma.API, a *authenticator, gw storage.
 		Method:      http.MethodGet,
 		Path:        base + "/effective-service-hours",
 		Summary:     "Effective service hours for a " + kind,
-		Description: "Resolves the service hours that apply to this " + kind + " and where the service hours were set: its own service hours, else the nearest above it (a system: the systems it sits inside, then the location it is at and the locations above), else the platform's. Also every service hours setting it shadows, and whether this " + kind + " has one of its own. A location the caller may not read is left unnamed; its service hours still apply. Gated by " + resource + ":read; the " + kind + " must be in the caller's read scope.",
+		Description: "Resolves the service hours that apply to this " + kind + " and where the service hours were set: its own service hours, else the nearest above it (a system: the location it is at and the locations above), else the platform's. Also every service hours setting it shadows, and whether this " + kind + " has one of its own. A location the caller may not read is left unnamed; its service hours still apply. Gated by " + resource + ":read; the " + kind + " must be in the caller's read scope.",
 	}, resource, "read"), func(ctx context.Context, in *struct {
 		Name string `path:"name" doc:"The name, uuid or dotted address"`
 	}) (*effectiveServiceHoursOutput, error) {

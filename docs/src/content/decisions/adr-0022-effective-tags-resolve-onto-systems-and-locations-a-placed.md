@@ -14,7 +14,8 @@ summary: "Directory rows carry batch-resolved effective tags; effective resoluti
   which previously only components resolved: a **location** resolves `global` plus its own location tree; a **system**
   resolves `global`, its own system tree, **and the location it is placed at** (its `location_id` tree). A placed
   system therefore inherits its location's tags (a system in a PCI building surfaces `compliance: pci`), consistent
-  with how a component picks up its own `location_id`. A component is unchanged (the full four-band arc). The resolver
+  with how a component picks up its own `location_id`. (**Amended (#4569):** a system takes nothing from the
+  systems around it. Its system band is the system itself, [ADR-4569](/developer/architecture/decisions/adr-4569/).) A component is unchanged (the full four-band arc). The resolver
   is **scopeless by contract**: the list query has already filtered the ids to the caller's read scope, so the batch
   adds no per-id check, matching the existing `rowActions` batch. Winners only in the column; provenance (which scope a
   value came from) stays in the per-entity effective-tags detail view.

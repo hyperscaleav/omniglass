@@ -252,6 +252,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"related_candidate":                 {Shape: ShapeIDOnly, Reason: "a recent event a related_to rule may still link (#4198), pruned once past every rule's time limit; never named"},
 	"related_state":                     {Shape: ShapeIDOnly, Reason: "one row, how far the related_to pass has read and under which version of the rules (#4198); never named"},
 	"alarm_root_recheck_due":            {Shape: ShapeIDOnly, Reason: "a component whose dependency was removed or changed (#3663), or whose alarm's root got a root of its own (#3741), or whose alarm was a root and got one (#4132), so the quiet alarms on and below it are checked again, or whose alarm's check for a cause failed (#4413), so it is run again; the sweep's work list, never named"},
+	"location_health_recount_due":       {Shape: ShapeIDOnly, Reason: "a location the #4569 upgrade listed to have its health recounted once at boot (#4061); a work list, never named"},
 	"health_recompute_due":              {Shape: ShapeIDOnly, Reason: "a component whose health cause moved under a write that must not wait on its health locks (#3102); the sweep's work list, never named"},
 	"health_transition":                 {Shape: ShapeIDOnly, Reason: "one change to an owner's health (#4170), keyed by its own id, which orders them; read as the owner's history, never named"},
 	"component_event_rule_firing":       {Shape: ShapeIDOnly, Reason: "one place a rule is firing, keyed by rule, component and instance; nothing addresses it by name"},

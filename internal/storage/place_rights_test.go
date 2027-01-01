@@ -90,7 +90,10 @@ func TestAMoveCountsEverythingThatComesAlong(t *testing.T) {
 	t.Parallel()
 	r := newPlaceRig(t)
 	r.system("wing", "here-b", "")
+	// With no location of its own, as one cleared since it was made (#4569),
+	// closet is still reached through wing, so it comes along.
 	r.system("closet", "", "wing")
+	r.unplace("closet")
 	r.component("amp", "", "", "closet")
 	r.component("card", "", "amp", "")
 	// Inside amp, with a location of its own: a role on a location reaches it
@@ -610,4 +613,10 @@ func TestABatchRunsAgainWhenItDeadlocksWithAMove(t *testing.T) {
 	if n != 2 {
 		t.Errorf("the batch made %d components, want 2", n)
 	}
+}
+
+// unplace clears a system's stored location.
+func (r *placeRig) unplace(name string) {
+	r.t.Helper()
+	mustExec(r.t, r.conn, `update system set location_id = null where name = $1`, name)
 }

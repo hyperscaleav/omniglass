@@ -207,7 +207,7 @@ func (p *PG) SetSystemConnectionChoice(ctx context.Context, actorID, systemName,
 			return nil, err
 		}
 		if before != after {
-			if moved, err = moveToChoice(ctx, tx, actorID, sys.ID, line.ID, sc); err != nil {
+			if moved, err = p.moveToChoice(ctx, tx, actorID, sys.ID, line.ID, sc); err != nil {
 				return nil, err
 			}
 		}
@@ -232,8 +232,8 @@ func (p *PG) SetSystemConnectionChoice(ctx context.Context, actorID, systemName,
 	if err != nil {
 		return nil, p.orSystemGone(ctx, err, systemName, read, action)
 	}
-	for i := range moved {
-		p.rejudgePortRules(ctx, &moved[i])
+	if len(moved) > 0 {
+		p.settleEvents(ctx)
 	}
 	return out, nil
 }
@@ -242,7 +242,7 @@ func (p *PG) SetSystemConnectionChoice(ctx context.Context, actorID, systemName,
 // inside tx. A line whose positions are not both filled has nothing to move.
 // Every right is checked first, and a connection that cannot be made refuses
 // the write, so a system never gives one up for one it does not get.
-func moveToChoice(ctx context.Context, tx pgx.Tx, actorID, systemID, lineID string, sc ConnectionScopes) ([]Relationship, error) {
+func (p *PG) moveToChoice(ctx context.Context, tx pgx.Tx, actorID, systemID, lineID string, sc ConnectionScopes) ([]Relationship, error) {
 	wires, err := readWires(ctx, tx, systemID, nil, true)
 	if err != nil {
 		return nil, err
@@ -258,7 +258,7 @@ func moveToChoice(ctx context.Context, tx pgx.Tx, actorID, systemID, lineID stri
 		return nil, err
 	}
 	if choices[lineID].NotWired {
-		return letGoOfLine(ctx, tx, actorID, systemID, lineID, sc)
+		return p.letGoOfLine(ctx, tx, actorID, systemID, lineID, sc)
 	}
 	if w == nil || w.settled() {
 		return nil, nil
@@ -271,7 +271,7 @@ func moveToChoice(ctx context.Context, tx pgx.Tx, actorID, systemID, lineID stri
 	}
 	var moved []Relationship
 	if w.Claimed != nil {
-		ended, err := releaseClaim(ctx, tx, actorID, systemID, w.Claimed.ID)
+		ended, err := p.releaseClaim(ctx, tx, actorID, systemID, w.Claimed.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -279,7 +279,7 @@ func moveToChoice(ctx context.Context, tx pgx.Tx, actorID, systemID, lineID stri
 			moved = append(moved, *ended)
 		}
 	}
-	made, err := connectWire(ctx, tx, actorID, systemID, *w)
+	made, err := p.connectWire(ctx, tx, actorID, systemID, *w)
 	if errors.Is(err, ErrConnectionExists) || errors.Is(err, ErrConnectionLoop) {
 		// Going back with nothing given up is never stuck: what is there stays,
 		// and the system's row says how it differs.
@@ -302,7 +302,7 @@ func moveToChoice(ctx context.Context, tx pgx.Tx, actorID, systemID, lineID stri
 
 // letGoOfLine gives up what the system holds for a line it says is not wired
 // here, whether or not its positions are filled now.
-func letGoOfLine(ctx context.Context, tx pgx.Tx, actorID, systemID, lineID string, sc ConnectionScopes) ([]Relationship, error) {
+func (p *PG) letGoOfLine(ctx context.Context, tx pgx.Tx, actorID, systemID, lineID string, sc ConnectionScopes) ([]Relationship, error) {
 	var c wiredCable
 	err := tx.QueryRow(ctx, `select c.id::text, c.kind, c.from_component_id::text, coalesce(c.from_port, ''), c.to_component_id::text, coalesce(c.to_port, '')
 		from connection_claim m join connection_relationship c on c.id = m.connection_id
@@ -321,7 +321,7 @@ func letGoOfLine(ctx context.Context, tx pgx.Tx, actorID, systemID, lineID strin
 	if err := lockWires(ctx, tx, nil, gives); err != nil {
 		return nil, err
 	}
-	ended, err := releaseClaim(ctx, tx, actorID, systemID, c.ID)
+	ended, err := p.releaseClaim(ctx, tx, actorID, systemID, c.ID)
 	if err != nil || ended == nil {
 		return nil, err
 	}

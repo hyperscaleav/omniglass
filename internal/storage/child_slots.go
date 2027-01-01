@@ -312,7 +312,7 @@ func (p *PG) assignChildOnce(ctx context.Context, actorID, systemName, slotName,
 		return err
 	}
 	// The parent's slot gained a member its rules read: it is due.
-	if err := p.markSystemsChanged(ctx, tx, sys.ID); err != nil {
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: []string{sys.ID}}); err != nil {
 		return err
 	}
 	if err := p.recomputeChain(ctx, tx, nil, []ownerRef{{ID: sys.ID, Name: sys.Name}}, nil); err != nil {
@@ -386,7 +386,7 @@ func (p *PG) unassignChildOnce(ctx context.Context, actorID, systemName, slotNam
 	if err := p.clearReplacedTx(hctx, tx, actorID, sys.ID, child.ID); err != nil {
 		return err
 	}
-	if err := p.markSystemsChanged(ctx, tx, sys.ID); err != nil {
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: []string{sys.ID}}); err != nil {
 		return err
 	}
 	deferred.systems.add(ownerRef{ID: sys.ID, Name: sys.Name})
@@ -553,11 +553,11 @@ func (p *PG) releaseFills(ctx context.Context, tx pgx.Tx, actorID, column, fille
 	}
 	slices.Sort(parents)
 	parents = slices.Compact(parents)
-	if err := p.markSystemsChanged(ctx, tx, parents...); err != nil {
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: parents}); err != nil {
 		return err
 	}
 	slices.Sort(staffed)
-	return markSystemCalcRules(ctx, tx, slices.Compact(staffed)...)
+	return p.rerunRules(ctx, tx, dataChange{kind: changedStaffing, systems: slices.Compact(staffed)})
 }
 
 // markParentsOfFaults marks due each parent whose slot holds one of systems
@@ -625,15 +625,18 @@ func childStandardAccepted(ctx context.Context, q querier, childID string, stand
 	return false, nil
 }
 
-// healthChildMembers is the children filling a system's slots that sysRead
-// admits, for its health report (#3657): each with its health by its open
-// alarms (what its slot counts), the slot it fills and those alarms.
+// healthChildMembers is the systems in a system that sysRead admits, for its
+// health report (#3657): each with its health by its open alarms (what a slot
+// counts), the slot it fills and those alarms. One in no slot counts for
+// nothing (#4569).
 func (p *PG) healthChildMembers(ctx context.Context, q txQuerier, systemID string, sysRead scope.Set) ([]HealthMember, error) {
 	f := newReadFilter(systemTable, sysRead, 2)
 	rows, err := q.Query(ctx, f.With+`
-		select cs.id::text, cs.name, r.name from `+fillRows+` ra
-		join system cs on cs.id = ra.child_system_id join system_slot r on r.id = ra.slot_id
-		where ra.system_id = $1::uuid and `+f.Pred("cs.id")+`
+		select cs.id::text, cs.name, coalesce(r.name, '') from membership_relationship m
+		join system cs on cs.id = m.upstream_system_id
+		left join slot_fill ra on ra.membership_relationship_id = m.id
+		left join system_slot r on r.id = ra.slot_id
+		where m.downstream_system_id = $1::uuid and m.ended_at is null and `+f.Pred("cs.id")+`
 		order by cs.name, cs.id`, append([]any{systemID}, f.Args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: child members of %s: %w", systemID, err)
@@ -646,6 +649,7 @@ func (p *PG) healthChildMembers(ctx context.Context, q txQuerier, systemID strin
 			rows.Close()
 			return nil, fmt.Errorf("storage: scan child member: %w", err)
 		}
+		m.OutsideSlot = m.Slot == ""
 		out = append(out, m)
 		ids = append(ids, m.ID)
 	}

@@ -1842,7 +1842,7 @@ export type CreatedComponentBody = {
 };
 
 /**
- * The resolved effective tags (key -> winning value) that cascade onto this system (platform, its location, its system tree); for the Tags column.
+ * The resolved effective tags (key -> winning value) that cascade onto this system (platform, its location, the system itself); for the Tags column.
  */
 export type SystemBodyEffectiveTags = {[key: string]: string};
 
@@ -1853,7 +1853,7 @@ export type SystemBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * The scope-aware actions the caller may perform on this row (create a child, update, delete); a UI hint, the server still enforces.
+     * The scope-aware actions the caller may perform on this row (create a child, update, delete, and move, which takes system:move); a UI hint, the server still enforces.
      * @nullable
      */
   actions?: string[] | null;
@@ -1867,7 +1867,7 @@ export type SystemBody = {
      * @nullable
      */
   components?: CreatedComponentBody[] | null;
-  /** The resolved effective tags (key -> winning value) that cascade onto this system (platform, its location, its system tree); for the Tags column. */
+  /** The resolved effective tags (key -> winning value) that cascade onto this system (platform, its location, the system itself); for the Tags column. */
   effective_tags?: SystemBodyEffectiveTags;
   /**
      * On a create given slots: the standard's slots it left empty and understaffed, those given no product and every slot of a choice's alternate not chosen. Absent on every other answer
@@ -7691,7 +7691,7 @@ export type HealthAlarmBody = {
 };
 
 /**
- * What the member is: a component, or a child system that fills a slot holding systems
+ * What the member is: a component, or a child system
  */
 export type HealthMemberBodyKind = typeof HealthMemberBodyKind[keyof typeof HealthMemberBodyKind];
 
@@ -7711,10 +7711,10 @@ export type HealthMemberBody = {
   health: string;
   /** The member's uuid: a component's, or a child system's */
   id: string;
-  /** What the member is: a component, or a child system that fills a slot holding systems */
+  /** What the member is: a component, or a child system */
   kind: HealthMemberBodyKind;
   name: string;
-  /** True when the member fills no slot in this system. Nothing covers for it, so an alarm on it that means outage or degraded counts against the system through the shipped rules */
+  /** True when the member fills no slot in this system. Nothing covers for such a component, so an alarm on it that means outage or degraded counts against the system through the shipped rules. A child system in no slot never affects this system's health */
   outside_slot: boolean;
   /** The name of the slot the member fills in this system (as slots[].name); absent when outside_slot */
   slot?: string;
@@ -7927,10 +7927,8 @@ export type FleetSystemBody = {
   /** The system's uuid, the address a renderer navigates by */
   id: string;
   label: string;
-  /** The uuid of the location this system is at: its own or, when it has none, that of the nearest system above it that has one (location_inherited says so). Absent when neither has one, or when the caller may not read the location (above then says where it is) */
+  /** The uuid of the location this system is at, its own. Absent when it has none, or when the caller may not read the location (above then says where it is) */
   location?: string;
-  /** True when the system has no location of its own, and location or above is where the system it belongs to is. Absent otherwise */
-  location_inherited?: boolean;
   name: string;
 };
 
@@ -8948,6 +8946,25 @@ export type ListMeSessionsOutputBody = {
   readonly $schema?: string;
   /** @nullable */
   sessions: SessionBody[] | null;
+};
+
+export type MemberSystemBody = {
+  /** The system's uuid. Absent where the caller may not read it (system:read), who sees its name and label alone */
+  id?: string;
+  /** The system's label; absent when it has none */
+  label?: string;
+  /** Name of the system */
+  name: string;
+  /** The slot it fills in the outer system; absent when it fills none */
+  slot?: string;
+};
+
+export type ListMemberSystemsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  members: MemberSystemBody[] | null;
+  system: string;
 };
 
 /**
@@ -26827,7 +26844,7 @@ export const getEffectiveLocationServiceHoursUrl = (name: string,) => {
 }
 
 /**
- * Resolves the service hours that apply to this location and where the service hours were set: its own service hours, else the nearest above it (a system: the systems it sits inside, then the location it is at and the locations above), else the platform's. Also every service hours setting it shadows, and whether this location has one of its own. A location the caller may not read is left unnamed; its service hours still apply. Gated by location:read; the location must be in the caller's read scope.
+ * Resolves the service hours that apply to this location and where the service hours were set: its own service hours, else the nearest above it (a system: the location it is at and the locations above), else the platform's. Also every service hours setting it shadows, and whether this location has one of its own. A location the caller may not read is left unnamed; its service hours still apply. Gated by location:read; the location must be in the caller's read scope.
  * @summary Effective service hours for a location
  */
 export const effectiveLocationServiceHours = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<effectiveLocationServiceHoursResponse> => {
@@ -34923,7 +34940,7 @@ export const getUpdateSystemUrl = (name: string,) => {
 }
 
 /**
- * Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released otherwise (a released component stays a member; a released system stops being one, since a system is a member only while it fills a slot; a released service keeps its link). A service linked to the system then fills the one open slot of the new standard that asks for it. Clearing the standard releases every inherited assignment. Admission: a change to a standard whose calc rules the system does not already run carries them onto the calc tick, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings, and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by system:update; read and update scopes drive the 404 versus 403 split. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
+ * Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released otherwise (a released component stays a member; a released system stops being one, since the slot is what made it a member; a released service keeps its link). A service linked to the system then fills the one open slot of the new standard that asks for it. Clearing the standard releases every inherited assignment. Admission: a change to a standard whose calc rules the system does not already run carries them onto the calc tick, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings, and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by system:update; read and update scopes drive the 404 versus 403 split. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
  * @summary Update a system
  */
 export const updateSystem = async (name: string,
@@ -35291,7 +35308,7 @@ export const getEffectiveSystemServiceHoursUrl = (name: string,) => {
 }
 
 /**
- * Resolves the service hours that apply to this system and where the service hours were set: its own service hours, else the nearest above it (a system: the systems it sits inside, then the location it is at and the locations above), else the platform's. Also every service hours setting it shadows, and whether this system has one of its own. A location the caller may not read is left unnamed; its service hours still apply. Gated by system:read; the system must be in the caller's read scope.
+ * Resolves the service hours that apply to this system and where the service hours were set: its own service hours, else the nearest above it (a system: the location it is at and the locations above), else the platform's. Also every service hours setting it shadows, and whether this system has one of its own. A location the caller may not read is left unnamed; its service hours still apply. Gated by system:read; the system must be in the caller's read scope.
  * @summary Effective service hours for a system
  */
 export const effectiveSystemServiceHours = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<effectiveSystemServiceHoursResponse> => {
@@ -35396,7 +35413,7 @@ export const getGetSystemHealthUrl = (name: string,
 }
 
 /**
- * The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Each is raised by a system event rule bound to the system, its standard or the platform; GET /system-event-rules lists the shipped ones, which pass the faults of its components and services up to it. Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot counts too, since nothing covers for it. Cause and root_alarm say whether the trouble started outside the system. Ids, health and alarms cover only the components the caller's component:read admits (child systems: system:read). One the caller cannot open is named by name and label alone, in a slot's unopened_occupants, or in unopened_members for a member in no slot; a service in a slot is named in its services with no id. The health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Each is raised by a system event rule bound to the system, its standard or the platform; GET /system-event-rules lists the shipped ones, which pass the faults of its components and services up to it. Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component and child system in the system, slotted or not, with its own health, its open alarms and the slot it fills; a component outside every slot counts too, since nothing covers for it, and a child system in no slot never affects the health. Cause and root_alarm say whether the trouble started outside the system. Ids, health and alarms cover only the components the caller's component:read admits (child systems: system:read). One the caller cannot open is named by name and label alone, in a slot's unopened_occupants, or in unopened_members for a member in no slot; a service in a slot is named in its services with no id. The health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary Read a system's health
  */
 export const getSystemHealth = async (name: string,
@@ -35459,6 +35476,142 @@ export const listSystemLogs = async (name: string,
   {
     ...options,
     method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listMemberSystemsResponse200 = {
+  data: ListMemberSystemsOutputBody
+  status: 200
+}
+
+export type listMemberSystemsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listMemberSystemsResponseSuccess = (listMemberSystemsResponse200) & {
+  headers: Headers;
+};
+export type listMemberSystemsResponseError = (listMemberSystemsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listMemberSystemsResponse = (listMemberSystemsResponseSuccess | listMemberSystemsResponseError)
+
+export const getListMemberSystemsUrl = (name: string,) => {
+
+
+
+
+  return `/systems/${name}/member-systems`
+}
+
+/**
+ * The systems that are in this one, ordered by name, each with the slot it fills. One that fills no slot has no slot field and never affects this system's health. One outside the caller's system:read is its name and label alone. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * @summary List the systems in a system
+ */
+export const listMemberSystems = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listMemberSystemsResponse> => {
+
+  return ogFetch<listMemberSystemsResponse>(getListMemberSystemsUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type removeMemberSystemResponse204 = {
+  data: void
+  status: 204
+}
+
+export type removeMemberSystemResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type removeMemberSystemResponseSuccess = (removeMemberSystemResponse204) & {
+  headers: Headers;
+};
+export type removeMemberSystemResponseError = (removeMemberSystemResponseDefault) & {
+  headers: Headers;
+};
+
+export type removeMemberSystemResponse = (removeMemberSystemResponseSuccess | removeMemberSystemResponseError)
+
+export const getRemoveMemberSystemUrl = (name: string,
+    member: string,) => {
+
+
+
+
+  return `/systems/${name}/member-systems/${member}`
+}
+
+/**
+ * Takes the system member out of this one. Refused with a 409 while it fills a slot here: unassign the slot first. One that is not in this system is a 404. Gated by system:update on both systems. Hard delete: the row is removed.
+ * @summary Take a system out of a system
+ */
+export const removeMemberSystem = async (name: string,
+    member: string, options?: Parameters<typeof ogFetch>[1]): Promise<removeMemberSystemResponse> => {
+
+  return ogFetch<removeMemberSystemResponse>(getRemoveMemberSystemUrl(name,member),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type addMemberSystemResponse204 = {
+  data: void
+  status: 204
+}
+
+export type addMemberSystemResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type addMemberSystemResponseSuccess = (addMemberSystemResponse204) & {
+  headers: Headers;
+};
+export type addMemberSystemResponseError = (addMemberSystemResponseDefault) & {
+  headers: Headers;
+};
+
+export type addMemberSystemResponse = (addMemberSystemResponseSuccess | addMemberSystemResponseError)
+
+export const getAddMemberSystemUrl = (name: string,
+    member: string,) => {
+
+
+
+
+  return `/systems/${name}/member-systems/${member}`
+}
+
+/**
+ * Puts the system member in this one without filling a slot, so it is listed here and never affects this system's health. It keeps its own location, tags, variables and service hours. Idempotent. Gated by system:update on both systems, as filling a slot with a system is: one outside the read scope is a non-disclosing 404, one readable but not writable a 403 that names it. Refused with a 409 when this system is already inside the member.
+ * @summary Put a system in a system, with no slot
+ */
+export const addMemberSystem = async (name: string,
+    member: string, options?: Parameters<typeof ogFetch>[1]): Promise<addMemberSystemResponse> => {
+
+  return ogFetch<addMemberSystemResponse>(getAddMemberSystemUrl(name,member),
+  {
+    ...options,
+    method: 'PUT'
 
 
   }
@@ -36736,7 +36889,7 @@ export const getMoveSystemUrl = (name: string,) => {
 }
 
 /**
- * Relocates and/or re-parents a system: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is scope-injected, and one that would put the system inside itself, or inside a system it already holds through parents and memberships at any depth, is a 422 naming both; clearing parent to root requires an all-scoped move grant. A separate act from update, and a separately grantable one (system:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. A relocate still recomputes health at both ends (the location it left and the one it arrived at); a reparent does not, since the health rollup runs system -> location, never through the system tree. A taken name at the destination is a 409. A move can RENAME the system: a platform-generated name is scoped to its placement bucket, so a move that changes the bucket re-mints the name and the ordinal in the destination. A move that changes no bucket, including a re-stated placement and a relocate of a parented system (a parent wins over a location), leaves the name alone, and an operator-typed name is never touched. Gated by system:move; read and move scopes drive the 404 versus 403 split, for the system moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). system:move has to hold at the destination too (403). A component that moves along and is in more than one system takes component:move on the components of every one of them (403, naming none). A move is refused (403) if it would give you a right, over anything that moves, that you do not hold now. The refusal names no row. What moves is this row, what is inside it, and the components in a system that moves.
+ * Relocates and/or re-parents a system: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is scope-injected, and one that would put the system inside itself, or inside a system it already holds through parents and memberships at any depth, is a 422 naming both; clearing parent to root requires an all-scoped move grant. A separate act from update, and a separately grantable one (system:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. A relocate or a reparent recomputes location health at both ends (the place it left and the one it is at now), since a location counts a system only when no system around it is at that location too. A taken name at the destination is a 409. A move can RENAME the system: a platform-generated name is scoped to its placement bucket, so a move that changes the bucket re-mints the name and the ordinal in the destination. A move that changes no bucket, including a re-stated placement and a relocate of a parented system (a parent wins over a location), leaves the name alone, and an operator-typed name is never touched. Gated by system:move; read and move scopes drive the 404 versus 403 split, for the system moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). system:move has to hold at the destination too (403). A component that moves along and is in more than one system takes component:move on the components of every one of them (403, naming none). A move is refused (403) if it would give you a right, over anything that moves, that you do not hold now. The refusal names no row. What moves is this row, what is inside it, and the components in a system that moves.
  * @summary Move a system
  */
 export const moveSystem = async (name: string,
