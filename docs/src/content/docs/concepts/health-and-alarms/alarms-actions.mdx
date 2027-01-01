@@ -272,7 +272,8 @@ for is judged by that observer instead, and an instance still missing on another
 hold. A static instance or a plain value is never missing, so only a table's rows are held.
 Just after the delete, the alarms that stood on its other values are looked at again too: an event alarm, one on
 a value worked out from it, and a system's. **A driver edit that stops reading a value** does the same on every
-component of the driver, with the reason `driver_changed`
+component of the driver, with the reason `driver_changed`; a row of a table it no longer reads ends as above,
+with `table_gone`
 ([what makes a rule run again](/concepts/rules/#what-makes-a-rule-run-again)).
 **Ending a record's relationship**, or deleting the service that reported the record, clears the alarms on the
 record's value, with the reason `link_ended`: the record is not about the component any more

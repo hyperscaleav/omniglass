@@ -46,6 +46,24 @@ func (p *PG) noteEndpointValues(ctx context.Context, tx pgx.Tx, endpoints string
 	return nil
 }
 
+// leftToTableEnd is whether the component's instance is a row of a table its
+// driver no longer reads. The sweep that ends such rows releases what is held on
+// them, as table_gone (EndTableInstances, releaseEndedInstances), so a driver
+// edit leaves them to it. The test of the table is the sweep's own.
+func (p *PG) leftToTableEnd(ctx context.Context, component, instance string) (bool, error) {
+	if instance == "" {
+		return false, nil
+	}
+	var ends bool
+	if err := p.pool.QueryRow(ctx, `select exists (select 1 from endpoint e
+			join table_instance ti on ti.endpoint_id = e.id left join driver d on d.id = e.driver_id
+		where e.component = $1::uuid and ti.instance = $2 and (ti.ended_at is null or ti.end_reason = '`+EndReasonTableGone+`')
+		  and (d.id is null or not `+readsTableSQL("d", "ti.function_name")+`))`, component, instance).Scan(&ends); err != nil {
+		return false, fmt.Errorf("storage: whether instance %s's table is no longer read: %w", instance, err)
+	}
+	return ends, nil
+}
+
 // noteGone writes down what the components lost: each instance of a type that
 // something observed and nothing gives them now (value_lost), so that a calc
 // rule takes it for removed and not for late. A value already written down is

@@ -315,6 +315,10 @@ func (p *PG) lookAgain(ctx context.Context, actorID, only string) (bool, error) 
 		cause, ok := gone[h.component]
 		if !ok {
 			cause = clearCause{ClearReasonLinkEnded, "what it stood on was removed"}
+		} else if ends, err := p.leftToTableEnd(ctx, h.component, h.instance); err != nil {
+			return false, err
+		} else if ends {
+			continue
 		}
 		if _, err := p.releaseSeries(ctx, actorID, h, cause); err != nil {
 			slog.Warn("a rule held on a record that left could not be released", "facility", "rules", "rule", h.ruleID, "component", h.component, "error", err.Error())
