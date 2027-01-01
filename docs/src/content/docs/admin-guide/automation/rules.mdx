@@ -742,9 +742,13 @@ while it stands alone. Grouping an alarm holds it back only from
 already told of one that comes apart is told again. The preview does the same for the alarms that cleared in the last seven days, by the connections there
 were at the time. You see only what you may read, and a preview never hints that there is more.
 
-**A new rule that reads a value previews as grouping nothing.** A value is saved as an alarm opens, and only when a rule
-that is on reads it. So the alarms from before have no battery charge for this rule to read. Preview it without
-its `when` to see the most it could group, since `when` only narrows:
+**The first rule to read a value previews as grouping nothing.** A value is saved as an alarm opens, and only once
+a rule that is on reads it. The alarms from before have no battery charge saved, so the rule cannot check them.
+`not_saved` in the answer says how many those are. Switch the rule on for new alarms and let some open. From then
+on, a preview can check those.
+
+To see the most the rule could group before you switch it on, preview it without its `when`. `when` only narrows,
+so the rule never groups more than this:
 
 ```bash
 omniglass correlation-rule preview --name battery-ran-out --enabled --when ''
@@ -781,7 +785,9 @@ it. A form goes some twenty minutes after the last alarm that is checked by it h
 
 Rules of your own are an advanced feature. One rule covers every alarm everywhere, and it can put any number of
 alarms under one root. So a rule that is too wide can hide a real fault. Preview a rule before you switch it on. If
-it groups too much, switch it off:
+`not_saved` in the answer is not 0, the rule could not check all the alarms, so few or none grouped does not mean it is
+narrow. Preview it without its `when` too, and look again once some alarms have opened with the rule on. If it groups
+too much, switch it off:
 
 ```bash
 omniglass correlation-rule preview --name battery-ran-out --enabled=false
