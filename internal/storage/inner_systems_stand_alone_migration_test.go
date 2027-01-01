@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/db"
 	"github.com/hyperscaleav/omniglass/internal/migrate"
@@ -416,4 +417,58 @@ func (f *innerFleet) latestHealth(t *testing.T, ctx context.Context, kind, name 
 	t.Helper()
 	_, v := f.recorded(t, ctx, kind, name)
 	return v
+}
+
+// A system the upgrade places can read a new limit from its location, and its
+// rules are run again: an alarm the new limit calls for opens after the upgrade
+// with nothing else changing (#4569).
+func TestTheUpgradeOpensTheAlarmANewLimitCallsFor(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	all := f.all
+	// room-101 as an inner system stood before the upgrade: inside another, with
+	// no location of its own.
+	if _, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "wing", LocationName: ptrStr("hq")}, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(f.ctx)
+	mustExec(t, conn, `update system set parent_id = (select id from system where name = 'wing'), location_id = null where name = 'room-101'`)
+	for _, v := range []struct{ kind, owner, value string }{{"platform", "", "100"}, {"location", "hq", "50"}} {
+		spec := storage.VariableSpec{Name: "max-rtt", ValueType: "float", OwnerKind: v.kind, Value: json.RawMessage(v.value), OwnerRead: all}
+		if v.owner != "" {
+			spec.OwnerName = &v.owner
+		}
+		if _, err := f.gw.CreateVariable(f.ctx, "", spec, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Name: "slow-projector",
+		FireCriteria: sp(`slot.projection["light-source-hours"] > var["max-rtt"]`), Severity: sp("high"), VariableRead: all}); err != nil {
+		t.Fatal(err)
+	}
+	if err := insertMetrics(f.ctx, f.gw, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: f.projectorN,
+		Key: "light-source-hours", Value: 80, TS: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	f.sweep(t)
+	if n := len(f.open(t)); n != 0 {
+		t.Fatalf("%d open alarms under the platform's 100 before the upgrade, want none", n)
+	}
+
+	runMigrationUp(t, conn, innerSystemsVersion)
+	// The upgraded server starts afresh.
+	gw, err := storage.NewPG(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	f.gw = gw
+	f.sweep(t)
+	if n := len(f.open(t)); n != 1 {
+		t.Fatalf("%d open alarms under hq's 50 after the upgrade, want one", n)
+	}
 }
