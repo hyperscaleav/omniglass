@@ -1060,6 +1060,16 @@ export interface paths {
       error: og.listComponentPortsResponseError["data"];
     };
   };
+  "/components/{name}/power": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getComponentPowerResponseSuccess["data"];
+      error: og.getComponentPowerResponseError["data"];
+    };
+  };
   "/components/{name}/properties": {
     get: {
       path: { "name": string };
@@ -3734,6 +3744,24 @@ export interface paths {
       bodyRequired: false;
       data: og.unsnoozeSystemAlarmResponseSuccess["data"];
       error: og.unsnoozeSystemAlarmResponseError["data"];
+    };
+  };
+  "/systems/{name}/connection-choices/{line}": {
+    delete: {
+      path: { "name": string; "line": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteSystemConnectionChoiceResponseSuccess["data"];
+      error: og.deleteSystemConnectionChoiceResponseError["data"];
+    };
+    patch: {
+      path: { "name": string; "line": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.setSystemConnectionChoice>[2]>;
+      bodyRequired: true;
+      data: og.setSystemConnectionChoiceResponseSuccess["data"];
+      error: og.setSystemConnectionChoiceResponseError["data"];
     };
   };
   "/systems/{name}/connections": {

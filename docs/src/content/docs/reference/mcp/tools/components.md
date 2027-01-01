@@ -9,7 +9,7 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-36 tools.
+37 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -37,6 +37,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`list-component-logs`](#list-component-logs) | List a component's recent log lines | `component:read` | read-only, idempotent |
 | [`list-component-metrics`](#list-component-metrics) | List a component's effective metrics | `component:read` | read-only, idempotent |
 | [`list-component-metric-series`](#list-component-metric-series) | Read one metric series' samples | `component:read` | read-only, idempotent |
+| [`get-component-power`](#get-component-power) | Read what feeds a component | `component:read` | read-only, idempotent |
 | [`list-component-properties`](#list-component-properties) | List a component's properties and where each stands | `component:read` | read-only, idempotent |
 | [`list-component-property-series`](#list-component-property-series) | Read one property series' change history | `component:read` | read-only, idempotent |
 | [`get-component-reachability`](#get-component-reachability) | Read a component's per-endpoint reachability | `component:read` | read-only, idempotent |
@@ -276,7 +277,7 @@ One command, whole: what it was told and the value it set, its recorded status w
 
 Issue a command to a component
 
-Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails, times out or ends sent, not confirmed, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer). command:issue on this component is the whole check: the caller needs no grant on the managing component and gains none there. To a caller who may not read the managing component, via gives its name and label with no id (hidden is true), and a refusal gives its name. A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.
+Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails, times out or ends sent, not confirmed, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer). command:issue on this component is the whole check: the caller needs no grant on the managing component and gains none there. To a caller who may not read the managing component, via gives its name and label with no id (hidden is true), and a refusal gives its name. A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component. power-cycle and poe-cycle take no instance, value or params: the component's power connection says which outlet or port, its PDU or switch sends it (via in the answer), and a 409 says why it cannot (GET power says the same before you send).
 
 - Route: `POST /api/v1/components/{name}/commands:issue`
 - Gate: `command:issue`
@@ -467,6 +468,21 @@ The samples behind the effective read's latest value for one series, newest firs
 | `name` | string | yes | The owner's name or uuid |
 | `resolution` | integer | no | The bucket width in seconds, at most 30 days. Set, the read answers with every regular bucket of the window (buckets) instead of raw rows; unset, the raw samples. Over a window of more than 48 hours, or one past the series' retention, it is raised to whole hours, at least one, and resolution_seconds says the width applied. A window of more than 5000 buckets is refused |
 | `to` | string | no | The end of the explicit range (RFC 3339), inclusive; now when unset. Needs from |
+
+## `get-component-power`
+
+Read what feeds a component
+
+The PDU outlet or switch PoE port that feeds the component, as its power connections say, with the state and current that outlet or port reports, and why it cannot be power cycled now when it cannot. Issue the command it names (command:issue) to cycle it. Gated by component:read; an out-of-scope component is a non-disclosing 404. A PDU or switch the reader may not read is given by name and label alone: no id, outlet or port, state or current.
+
+- Route: `GET /api/v1/components/{name}/power`
+- Gate: `component:read`
+- Assume: read-only, idempotent
+- Agent class: read
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
 
 ## `list-component-properties`
 

@@ -84,8 +84,12 @@ before it sends. The server computes the set with one pure function over the
   its gate stays open.
 - **A power command** holds every endpoint of each component fed from that outlet, out-of-band ones
   included, and the in-band endpoints of what those host. The PDU's own endpoints stay open.
+- **A power cycle from the component** ([below](#power-cycle-from-the-component)) holds every
+  endpoint of the component it is for, whether an outlet or a PoE port feeds it. The PDU's or
+  switch's own endpoints stay open.
 - **Containment holds nothing**: a child is not held because its parent rebooted, and what is
-  plugged into a switch is held by the `upstream` gate reason, not by the disruption.
+  plugged into a switch is held by the `upstream` gate reason, not by the disruption, unless the
+  command cycles the port that feeds it.
 
 The outpost is told what takes them down as the hold's reason: `reboot` or `power`.
 
@@ -200,6 +204,64 @@ The hold ends when the codec is back (an endpoint reads up again and none reads 
 `hold_seconds` after the last delivery, whichever is first. It also ends at once when the platform
 answers that it will not do it. When no answer comes back, the hold stays, since the command may have run. A codec that answers and refuses is not
 held, and neither is an out-of-band endpoint.
+
+## Power cycle from the component
+
+A display that has locked up often has no restart of its own, or cannot hear one. Turning its power
+off and on again still works, and Omniglass already knows where that power comes from: the
+[power or network connection](/concepts/fleet/core-entities/#connections-and-hosts-what-a-component-needs)
+into the display. So you ask for it on the display.
+
+- `power-cycle` reboots the PDU outlet that feeds the component.
+- `poe-cycle` cycles the power of the switch port that feeds it over PoE.
+
+Neither takes a value or params: the connection says which outlet or port. A component with no
+endpoint between the two, such as a power strip, is walked through. A switch port counts while it
+reads a power draw. With nothing else feeding the component, it also counts while its power is set
+off or it reads no draw, and the cycle is refused.
+
+**It takes `command:issue` on the component alone.** Nothing on the PDU or switch is needed, and the
+grant gives you nothing else of it: not its other ports, its values or its credentials. The command
+is the component's own, on its history. The PDU or switch sends it as its own `set-outlet` or
+`set-port-poe` command.
+
+**It is refused, with the reason** (409), when:
+
+- no power connection says what feeds the component, or there is more than one;
+- the outlet or port also feeds something else, so a cycle would cut that too;
+- the outlet or port is off, was never reported or is gone;
+- the switch port is on and gives no power;
+- the PDU or switch is down, or no driver on it has the command;
+- the outlet is not a plain whole number, which `set-outlet` needs.
+
+While the PDU or switch is down, or the outlet or port is gone, its last state and current are not
+shown. An install with its own command type named `power-cycle` or `poe-cycle` keeps it: that name
+sends the operator's command, and the card says to rename it.
+
+A refusal names the PDU or switch. Of what else it feeds, it says only that there is something.
+
+**Others may lose their network.** A switch, or anything else that passes the network on, takes
+those behind it offline while it restarts. The cycle is allowed, and the confirm box says how many:
+"7 devices lose their network while it restarts." They are counted over network connections, however
+far down, each once. It is a number only, and includes components you may not open, since they lose
+their network too.
+
+**What was checked is what is sent.** The connections are locked while the command is issued, and
+checked again when an outpost takes it. If the cord has moved or been removed, nothing is sent. A
+command never handed out fails with `not sent:` and the reason. One handed out before ends sent, not
+confirmed, with `not sent again:`, since that copy may have run. One pull by an outpost takes at most
+8 power cycles, and the rest go with the next.
+
+It settles when the outlet or port is read off and then on again. The PDU's or switch's answer to
+the request never settles it. While it runs, the component's
+endpoints are held, out-of-band ones included, since it loses power too.
+
+`GET /components/{name}/power` says what feeds a component, the outlet's or port's state, the
+outlet's measured current, the command that cycles it and why it is refused now. Its
+`network_dependents` is the count of components that get their network through this one. It is
+absent when there are none, or when the component is not fed by exactly one thing. A reader who may
+not open the PDU gets its name and label only: no outlet or port, state or current, here or on the
+command, and not the reading that settled it. A refusal still says why, without the outlet's number.
 
 ## Actuation: the wire to the device
 
@@ -453,7 +515,7 @@ lists them newest first, narrowed by `status`, `since`, `until` and `limit`. Bot
   `awaiting-observation`, or its terminal status, with the `deadline` its window closes at;
 - **how it settles** (`settle_mode`) and **what carried it**: endpoint, outpost and driver;
 - **the evidence and the why**: the `reply`, the observation that decided it, `settled_by`
-  (reply, observation or window), the execution error, and a `reason` in words;
+  (reply, observation, window or check), the execution error, and a `reason` in words;
 - **who issued it**, by name and uuid.
 
 **The observed time says when the value was read.** Omniglass stores a value only when it changes,
@@ -515,7 +577,7 @@ neither reply nor error.
     run_listed_by: 'The outpost that ran it, when that outpost lists its runs with its readings; empty when its report cannot say it ran',
     confirmed_at: 'The time shown for the value that confirmed it, kept for the report to settle it on',
     reply: 'The device&#39;s answer, masked and capped',
-    settled_by: 'What decided it: reply, observation or window',
+    settled_by: 'What decided it: reply, observation, window or check (not sent)',
     settled_event_id: 'The event its terminal status wrote',
     relationship_type: 'The type of the relationship it was sent through; empty for the component&#39;s own command',
     relationship_id: 'The relationship it was sent through',
@@ -523,6 +585,8 @@ neither reply nor error.
     target_id: 'Which one it acts on',
     target_instance: 'The instance it acts on there, when it names one',
     via_component_id: 'The component that sends it; cleared if that component is deleted',
+    via_name: 'Its name, written when that component is deleted',
+    via_label: 'Its label, written when that component is deleted',
   }}
 />
 
@@ -539,7 +603,6 @@ neither reply nor error.
 
 ## Limits today
 
-- **A port's power command holds nothing.** `set-port-poe` is not disruptive, so what a port feeds is not held while its power is off or cycling, and it cannot be sent from the component the port feeds. Tracked in [#3753](https://github.com/hyperscaleav/omniglass/issues/3753).
 - **A command sent through another component holds only the component it is for.** What that component powers, hosts or feeds is not held yet. Tracked in [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
 - **No cross-outpost gates.** A hold set closes the gates of endpoints served by the delivering outpost only. A command sent through another component holds the alarm on every outpost, but a second outpost still polls the component while it is down. Tracked in [#1655](https://github.com/hyperscaleav/omniglass/issues/1655).
 - **Operator and agent issue only.** A rule cannot issue a command as a step in an action rule's flow, and a command cannot run on a schedule. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#419](https://github.com/hyperscaleav/omniglass/issues/419).

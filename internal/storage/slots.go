@@ -720,6 +720,20 @@ func (p *PG) AssignSlotWith(ctx context.Context, actorID, systemName, slotName, 
 	_, err := retryDeadlock(ctx, func() (struct{}, error) {
 		return struct{}{}, p.assignSlotOnce(ctx, actorID, systemName, slotName, componentName, opts, read, action, componentRead, componentAction)
 	})
+	return p.orSystemGone(ctx, err, systemName, read, action)
+}
+
+// orSystemGone is err, unless the system a failed write was on has since been
+// deleted: then the write is answered as for any system that is already gone,
+// not as a fault of the server (#4557). It asks after the write rolled back and
+// takes no lock, so it adds nothing to the lock order.
+func (p *PG) orSystemGone(ctx context.Context, err error, systemName string, read, action scope.Set) error {
+	if err == nil {
+		return nil
+	}
+	if _, gone := resolveScoped(ctx, p.pool, systemConfig, systemName, read, action); errors.Is(gone, ErrSystemNotFound) {
+		return gone
+	}
 	return err
 }
 

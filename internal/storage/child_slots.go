@@ -62,22 +62,6 @@ func (e *SlotHoldsShortfall) Error() string {
 	return fmt.Sprintf("storage: slot %q holds %s; %q is a %s", e.Slot, e.Holds, e.Member, e.Kind)
 }
 
-// MembershipLoopError is a system offered to a slot of a system that is
-// already a member of it, directly or through other systems, or of itself
-// (#3636): a system cannot be a member of a system that is a member of it.
-type MembershipLoopError struct {
-	Member string
-	System string
-}
-
-func (e *MembershipLoopError) Error() string {
-	if e.Member == e.System {
-		return fmt.Sprintf("%s cannot fill a slot of its own", e.System)
-	}
-	return fmt.Sprintf("%s cannot be a member of %s: %s is already a member of %s, directly or through other systems",
-		e.Member, e.System, e.System, e.Member)
-}
-
 // StandardShortfall is a child offered to a slot whose accepted standards
 // do not include the one it is built to (or it is built to none).
 type StandardShortfall struct {
@@ -176,18 +160,17 @@ func childAssignmentImage(ctx context.Context, q txQuerier, systemID, slotID, ch
 // AssignChildSystem puts a system in a slot of another system (#3657), which
 // makes it a member of that system (#3636). It need not sit inside it: any
 // system the caller may write fills a slot on any other. A name is looked up
-// among the system's own children first. Refused when the system is already a
-// member of the one it would fill, at any depth, or is that system
-// (MembershipLoopError), when the slot holds components
-// (SlotHoldsShortfall), when the slot names standards and the child is
-// built to none of them (StandardShortfall), when the child already fills
-// another slot on the parent (ChildSystemAssigned), or when the slot is
-// full. Both systems resolve in read and must be inside action, the
+// among the system's own children first. Refused when the system it would fill
+// is already inside the child, or is the child (SystemLoopError, systemLoop),
+// when the slot holds components (SlotHoldsShortfall), when the slot names
+// standards and the child is built to none of them (StandardShortfall), when
+// the child already fills another slot on the parent (ChildSystemAssigned), or
+// when the slot is full. Both systems resolve in read and must be inside action, the
 // caller's system:read and system:update. Idempotent. Audited in the same
 // transaction.
 //
-// Lock order: the parent's staffing lock, its slot's position lock, then
-// the child's row FOR SHARE, so a move or delete of the child waits for the
+// Lock order: the parent's staffing lock, its slot's position lock, the loop
+// lock, then the child's row FOR SHARE, so a move or delete of the child waits for the
 // assignment, and one that committed first is seen; then the slot's row FOR
 // SHARE, so what it holds stays put (lockSlotHolds); then the parent's due
 // mark, then its health lock (recomputeChain). The child's own health is
@@ -196,7 +179,7 @@ func (p *PG) AssignChildSystem(ctx context.Context, actorID, systemName, slotNam
 	_, err := retryDeadlock(ctx, func() (struct{}, error) {
 		return struct{}{}, p.assignChildOnce(ctx, actorID, systemName, slotName, childName, read, action)
 	})
-	return err
+	return p.orSystemGone(ctx, err, systemName, read, action)
 }
 
 func (p *PG) assignChildOnce(ctx context.Context, actorID, systemName, slotName, childName string, read, action scope.Set) error {
@@ -232,20 +215,29 @@ func (p *PG) assignChildOnce(ctx context.Context, actorID, systemName, slotName,
 	if err := lockAdvisory(ctx, tx, slotPositionLockKey(sys.ID, slotID)); err != nil {
 		return err
 	}
+	// Before the child's row is locked: a move of the child holds the loop lock
+	// while it waits for that row. A child that is a member already adds nothing.
+	if err := relationshipLoopLock(ctx, tx, relationship.TypeMembership); err != nil {
+		return err
+	}
+	var member bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from membership_relationship
+		where downstream_system_id = $1::uuid and upstream_system_id = $2::uuid)`, sys.ID, child.ID).Scan(&member); err != nil {
+		return fmt.Errorf("storage: check whether %s is a member of %s: %w", child.Name, sys.Name, err)
+	}
+	if !member {
+		loop, err := systemLoop(ctx, tx, child.ID, sys.ID)
+		if err != nil {
+			return err
+		}
+		if loop {
+			return &SystemLoopError{Inner: child.Name, Outer: sys.Name}
+		}
+	}
 	var standardID, standardName *string
 	if err := tx.QueryRow(ctx, `select s.standard_id::text, st.name from system s
 		left join standard st on st.id = s.standard_id where s.id = $1::uuid for share of s`, child.ID).Scan(&standardID, &standardName); err != nil {
 		return fmt.Errorf("storage: lock child system %s: %w", child.ID, err)
-	}
-	if err := relationshipLoopLock(ctx, tx, relationship.TypeMembership); err != nil {
-		return err
-	}
-	loop, err := relationshipLoop(ctx, tx, "membership_relationship", "upstream_system_id", "downstream_system_id", child.ID, sys.ID)
-	if err != nil {
-		return err
-	}
-	if loop {
-		return &MembershipLoopError{Member: child.Name, System: sys.Name}
 	}
 	holds, standards, err := lockSlotHolds(ctx, tx, slotID)
 	if err != nil {

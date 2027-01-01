@@ -25,6 +25,9 @@ operational checklist.
 2. **Everything is an issue.** Work is tracked as GitHub issues grouped under epics.
    We do not keep TODO docs in the tree and we do not write `// TODO` without an issue
    reference (`// TODO(#123): ...`). If it is worth doing later, it is worth an issue.
+   The one exception is a security finding in `main` or a release: its details never go in a public
+   issue, pull request, commit or chat. See [security findings](https://docs.omniglass.hyperscaleav.com/developer/contributing/#security-findings)
+   and [SECURITY.md](SECURITY.md).
 3. **Test first.** A change that adds or alters behavior carries a test that failed
    before the change and passes after. A bug fix starts with a failing regression test.
 4. **Docs with everything.** A user-facing change ships the docs that teach it, in the

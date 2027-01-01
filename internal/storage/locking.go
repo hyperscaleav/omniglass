@@ -96,6 +96,7 @@ import (
 //	component delete        1, 2, 3, 4, 5 for update, 7 when it has live links
 //	outpost delete          3, then 4, 5 for update and 7 for its platform component
 //	move, join, leave       3, 9, 11 (a location, a system or a component, a component's system)
+//	system given a parent   3, 6, 8, 9, 11
 //	system delete           2, 3, 9, 11
 //	rule create, edit       1, 5 (what it binds), 8, 11, 12, 13
 //	rule bind, unbind       1, 5, 8, 11, 12, 13
@@ -110,6 +111,7 @@ import (
 //	record time to live     6 (unmatched_record rows, then on their own service_record rows; passes over held ones)
 //	approval                2 for a system, 4, 5 key share when it moves a link, 6, 7, 8, 12, 13
 //	slot assign             2, 3 for a member or 4 for a service, 13
+//	system put in a slot    2, 6, 13
 //	slot unassign           2, 8, 13
 //	slot declare            2, 7 key share, 13
 //	standard taken          2, 7 key share, 13
@@ -126,7 +128,7 @@ import (
 //     series (10), once it knows what landed. No write takes 9 or 10 while it
 //     holds a record.
 //   - A write that moves a component (a move, a join, a leave, a slot assign, a
-//     system delete) marks the calc rules it reaches (9) after the event rules'
+//     system given a parent, a system delete) marks the calc rules it reaches (9) after the event rules'
 //     due marks (11).
 //   - A calc tick holds the mark it spends while its output marks the next
 //     rule (calc_eval.go).

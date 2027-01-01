@@ -18,8 +18,8 @@ refs: [3889, 3764, 3633, 3753, 3760, 3761, 1282]
      or its secrets. It cannot command another display without a grant on that one. To someone who may not
      read the platform, the command gives its name and label with no id, and a refusal gives its name, in
      line with [ADR-3869](/developer/architecture/decisions/adr-3869/). The audit row names the person, the display
-     and the platform. The same rule holds for an action on a switch port or an outlet, when #3753 builds
-     those.
+     and the platform. The same rule holds for a power cycle through a switch port or an outlet, which
+     [ADR-3753](/developer/architecture/decisions/adr-3753/) built.
   3. **Both sides decide a link, with edit and command rights.** A link lets a platform write about a
      component, and lets people send commands to the component through the platform. So making one by hand, or
      approving a first match, an ambiguous match, a move or a re-point, takes `component:update` and

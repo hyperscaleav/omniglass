@@ -2988,7 +2988,7 @@ export const CommandBodySettleMode = {
 } as const;
 
 /**
- * What decided it, once terminal: its reply (for a fire-and-forget command, its outpost's execution report), an observation of its target, or its window closing on no evidence; issue marks a fire-and-forget command recorded before it waited on its report
+ * What decided it, once terminal: its reply (for a fire-and-forget command, its outpost's execution report), an observation of its target, or its window closing on no evidence; issue marks a fire-and-forget command recorded before it waited on its report; check is a power cycle the server did not send, because what feeds the component had changed
  */
 export type CommandBodySettledBy = typeof CommandBodySettledBy[keyof typeof CommandBodySettledBy];
 
@@ -2998,6 +2998,7 @@ export const CommandBodySettledBy = {
   reply: 'reply',
   observation: 'observation',
   window: 'window',
+  check: 'check',
 } as const;
 
 /**
@@ -3054,16 +3055,17 @@ export type CommandViaRelationshipType = typeof CommandViaRelationshipType[keyof
 
 export const CommandViaRelationshipType = {
   manages: 'manages',
+  connection: 'connection',
 } as const;
 
 export type CommandVia = {
-  /** The component that sends it, by name; absent once that component is deleted */
+  /** The component that sends it, by name. Kept as it was once that component is deleted */
   component?: string;
-  /** The sending component's uuid; absent where the caller may not read it (component:read) */
+  /** The sending component's uuid; absent once it is deleted, and where the caller may not read it (component:read) */
   component_id?: string;
-  /** That component's current label; absent when it has none */
+  /** That component's label now, or as it was when the component was deleted; absent when it has none */
   component_label?: string;
-  /** True when the sending component is outside your component:read: component and component_label name it, and its id, the relationship's id, the endpoint, outpost and driver that carry the command, and its answer are left out */
+  /** True when the sending component is outside your component:read, or was deleted and you do not read every component: component and component_label name it, and its id, the relationship's id, the endpoint, outpost and driver that carry the command, and its answer are left out */
   hidden?: boolean;
   /** The relationship's uuid */
   relationship_id?: string;
@@ -3133,7 +3135,7 @@ export type CommandBody = {
   settle_window_seconds: number;
   /** When it reached its terminal status */
   settled_at?: string;
-  /** What decided it, once terminal: its reply (for a fire-and-forget command, its outpost's execution report), an observation of its target, or its window closing on no evidence; issue marks a fire-and-forget command recorded before it waited on its report */
+  /** What decided it, once terminal: its reply (for a fire-and-forget command, its outpost's execution report), an observation of its target, or its window closing on no evidence; issue marks a fire-and-forget command recorded before it waited on its report; check is a power cycle the server did not send, because what feeds the component had changed */
   settled_by?: CommandBodySettledBy;
   /** The event its terminal status put there: command-settled, command-failed, command-timed-out or command-sent-not-confirmed */
   settled_event_id?: number;
@@ -3145,7 +3147,7 @@ export type CommandBody = {
   target?: string;
   /** The lane of the value it sets; absent for a fire-and-forget command */
   target_kind?: CommandBodyTargetKind;
-  /** The component that sends it and the relationship it goes through, for a command sent by a component that manages this one; absent for the component's own command */
+  /** The component that sends it and the relationship it goes through, for a command sent by a component that manages this one or feeds it power; absent for the component's own command */
   via?: CommandVia;
 };
 
@@ -10802,7 +10804,7 @@ export type MoveSystemInputBody = {
   readonly $schema?: string;
   /** Relocates the system to this location name. An empty string clears its placement. */
   location?: string;
-  /** Re-parents the system within the system tree to this system name; cycle-guarded and scope-injected. An empty string makes it a root system (requires an all-scoped move grant). */
+  /** Re-parents the system within the system tree to this system name; scope-injected, and refused when this system already holds that one, through parents or memberships. An empty string makes it a root system (requires an all-scoped move grant). */
   parent?: string;
 };
 
@@ -11510,6 +11512,67 @@ export type PollRunBody = {
   samples: RunSample[] | null;
   /** How long the poll took on the outpost */
   took_ms: number;
+};
+
+/**
+ * The command that cycles it: power-cycle for a PDU outlet, poe-cycle for a switch port
+ */
+export type PowerSupplyBodyCommandType = typeof PowerSupplyBodyCommandType[keyof typeof PowerSupplyBodyCommandType];
+
+
+export const PowerSupplyBodyCommandType = {
+  'power-cycle': 'power-cycle',
+  'poe-cycle': 'poe-cycle',
+} as const;
+
+/**
+ * What to call it
+ */
+export type PowerSupplyBodyPortWord = typeof PowerSupplyBodyPortWord[keyof typeof PowerSupplyBodyPortWord];
+
+
+export const PowerSupplyBodyPortWord = {
+  outlet: 'outlet',
+  port: 'port',
+} as const;
+
+export type PowerSupplyBody = {
+  /** The command that cycles it: power-cycle for a PDU outlet, poe-cycle for a switch port */
+  command_type: PowerSupplyBodyCommandType;
+  /** An outlet's measured current in amperes; absent when it reports none, and when hidden */
+  current?: number;
+  /** The PDU or switch that feeds the component, by name */
+  feeder: string;
+  /** Its uuid; absent where you may not read it (component:read) */
+  feeder_id?: string;
+  /** Its label; absent when it has none */
+  feeder_label?: string;
+  /** True when the PDU or switch is outside your component:read: it is named, and nothing else of it is given */
+  hidden?: boolean;
+  /** The outlet or port, as the PDU or switch names it (4, ge3); absent when hidden */
+  port?: string;
+  /** What to call it */
+  port_word: PowerSupplyBodyPortWord;
+  /** The outlet's or port's own reported on or off; absent when it has reported neither */
+  state?: string;
+};
+
+export type PowerOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The command that power cycles it; absent unless exactly one thing feeds it */
+  command_type?: string;
+  /** The component's name */
+  component: string;
+  /** How many components lose their network while this one restarts, however far down. It counts ones you may not read and names none. Absent when there are none, or when this component is not fed by exactly one thing. */
+  network_dependents?: number;
+  /** Why it cannot be power cycled now, in words; absent when it can */
+  refusal?: string;
+  /**
+     * What its power connections say feeds it; empty when none does
+     * @nullable
+     */
+  supplies: PowerSupplyBody[] | null;
 };
 
 export type PreviewCorrelationRuleInputBody = {
@@ -13250,6 +13313,23 @@ export type SetComponentPropertyInputBody = {
   value: unknown;
 };
 
+export type SetConnectionChoiceInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * The port it comes from here; an empty string is the standard's again
+     * @maxLength 64
+     */
+  from_port?: string;
+  /** true: this system has no such connection. false: it is wired here again */
+  not_wired?: boolean;
+  /**
+     * The port it goes into here; an empty string is the standard's again
+     * @maxLength 64
+     */
+  to_port?: string;
+};
+
 export type SetLocationPropertyInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -13776,7 +13856,7 @@ export const SystemConnectionBodyChange = {
 } as const;
 
 /**
- * Where it comes from: from_standard (the system's standard declares it), changed_here (the two are connected for this, not as the standard says), added_here (this system's standard does not declare it)
+ * Where it comes from: from_standard (the system's standard declares it), changed_here (this system chose another port, or the two are connected for this, not as the standard says), not_wired_here (this system says it has no such connection), added_here (this system's standard does not declare it)
  */
 export type SystemConnectionBodySource = typeof SystemConnectionBodySource[keyof typeof SystemConnectionBodySource];
 
@@ -13784,11 +13864,12 @@ export type SystemConnectionBodySource = typeof SystemConnectionBodySource[keyof
 export const SystemConnectionBodySource = {
   from_standard: 'from_standard',
   changed_here: 'changed_here',
+  not_wired_here: 'not_wired_here',
   added_here: 'added_here',
 } as const;
 
 /**
- * connected, to_apply (applying changes it: see change), or blocked (another cable holds its input)
+ * connected, to_apply (applying changes it: see change), blocked (another cable holds its input), or not_wired (this system says it is not wired here)
  */
 export type SystemConnectionBodyState = typeof SystemConnectionBodyState[keyof typeof SystemConnectionBodyState];
 
@@ -13797,6 +13878,7 @@ export const SystemConnectionBodyState = {
   connected: 'connected',
   to_apply: 'to_apply',
   blocked: 'blocked',
+  not_wired: 'not_wired',
 } as const;
 
 export type SystemConnectionEndBody = {
@@ -13815,6 +13897,8 @@ export type SystemConnectionBody = {
   blocked_by_port?: string;
   /** What applying a to_apply row does: add (make or take up the connection), change (move it to what the standard now names), or remove (the standard no longer declares it) */
   change?: SystemConnectionBodyChange;
+  /** This system stored a choice for the line, which deleting the choice goes back on */
+  chosen?: boolean;
   /** The port the standard names, when this is not as it says */
   expected_from_port?: string;
   /** The kind the standard names, when this is not as it says */
@@ -13825,9 +13909,11 @@ export type SystemConnectionBody = {
   kind: string;
   /** The connection, absent while none is made */
   relationship_id?: string;
-  /** Where it comes from: from_standard (the system's standard declares it), changed_here (the two are connected for this, not as the standard says), added_here (this system's standard does not declare it) */
+  /** Where it comes from: from_standard (the system's standard declares it), changed_here (this system chose another port, or the two are connected for this, not as the standard says), not_wired_here (this system says it has no such connection), added_here (this system's standard does not declare it) */
   source: SystemConnectionBodySource;
-  /** connected, to_apply (applying changes it: see change), or blocked (another cable holds its input) */
+  /** The standard's line this row is for, absent on a row for none. A system's choice is made against it */
+  standard_connection_id?: string;
+  /** connected, to_apply (applying changes it: see change), blocked (another cable holds its input), or not_wired (this system says it is not wired here) */
   state: SystemConnectionBodyState;
   to: SystemConnectionEndBody;
 };
@@ -20887,7 +20973,7 @@ export const getIssueComponentCommandUrl = (name: string,
 }
 
 /**
- * Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails, times out or ends sent, not confirmed, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer). command:issue on this component is the whole check: the caller needs no grant on the managing component and gains none there. To a caller who may not read the managing component, via gives its name and label with no id (hidden is true), and a refusal gives its name. A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.
+ * Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails, times out or ends sent, not confirmed, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer). command:issue on this component is the whole check: the caller needs no grant on the managing component and gains none there. To a caller who may not read the managing component, via gives its name and label with no id (hidden is true), and a refusal gives its name. A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component. power-cycle and poe-cycle take no instance, value or params: the component's power connection says which outlet or port, its PDU or switch sends it (via in the answer), and a 409 says why it cannot (GET power says the same before you send).
  * @summary Issue a command to a component
  */
 export const issueComponentCommand = async (name: string,
@@ -21929,6 +22015,50 @@ export const getListComponentPortsUrl = (name: string,) => {
 export const listComponentPorts = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentPortsResponse> => {
 
   return ogFetch<listComponentPortsResponse>(getListComponentPortsUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getComponentPowerResponse200 = {
+  data: PowerOutputBody
+  status: 200
+}
+
+export type getComponentPowerResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getComponentPowerResponseSuccess = (getComponentPowerResponse200) & {
+  headers: Headers;
+};
+export type getComponentPowerResponseError = (getComponentPowerResponseDefault) & {
+  headers: Headers;
+};
+
+export type getComponentPowerResponse = (getComponentPowerResponseSuccess | getComponentPowerResponseError)
+
+export const getGetComponentPowerUrl = (name: string,) => {
+
+
+
+
+  return `/components/${name}/power`
+}
+
+/**
+ * The PDU outlet or switch PoE port that feeds the component, as its power connections say, with the state and current that outlet or port reports, and why it cannot be power cycled now when it cannot. Issue the command it names (command:issue) to cycle it. Gated by component:read; an out-of-scope component is a non-disclosing 404. A PDU or switch the reader may not read is given by name and label alone: no id, outlet or port, state or current.
+ * @summary Read what feeds a component
+ */
+export const getComponentPower = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getComponentPowerResponse> => {
+
+  return ogFetch<getComponentPowerResponse>(getGetComponentPowerUrl(name),
   {
     ...options,
     method: 'GET'
@@ -34942,6 +35072,97 @@ export const unsnoozeSystemAlarm = async (name: string,
 
 
 
+export type deleteSystemConnectionChoiceResponse200 = {
+  data: SystemConnectionsOutputBody
+  status: 200
+}
+
+export type deleteSystemConnectionChoiceResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type deleteSystemConnectionChoiceResponseSuccess = (deleteSystemConnectionChoiceResponse200) & {
+  headers: Headers;
+};
+export type deleteSystemConnectionChoiceResponseError = (deleteSystemConnectionChoiceResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteSystemConnectionChoiceResponse = (deleteSystemConnectionChoiceResponseSuccess | deleteSystemConnectionChoiceResponseError)
+
+export const getDeleteSystemConnectionChoiceUrl = (name: string,
+    line: string,) => {
+
+
+
+
+  return `/systems/${name}/connection-choices/${line}`
+}
+
+/**
+ * Removes what this system chose for one line of its standard, and connects it as the standard says. When this system gives nothing up and another cable is in the way, the connection is not made and the system's list shows what is there. When it would give one up for one it cannot make, that is a 409, with nothing written. Gated by system:update. A connection this moves also takes component:update and command:issue on both ends of one it makes, and component:update on either end of one it gives up, or a 403 that says which right on which component, with nothing written. Hard delete: the row is removed.
+ * @summary Go back to what the standard says
+ */
+export const deleteSystemConnectionChoice = async (name: string,
+    line: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSystemConnectionChoiceResponse> => {
+
+  return ogFetch<deleteSystemConnectionChoiceResponse>(getDeleteSystemConnectionChoiceUrl(name,line),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type setSystemConnectionChoiceResponse200 = {
+  data: SystemConnectionsOutputBody
+  status: 200
+}
+
+export type setSystemConnectionChoiceResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type setSystemConnectionChoiceResponseSuccess = (setSystemConnectionChoiceResponse200) & {
+  headers: Headers;
+};
+export type setSystemConnectionChoiceResponseError = (setSystemConnectionChoiceResponseDefault) & {
+  headers: Headers;
+};
+
+export type setSystemConnectionChoiceResponse = (setSystemConnectionChoiceResponseSuccess | setSystemConnectionChoiceResponseError)
+
+export const getSetSystemConnectionChoiceUrl = (name: string,
+    line: string,) => {
+
+
+
+
+  return `/systems/${name}/connection-choices/${line}`
+}
+
+/**
+ * Says how this system differs from one line of its standard: another port, or not wired here. The connection moves at once, by this system's claim alone, so one another system also claims stays. The choice holds through a refill of the slot and through later changes to the standard. A choice that cannot be made beside what is there is a 409, with nothing written. Gated by system:update. A connection this moves also takes component:update and command:issue on both ends of one it makes, and component:update on either end of one it gives up, or a 403 that says which right on which component, with nothing written.
+ * @summary Change one of the standard's connections on a system
+ */
+export const setSystemConnectionChoice = async (name: string,
+    line: string,
+    setConnectionChoiceInputBody: NonReadonly<SetConnectionChoiceInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<setSystemConnectionChoiceResponse> => {
+
+  return ogFetch<setSystemConnectionChoiceResponse>(getSetSystemConnectionChoiceUrl(name,line),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', setConnectionChoiceInputBody, options?.headers)
+  }
+);}
+
+
+
 export type listSystemConnectionsResponse200 = {
   data: SystemConnectionsOutputBody
   status: 200
@@ -36147,7 +36368,7 @@ export const getAssignSystemSlotChildUrl = (name: string,
 }
 
 /**
- * Puts a system in a slot that holds systems, which makes it a member of this system. It need not sit inside this system: any system the caller may update fills a slot on any other. The child counts as satisfying the slot unless it has an outage-level open alarm, so the shipped system rules raise on the parent when the child is in outage; its own health never moves the parent's directly. Refused with a 409 naming both systems when this system is already a member of the child, directly or through other systems, or is the child (a loop of members). Refused with a 409 when either system is the platform system, which takes no system as a member and joins none. Refused with a 422 when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on its parent: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403.
+ * Puts a system in a slot that holds systems, which makes it a member of this system. It need not be a child of this system: any system the caller may update fills a slot on any other. The child counts as satisfying the slot unless it has an outage-level open alarm, so the shipped system rules raise on the parent when the child is in outage; its own health never moves the parent's directly. Refused with a 409 naming both systems when this system is the child, or the child already holds this system: through systems that are its members or that it is the parent of, at any depth. Refused with a 409 when either system is the platform system, which takes no system as a member and joins none. Refused with a 422 when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on its parent: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403.
  * @summary Put a system in a slot
  */
 export const assignSystemSlotChild = async (name: string,
@@ -36459,7 +36680,7 @@ export const getMoveSystemUrl = (name: string,) => {
 }
 
 /**
- * Relocates and/or re-parents a system: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant. A separate act from update, and a separately grantable one (system:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. A relocate still recomputes health at both ends (the location it left and the one it arrived at); a reparent does not, since the health rollup runs system -> location, never through the system tree. A taken name at the destination is a 409. A move can RENAME the system: a platform-generated name is scoped to its placement bucket, so a move that changes the bucket re-mints the name and the ordinal in the destination. A move that changes no bucket, including a re-stated placement and a relocate of a parented system (a parent wins over a location), leaves the name alone, and an operator-typed name is never touched. Gated by system:move; read and move scopes drive the 404 versus 403 split, for the system moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). system:move has to hold at the destination too (403). A component that moves along and is in more than one system takes component:move on the components of every one of them (403, naming none). A move is refused (403) if it would give you a right, over anything that moves, that you do not hold now. The refusal names no row. What moves is this row, what is inside it, and the components in a system that moves.
+ * Relocates and/or re-parents a system: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is scope-injected, and one that would put the system inside itself, or inside a system it already holds through parents and memberships at any depth, is a 422 naming both; clearing parent to root requires an all-scoped move grant. A separate act from update, and a separately grantable one (system:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. A relocate still recomputes health at both ends (the location it left and the one it arrived at); a reparent does not, since the health rollup runs system -> location, never through the system tree. A taken name at the destination is a 409. A move can RENAME the system: a platform-generated name is scoped to its placement bucket, so a move that changes the bucket re-mints the name and the ordinal in the destination. A move that changes no bucket, including a re-stated placement and a relocate of a parented system (a parent wins over a location), leaves the name alone, and an operator-typed name is never touched. Gated by system:move; read and move scopes drive the 404 versus 403 split, for the system moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). system:move has to hold at the destination too (403). A component that moves along and is in more than one system takes component:move on the components of every one of them (403, naming none). A move is refused (403) if it would give you a right, over anything that moves, that you do not hold now. The refusal names no row. What moves is this row, what is inside it, and the components in a system that moves.
  * @summary Move a system
  */
 export const moveSystem = async (name: string,

@@ -117,6 +117,23 @@ em-dash scan, docs-with-everything, and **live screenshots for any
 operator-facing surface**). A UI PR with no screenshots, or any PR whose `/ship-slice` has not
 been run, is not ready for review. Re-run it after addressing findings.
 
+## Security findings
+
+A security hole you find while working here is handled by one rule, for people and agents alike.
+It comes before every step elsewhere that says to file, report or write up what you found. It
+covers a hole in `main` or in a released version. A hole that exists only in a PR that has not
+merged is a review finding: explain it there in full, so its author can fix it.
+
+1. **Report:** file it in the project's private security tracker, which only maintainers and the
+   sessions they give it to can reach. If nobody gave you its address, don't look for it: use the
+   private report form ([SECURITY.md](SECURITY.md) has the link). Never put its details in a public
+   issue, PR, commit or chat: an issue, a review comment, a PR body, a CI log and a run summary are
+   all public. Elsewhere, say at most that a finding exists. If you can reach neither, say only
+   that, and ask a maintainer for a private way to pass it on.
+2. **Fix:** use a small PR of its own, with wording that doesn't reveal the hole.
+3. **Advisory:** publish one only when a released version is affected and someone outside is
+   running it.
+
 ## Tracking: issues, not TODOs
 
 All work lives in GitHub issues under epics. A feature slice's scope goes in the ticket

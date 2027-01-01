@@ -248,6 +248,11 @@ fleet: {
     standard_id: uuid {constraint: foreign_key}
     system_type_id: uuid {constraint: foreign_key}
   }
+  system_connection_choice: {
+    shape: sql_table
+    standard_connection_id: uuid {constraint: primary_key}
+    system_id: uuid {constraint: primary_key}
+  }
 }
 
 catalog: {
@@ -1242,6 +1247,8 @@ fleet.system.location_id -> fleet.location.id
 fleet.system.parent_id -> fleet.system.id
 fleet.system.standard_id -> catalog.standard.id
 fleet.system.system_type_id -> catalog.system_type.id
+fleet.system_connection_choice.standard_connection_id -> identity.standard_connection.id
+fleet.system_connection_choice.system_id -> fleet.system.id
 identity.choice_alternate.choice_id -> identity.slot_choice.id
 identity.choice_alternate.choice_id -> identity.slot_choice.id
 identity.choice_alternate.owner_kind -> identity.slot_choice.owner_kind

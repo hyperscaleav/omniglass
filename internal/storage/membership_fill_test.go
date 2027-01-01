@@ -75,12 +75,12 @@ func TestALoopOfMembersIsRefused(t *testing.T) {
 	if err := f.gw.AssignChildSystem(f.ctx, "", "sys-b", "parts", "sys-a", f.all, f.all); err != nil {
 		t.Fatalf("sys-a into sys-b = %v", err)
 	}
-	var loop *storage.MembershipLoopError
+	var loop *storage.SystemLoopError
 	err := f.gw.AssignChildSystem(f.ctx, "", "sys-a", "parts", "sys-b", f.all, f.all)
 	if !errors.As(err, &loop) {
 		t.Fatalf("sys-b into sys-a while sys-a is in sys-b = %v, want refused as a loop", err)
 	}
-	if want := "sys-a is already a member of sys-b"; !strings.Contains(err.Error(), want) {
+	if want := "sys-b already holds sys-a"; !strings.Contains(err.Error(), want) {
 		t.Fatalf("the loop reads %q, want it to say %q", err.Error(), want)
 	}
 	if err := f.gw.AssignChildSystem(f.ctx, "", "sys-c", "parts", "sys-b", f.all, f.all); err != nil {

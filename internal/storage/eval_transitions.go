@@ -766,8 +766,8 @@ func askArgs(asks []rootAsk) (fi []int32, fs, fn []string, fw []bool, si []int32
 // that read the member on its own, its outage-level alarms alone. A root that has cleared is still
 // offered until the member's alarm is promoted, as the member's own health
 // still names it (componentHealthCauses), so the two read one cause. Outside is not on the
-// system, a member of it (in a slot or not), a system inside it at any
-// depth, or a member of one of those. An alarm in opened offers nothing.
+// system, a member of it, or inside it (insideSQL) or a member of a system
+// inside it. An alarm in opened offers nothing.
 func failingMemberRoots(ctx context.Context, q querier, asks []rootAsk, opened []string) ([][]correlate.MemberRoot, error) {
 	out := make([][]correlate.MemberRoot, len(asks))
 	fi, fs, _, fw, si, _, sc := askArgs(asks)
@@ -786,14 +786,10 @@ func failingMemberRoots(ctx context.Context, q querier, asks []rootAsk, opened [
 		return out, nil
 	}
 	rows, err := q.Query(ctx, `with recursive ask as (select * from unnest($1::int[], $2::uuid[], $5::boolean[]) as f(i, s, whole)),
-		inside(i, id) as (
-			select i, s from ask
-			union
-			select inside.i, c.id from inside join system c on c.parent_id = inside.id
-		),
+		inside(top, id) as (`+insideSQL(`select i, s from ask`)+`),
 		member as (select distinct t.i, t.comp::uuid as comp, ask.whole from unnest($3::int[], $4::text[]) as t(i, comp) join ask on ask.i = t.i where t.comp <> '')
 		select distinct m.i, ro.id::text, ro.raised_at,
-			not exists (select 1 from inside where inside.i = m.i and (ro.system_id = inside.id
+			not exists (select 1 from inside where inside.top = m.i and (ro.system_id = inside.id
 				or ro.component_id in (select sm.upstream_component_id from membership_relationship sm
 					where sm.downstream_system_id = inside.id and sm.upstream_component_id is not null)))
 		from member m

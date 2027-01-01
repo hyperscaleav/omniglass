@@ -144,6 +144,7 @@ async function mount(path = `/web/components/${uuidFor("cf-c-bar")}`, membership
     "/components/{name}/effective-secrets": { secrets: [] },
     "/components/{name}/dependencies": { upstream: [], downstream: [] },
     "/components/{name}/ports": { component: "x", ports: [] },
+    "/components/{name}/power": { component: "x", supplies: [] },
     "/components/{name}/relationships": { relationships: [], hidden_upstreams: 0, hidden_downstreams: 0 },
     "/components/{name}/unmatched": { records: [] },
     "/approvals": { approvals: [] },
@@ -1051,7 +1052,9 @@ describe("the component leaf refreshes (#934)", () => {
       // The mount's own first reads are not a poll; nothing after them is.
       const atMount = server.calls.length;
       await vi.advanceTimersByTimeAsync(20_000);
-      expect(server.calls.length).toBe(atMount);
+      // The live stream the Power card follows may open a moment after the
+      // mount; it is one stream, not a read on a timer.
+      expect(server.calls.slice(atMount).map((c) => c.path).filter((p) => p !== "/views:watch")).toEqual([]);
     } finally {
       hidden.mockRestore();
     }
