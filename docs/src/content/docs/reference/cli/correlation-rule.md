@@ -30,15 +30,15 @@ Adds a rule that says one event caused another, on a component joined to its own
 | `--name` | string | (none) | The rule's name (lowercase kebab) |
 | `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
 | `--related-event` | string | (none) | The event that explains it |
-| `--relationship` | string | (none) | What joins the two events' components |
+| `--relationship` | string | (none) | What joins the two events' components. A related_to rule may leave it out, which is side same_system |
 | `--time-limit` | string | (none) | The longest time allowed between the two events, from 1m to 168h, such as 10m. An event may also be noticed up to five minutes before its cause, and never more than this |
-| `--type` | string | (none) | What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is |
+| `--type` | string | (none) | What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification |
 | `--when` | string | (none) | An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value["battery-charge"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits |
 
 Example:
 
 ```sh
-omniglass correlation-rule create --event <json> --name name --related-event <json> --relationship <json> --time-limit time_limit --type type
+omniglass correlation-rule create --event <json> --name name --related-event <json> --time-limit time_limit --type type
 ```
 
 ### `omniglass correlation-rule delete`
@@ -115,7 +115,7 @@ Shows what a change to a correlation rule would do, writing nothing: a saved rul
 | `--related-event` | string | (none) | The event that explains it (replaces it) |
 | `--relationship` | string | (none) | What joins the two events' components (replaces it) |
 | `--time-limit` | string | (none) | The longest time allowed between the two events, from 1m to 168h, such as 10m |
-| `--type` | string | (none) | What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is |
+| `--type` | string | (none) | What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification |
 | `--when` | string | (none) | The expression that narrows what the other fields picked (empty clears it) |
 
 Example:
@@ -145,7 +145,7 @@ Patches a rule (an absent field is unchanged; event, related_event and relations
 | `--related-event` | string | (none) | The event that explains it (replaces it) |
 | `--relationship` | string | (none) | What joins the two events' components (replaces it) |
 | `--time-limit` | string | (none) | The longest time allowed between the two events, from 1m to 168h, such as 10m |
-| `--type` | string | (none) | What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is |
+| `--type` | string | (none) | What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification |
 | `--when` | string | (none) | The expression that narrows what the other fields picked (empty clears it) |
 
 Example:

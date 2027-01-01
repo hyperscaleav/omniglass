@@ -459,7 +459,7 @@ var clockLease time.Duration
 // the clock that holds their leases in Postgres (ADR-0419).
 func (s *Server) startClock() error {
 	s.clock = clock.New(clock.Config{Leases: s.store, Holder: clockHolder(), Lease: clockLease})
-	for _, start := range []func() error{s.startSampleRetention, s.startReceiptPrune, s.startCheckinAge, s.startHeardAge, s.startRecordPresence, s.startRecordMatch, s.startCommandHealth, s.startRuleReconcile, s.startWorklistNudge, s.startDiscovery, s.startCapacityForecast} {
+	for _, start := range []func() error{s.startSampleRetention, s.startReceiptPrune, s.startCheckinAge, s.startHeardAge, s.startRecordPresence, s.startRecordMatch, s.startCommandHealth, s.startRuleReconcile, s.startRelatedLinks, s.startWorklistNudge, s.startDiscovery, s.startCapacityForecast} {
 		if err := start(); err != nil {
 			return fmt.Errorf("bus: clock: %w", err)
 		}
@@ -485,6 +485,27 @@ func clockHolder() string {
 	suffix := make([]byte, 4)
 	_, _ = rand.Read(suffix)
 	return fmt.Sprintf("%s-%d-%s", host, os.Getpid(), hex.EncodeToString(suffix))
+}
+
+// relatedLinksJob is the clock's name for the pass that links related events.
+const (
+	relatedLinksJob     = "related-links"
+	relatedLinksEvery   = 5 * time.Second
+	relatedLinksTimeout = 30 * time.Second
+)
+
+// startRelatedLinks puts the pass that links related events (#4198) on the
+// clock, away from the ingest and evaluation paths: a link is only shown, so a
+// few seconds late costs nothing.
+func (s *Server) startRelatedLinks() error {
+	return s.clock.Register(clock.Job{Name: relatedLinksJob, Every: relatedLinksEvery, Run: func(ctx context.Context, _ clock.Fire) time.Duration {
+		pass, done := context.WithTimeout(ctx, relatedLinksTimeout)
+		defer done()
+		if err := s.store.LinkRelated(pass); err != nil && ctx.Err() == nil {
+			slog.Warn("related events could not be linked", "facility", "rules", "error", err.Error())
+		}
+		return 0
+	}})
 }
 
 // buildWorklistReply maps an outpost's stored worklist to the JSON wire reply.

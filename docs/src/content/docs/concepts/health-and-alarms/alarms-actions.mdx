@@ -793,7 +793,8 @@ open it ([who is told](#who-is-told-about-a-caused-alarm)).
 An alarm says another one caused it only where a **correlation rule** says it can
 ([ADR-3737](/developer/architecture/decisions/adr-3737/),
 [ADR-4174](/developer/architecture/decisions/adr-4174/)). A rule names two events, the one being explained
-and the related event that explains it. Each is named by the value its alarm's rule reads. The rule also names the
+and the related event that explains it. Each is named by the value its alarm's rule reads. That is a rule of type
+`caused_by`; a [`related_to` rule](#two-events-that-are-related) only shows two events together. The rule also names the
 [connection or host link](/concepts/fleet/core-entities/#connections-and-hosts-what-a-component-needs)
 between their two components, by what it carries, and the longest time between the two
 events. These rules ship:
@@ -986,10 +987,34 @@ A planned disruption (a reboot, an outlet cycle) raises no alarm while its hold 
 `port-link-down` alarm of the switch port its device is plugged into included,
 so it never roots one: correlation is for the outages nobody planned.
 
-A rule says what can cause what. The rest is the same for every rule and is not one: walking from one
+A `caused_by` rule says what can cause what. The rest is the same for every such rule and is not one: walking from one
 component to the next, passing through a component with no alarm, never going in a loop, choosing
 between several causes, naming one root for a chain, moving to a new root when the old one clears,
 and holding alarms back during a planned reboot.
+
+## Two events that are related
+
+Sometimes two events belong together and neither is the other's fault. A link drops a few minutes after a
+firmware change. You want to see the change beside the alarm, and you do not want either one hidden.
+
+A correlation rule of type `related_to` does that. Each event then lists the other, with the name of the rule,
+apart from any cause. Either one can be an alarm or an event that opened none, such as a button press.
+
+It only shows. It never groups an alarm, holds back or adds a notification, changes a root or changes health.
+
+- **Which two.** The rule names the events, how their components are related (the same system, or a connection)
+  and the longest time between them. The same system includes the same component. A component in two systems
+  matches events from both. A connection is followed one step.
+- **The nearest one before.** Each event gets one link per rule: the nearest related event received at or before
+  it. With none before, it is the nearest received after it, within five minutes and the time limit. The times
+  are when the server got them, so a sender with a wrong clock changes nothing.
+- **A few seconds later.** Links are made about every five seconds, not as the event lands.
+- **From when the rule is on.** A rule links events received since it was switched on or last changed. The related
+  one can be older, as far back as the time limit.
+- **A link stays** if the rule is later changed, switched off or deleted. It goes when either event or alarm goes.
+- **What you may not open is named only.** If you may not open the other event's component or system, you see its
+  name and label and nothing else: no link, time, severity, message or rule. One name stands for all its events,
+  and these come after the ends you may open ([ADR-4198](/developer/architecture/decisions/adr-4198/)).
 
 ## Namespacing
 
@@ -1194,7 +1219,7 @@ with the targets it sends to and its opt-outs, and the `notification` delivery r
 
 ## Limits today
 
-- **A correlation rule reads two alarms and a dependency.** It cannot name an event that no value stands behind or only show two alarms as related ([#4198](https://github.com/hyperscaleav/omniglass/issues/4198)).
+- **Related events are shown by the API and the CLI.** The alarm and event pages do not show them yet ([#3759](https://github.com/hyperscaleav/omniglass/issues/3759)).
 - **A second way up is not weighed.** A display with two power supplies is grouped under a PDU that failed in the last ten minutes even when the other still feeds it, and a display is grouped under a failed core switch even when the switch between them still answers. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
 - **A second power feed that is dead but not seen leaves an extra root.** A display has two power strips and both are dead, but nothing reports the second one. The display's switch port then keeps an alarm of its own beside the first strip's. Tracked in [#3637](https://github.com/hyperscaleav/omniglass/issues/3637).
 - **A port keeps its cause when a second power strip comes back.** A display's two strips both die, then one returns and the display stays dark. The display's switch port stays grouped under the other strip, and people are not told about it, until that strip is back too. A new connection does not have open alarms checked again either. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
