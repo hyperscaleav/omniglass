@@ -611,6 +611,13 @@ components:
             - component_event_rule
             - system_event_rule
           type: string
+        related:
+          description: "What a related_to correlation rule linked this alarm to, newest first, at most 50: other alarms and events, each with the rule that linked them. It is apart from the cause and changes nothing else. Only what the caller may open is listed, with no count of the rest"
+          items:
+            $ref: "#/components/schemas/RelatedBody"
+          type:
+            - array
+            - "null"
         root_alarm:
           $ref: "#/components/schemas/AlarmRootBody"
           description: "The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. When the root's component is outside the caller's component:read, it names that component by component and component_label alone, with no id, message or times (ADR-3869). Absent for a root"
@@ -4130,8 +4137,11 @@ components:
     CorrelationEventBody:
       additionalProperties: false
       properties:
+        event_type:
+          description: "The type of event, by name: any event, whether or not it opened an alarm. Type related_to only"
+          type: string
         sample_key:
-          description: The property or metric the event's rule reads
+          description: "The property or metric the event's rule reads: it names an alarm. Give this or event_type"
           type: string
       type: object
     CorrelationMoveBody:
@@ -4237,15 +4247,18 @@ components:
         caused:
           description: That the related event's alarm must itself have a cause, and one that is not the alarm being explained. Side downstream needs it and side upstream refuses it
           type: boolean
+        event_type:
+          description: "The type of the related event, by name: any event, whether or not it opened an alarm. Type related_to only"
+          type: string
         sample_key:
-          description: The property or metric the related event's rule reads
+          description: "The property or metric the related event's rule reads: it names an alarm. Give this or event_type"
           type: string
       type: object
     CorrelationRelationshipBody:
       additionalProperties: false
       properties:
         protocols:
-          description: "What the connection between the two carries: one or more protocols of the connection catalog, any of which will do"
+          description: "What the connection between the two carries: one or more protocols of the connection catalog, any of which will do. Needed for upstream and downstream, and left out for same_system"
           items:
             type: string
           type:
@@ -4255,11 +4268,10 @@ components:
           description: "Whether the alarm on the component depended on must be about the very port the connection comes from: the related event's on side upstream, the event's on side downstream. It never fits when either port is not known"
           type: boolean
         side:
-          description: "Where the related event's component is from the event's: upstream, a component the event's depends on, or downstream, a component that depends on it. Downstream needs related_event.caused and same_port"
+          description: "Where the related event's component is from the event's: upstream, a component the event's depends on, or downstream, a component that depends on it. A caused_by rule's downstream needs related_event.caused and same_port. A related_to rule may also say same_system: one component, or two in one system"
           type: string
       required:
         - side
-        - protocols
       type: object
     CorrelationRuleBody:
       additionalProperties: false
@@ -4306,7 +4318,7 @@ components:
           description: The longest time allowed between the two events, such as 10m0s
           type: string
         type:
-          description: "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone"
+          description: "What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification"
           type: string
         updated_at:
           format: date-time
@@ -4776,13 +4788,13 @@ components:
           description: The event that explains it
         relationship:
           $ref: "#/components/schemas/CorrelationRelationshipBody"
-          description: What joins the two events' components
+          description: What joins the two events' components. A related_to rule may leave it out, which is side same_system
         time_limit:
           description: The longest time allowed between the two events, from 1m to 168h, such as 10m. An event may also be noticed up to five minutes before its cause, and never more than this
           minLength: 1
           type: string
         type:
-          description: "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is"
+          description: "What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification"
           minLength: 1
           type: string
         when:
@@ -4792,7 +4804,6 @@ components:
         - name
         - event
         - related_event
-        - relationship
         - time_limit
         - type
       type: object
@@ -8203,6 +8214,9 @@ components:
         event_type_id:
           description: The event_type's uuid, the stable form of key
           type: string
+        id:
+          description: The event's id
+          type: string
         instance:
           description: The series discriminator (e.g. the endpoint), when set
           type: string
@@ -8218,6 +8232,13 @@ components:
         provenance:
           description: The lineage of the occurrence (observed for direct collection)
           type: string
+        related:
+          description: What a related_to correlation rule linked this event to, newest first, at most 50, each with the rule that linked them. Only what the caller may open is listed, with no count of the rest
+          items:
+            $ref: "#/components/schemas/RelatedBody"
+          type:
+            - array
+            - "null"
         source:
           description: The transport that produced the occurrence
           type: string
@@ -8229,6 +8250,7 @@ components:
           $ref: "#/components/schemas/ValueOriginBody"
           description: "Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and managing component that caught it"
       required:
+        - id
         - ts
         - key
         - event_type_id
@@ -14544,7 +14566,7 @@ components:
           description: The longest time allowed between the two events, from 1m to 168h, such as 10m
           type: string
         type:
-          description: "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is"
+          description: "What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification"
           type: string
         when:
           description: The expression that narrows what the other fields picked (empty clears it)
@@ -16085,6 +16107,60 @@ components:
             - "null"
       required:
         - ids
+      type: object
+    RelatedBody:
+      additionalProperties: false
+      properties:
+        alarm_id:
+          description: The alarm the other event opened; absent when it opened none
+          type: string
+        component:
+          description: The component the other event is on, by name; absent for a system's
+          type: string
+        component_id:
+          description: That component's uuid
+          type: string
+        component_label:
+          description: That component's label
+          type: string
+        event_id:
+          description: The other event's id, as an event read gives it
+          type: string
+        event_type:
+          description: The other event's type, by name
+          type: string
+        message:
+          description: The other event's message
+          type: string
+        received_at:
+          description: When the server received the other event, which is what the rule compared
+          format: date-time
+          type: string
+        rule:
+          description: The correlation rule that linked the two, by name, as it was named then
+          type: string
+        rule_id:
+          description: The rule's uuid; the rule may since have been changed or deleted
+          type: string
+        severity:
+          description: That alarm's severity level
+          type: string
+        system:
+          description: The system the other event is on, by name; absent for a component's
+          type: string
+        system_id:
+          description: That system's uuid
+          type: string
+        system_label:
+          description: That system's label
+          type: string
+      required:
+        - rule
+        - rule_id
+        - event_id
+        - event_type
+        - received_at
+        - message
       type: object
     RelationshipBehaviorBody:
       additionalProperties: false
@@ -20086,6 +20162,9 @@ components:
         event_type_id:
           description: The event_type's uuid, the stable form of key
           type: string
+        id:
+          description: The event's id
+          type: string
         instance:
           description: The series discriminator (e.g. the endpoint), when set
           type: string
@@ -20110,6 +20189,13 @@ components:
         provenance:
           description: The lineage of the occurrence (observed for direct collection)
           type: string
+        related:
+          description: What a related_to correlation rule linked this event to, newest first, at most 50, each with the rule that linked them. Only what the caller may open is listed, with no count of the rest
+          items:
+            $ref: "#/components/schemas/RelatedBody"
+          type:
+            - array
+            - "null"
         source:
           description: The transport that produced the occurrence
           type: string
@@ -20121,6 +20207,7 @@ components:
           $ref: "#/components/schemas/ValueOriginBody"
           description: "Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and managing component that caught it"
       required:
+        - id
         - ts
         - key
         - event_type_id
@@ -21974,7 +22061,7 @@ components:
           description: The longest time allowed between the two events, from 1m to 168h, such as 10m
           type: string
         type:
-          description: "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is"
+          description: "What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification"
           type: string
         when:
           description: The expression that narrows what the other fields picked (empty clears it)

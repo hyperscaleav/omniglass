@@ -1104,6 +1104,28 @@ audit: {
   }
 }
 
+unclustered: {
+  correlation_link: {
+    shape: sql_table
+    event_id: bigint {constraint: primary_key}
+    rule_id: uuid {constraint: primary_key}
+    alarm_id: uuid {constraint: foreign_key}
+    related_alarm_id: uuid {constraint: foreign_key}
+    related_event_id: bigint {constraint: foreign_key}
+  }
+  related_candidate: {
+    shape: sql_table
+    event_id: bigint {constraint: primary_key}
+    alarm_id: uuid {constraint: foreign_key}
+    component_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
+  }
+  related_state: {
+    shape: sql_table
+    only_row: boolean {constraint: primary_key}
+  }
+}
+
 audit.audit_log.actor_user_id -> identity.users.id
 audit.audit_log.real_actor_user_id -> identity.users.id
 catalog.component_type.parent_id -> catalog.component_type.id
@@ -1440,6 +1462,14 @@ telemetry.value_lost.component_id -> fleet.component.id
 telemetry.value_lost.metric_type_id -> telemetry.metric_type.id
 telemetry.value_lost.property_type_id -> telemetry.property_type.id
 telemetry.value_lost.system_id -> fleet.system.id
+unclustered.correlation_link.alarm_id -> telemetry.alarm.id
+unclustered.correlation_link.event_id -> telemetry.event.id
+unclustered.correlation_link.related_alarm_id -> telemetry.alarm.id
+unclustered.correlation_link.related_event_id -> telemetry.event.id
+unclustered.related_candidate.alarm_id -> telemetry.alarm.id
+unclustered.related_candidate.component_id -> fleet.component.id
+unclustered.related_candidate.event_id -> telemetry.event.id
+unclustered.related_candidate.system_id -> fleet.system.id
 ```
 
 <!-- erd:end -->
