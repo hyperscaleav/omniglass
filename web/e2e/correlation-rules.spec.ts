@@ -62,17 +62,19 @@ test.describe("correlation rules @simulator", () => {
 
       // The two boxes: the events upstream, the connection, the events
       // downstream. The sentence says the rule back before it is saved.
-      const add = async (box: "upstream" | "downstream") => {
-        await form.getByRole("combobox", { name: `Add an event to the ${box} box` }).fill("Reachability lost");
-        await page.getByRole("option", { name: /^Reachability lost/ }).click();
+      const add = async (box: "upstream" | "downstream", event = "Reachability lost") => {
+        await form.getByRole("combobox", { name: `Add an event to the ${box} box` }).fill(event);
+        await page.getByRole("option", { name: new RegExp(`^${event}`) }).click();
       };
       const form = page.getByRole("dialog").filter({ hasText: "Saved switched off" });
       await page.getByRole("button", { name: "New correlation rule" }).click();
       await add("upstream");
+      await add("upstream", "Lamp out");
       await add("downstream");
+      await add("downstream", "Lamp out");
       await form.getByRole("checkbox", { name: "AC power", exact: true }).check();
       await expect(form.getByTestId("correlation-sentence")).toHaveText(
-        "Reachability lost on a device it powers is grouped under Reachability lost on a power source, when they are within 10 minutes.",
+        "Reachability lost or Lamp out on a device it powers is grouped under Reachability lost or Lamp out on a power source, when they are within 10 minutes.",
       );
       await form.getByLabel("Label", { exact: true }).fill(LABEL);
       await form.getByLabel("Name", { exact: true }).fill(NAME);

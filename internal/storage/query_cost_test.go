@@ -271,8 +271,8 @@ func TestQueryCostOfAnOutageAskingARuleOfYourOwn(t *testing.T) {
 				t.Fatal(err)
 			}
 			db.Exec(t, `update correlation_rule set enabled = false`)
-			db.Exec(t, `insert into correlation_rule (namespace, name, event_sample_key, related_sample_key, related_alarm_effect, side, protocols, same_port, time_limit, type, enabled, "when")
-				values ('local', 'battery-ran-out', 'endpoint-reachable', 'endpoint-reachable', 'outage', 'upstream', '{ac_power}', false, interval '1 day', 'caused_by', true, 'event.value["battery-charge"] < 0.1')`)
+			db.Exec(t, `insert into correlation_rule (namespace, name, events, related_events, side, protocols, time_limit, type, enabled, "when")
+				values ('local', 'battery-ran-out', '[{"sample_key": "endpoint-reachable"}]', '[{"sample_key": "endpoint-reachable", "alarm_effect": "outage"}]', 'upstream', '{ac_power}', interval '1 day', 'caused_by', true, 'event.value["battery-charge"] < 0.1')`)
 			db.Exec(t, `insert into component (name, product_id) values ('strip', (select id from product limit 1))`)
 			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
 			db.Exec(t, strings.ReplaceAll(strings.ReplaceAll(networkLinksSQL(`from component c join component u on u.name = 'strip' where c.name like 'leaf-%'`),
@@ -317,8 +317,8 @@ func TestQueryCostOfKeepingEarlierFormsOfRules(t *testing.T) {
 			db.Exec(t, unreachableSQL, `leaf-%`)
 			db.Exec(t, `update alarm set correlation_version = 1000000`)
 			db.Exec(t, `update alarm a set correlation_version = o.n from (select id, row_number() over (order by component_id desc) as n from alarm) o where o.id = a.id and o.n <= $1`, forms)
-			db.Exec(t, `insert into past_correlation_rule (rule_id, rule_name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side, protocols, same_port, time_limit, "when", rule_official, since, until, replaced_at)
-				select r.id, r.name, r.event_sample_key, r.related_sample_key, r.related_alarm_effect, r.related_caused, r.side, r.protocols, r.same_port, r.time_limit, r."when", r.official, n, n + 1, now() - interval '1 day'
+			db.Exec(t, `insert into past_correlation_rule (rule_id, rule_name, events, related_events, side, protocols, time_limit, "when", rule_official, since, until, replaced_at)
+				select r.id, r.name, r.events, r.related_events, r.side, r.protocols, r.time_limit, r."when", r.official, n, n + 1, now() - interval '1 day'
 				from correlation_rule r, generate_series(1, $1::int) n where r.name = 'upstream-power-lost'`, forms)
 			db.Exec(t, `vacuum analyze`)
 			return func() error { return gw.ExportTendPastCorrelationRules(ctx) }
@@ -354,8 +354,8 @@ func TestQueryCostOfOneMoreAlarmUnderALargeGroup(t *testing.T) {
 			if err := seed.Run(ctx, gw); err != nil {
 				t.Fatal(err)
 			}
-			db.Exec(t, `insert into correlation_rule (namespace, name, event_sample_key, related_sample_key, related_alarm_effect, side, protocols, same_port, time_limit, type, enabled, "when")
-				values ('local', 'battery-ran-out', 'endpoint-reachable', 'endpoint-reachable', 'outage', 'upstream', '{ac_power}', false, interval '1 day', 'caused_by', true, 'event.value["battery-charge"] < 0.1')`)
+			db.Exec(t, `insert into correlation_rule (namespace, name, events, related_events, side, protocols, time_limit, type, enabled, "when")
+				values ('local', 'battery-ran-out', '[{"sample_key": "endpoint-reachable"}]', '[{"sample_key": "endpoint-reachable", "alarm_effect": "outage"}]', 'upstream', '{ac_power}', interval '1 day', 'caused_by', true, 'event.value["battery-charge"] < 0.1')`)
 			db.Exec(t, `insert into component (name, product_id) select n, (select id from product limit 1) from unnest('{core,last}'::text[]) n`)
 			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
 			db.Exec(t, networkLinksSQL(`from component c join component u on u.name = 'core' where c.name like 'leaf-%' or c.name = 'last'`))
@@ -2739,11 +2739,10 @@ func TestQueryCostOfRecordingTheHealthOfManyComponents(t *testing.T) {
 	})
 }
 
-// A system inside another with no location of its own is where the nearest
-// system above it with one is (#4030). Every placed system here has two such
-// systems, one inside the other, and the reader may open every system and no
-// location: the one statement that lists the systems works out where they all
-// are, however many there are.
+// Every placed system here has two systems inside it, one inside the other,
+// each placed where it is, and the reader may open every system and no
+// location: the one statement that lists the systems works out what is above
+// them all, however many there are.
 func TestQueryCostOfPlacingSystemsInsideOthersInTheFleetView(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
@@ -2758,8 +2757,8 @@ func TestQueryCostOfPlacingSystemsInsideOthersInTheFleetView(t *testing.T) {
 			db.Exec(t, `insert into location (name, label, location_type, parent_id) select 'b-' || n, 'Building ' || n, t.id, l.id
 				from generate_series(1, $1::int) n, location_type t, location l where t.name = 'building' and l.name = 'top'`, items)
 			db.Exec(t, `insert into system (name, location_id) select 'outer-' || name, id from location where name like 'b-%'`)
-			db.Exec(t, `insert into system (name, parent_id) select 'mid-' || name, id from system where name like 'outer-%'`)
-			db.Exec(t, `insert into system (name, parent_id) select 'inner-' || name, id from system where name like 'mid-%'`)
+			db.Exec(t, `insert into system (name, parent_id, location_id) select 'mid-' || name, id, location_id from system where name like 'outer-%'`)
+			db.Exec(t, `insert into system (name, parent_id, location_id) select 'inner-' || name, id, location_id from system where name like 'mid-%'`)
 			db.Exec(t, `analyze`)
 			return func() error {
 				v, err := gw.FleetProjection(ctx, scope.Set{}, all, scope.Set{})
@@ -2773,8 +2772,8 @@ func TestQueryCostOfPlacingSystemsInsideOthersInTheFleetView(t *testing.T) {
 					if s.Name == storage.PlatformSystemName {
 						continue
 					}
-					if s.LocationInherited == strings.HasPrefix(s.Name, "outer-") || len(s.Above) != 2 || s.Above[0].Name != "top" {
-						return fmt.Errorf("system %s sits under %v, want the two locations above the outer system", s.Name, s.Above)
+					if len(s.Above) != 2 || s.Above[0].Name != "top" {
+						return fmt.Errorf("system %s sits under %v, want the two locations above it", s.Name, s.Above)
 					}
 				}
 				return nil
@@ -2885,11 +2884,11 @@ func TestQueryCostOfNamingTheLocationsAboveComponents(t *testing.T) {
 }
 
 // The same person opens Alarms, every row at a location of its own: half are on
-// components, and half on systems that are where the system around them is.
+// components, and half on systems inside another.
 func TestQueryCostOfNamingTheLocationsAboveAlarms(t *testing.T) {
 	t.Parallel()
 	locationsAboveCost(t, "list alarms and the locations above them",
-		`insert into system (name, parent_id) select 'inner-' || name, id from system where name like 'sys-r-%';
+		`insert into system (name, parent_id, location_id) select 'inner-' || name, id, location_id from system where name like 'sys-r-%';
 		insert into alarm (component_id, severity, message, dedup_key) select id, 'high', 'down', 'k' from component where name like 'comp-r-%' and right(name, 1) in ('0', '2', '4', '6', '8');
 		insert into alarm (owner_kind, system_id, severity, message, dedup_key) select 'system', id, 'high', 'down', 'k' from system where name like 'inner-%' and right(name, 1) in ('1', '3', '5', '7', '9')`,
 		func(ctx context.Context, gw *storage.PG, items int) ([]string, error) {
@@ -4450,7 +4449,7 @@ func relatedCost(t testing.TB, db *querycost.DB, items int) (*storage.PG, func()
 	}
 	db.Exec(t, `insert into component (name, product_id) select 'box-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
 	if _, err := gw.CreateCorrelationRule(ctx, "", storage.CorrelationRuleSpec{Name: "after-firmware", Type: storage.CorrelationRelatedTo,
-		Event: storage.CorrelationEvent{EventType: "test-button-pressed"}, Related: storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{EventType: "test-firmware-changed"}},
+		Event: []storage.CorrelationEvent{{EventType: "test-button-pressed"}}, Related: []storage.CorrelationRelated{{CorrelationEvent: storage.CorrelationEvent{EventType: "test-firmware-changed"}}},
 		TimeLimit: 10 * time.Minute}, all, all); err != nil {
 		t.Fatal(err)
 	}

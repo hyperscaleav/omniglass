@@ -66,8 +66,8 @@ type carryTarget struct {
 //   - released otherwise (no such slot, a component that no longer fits, an
 //     occupant past the capacity), audited as a delete. A released component
 //     stays a member, so it can be unbound, restaffed or deleted at once. A
-//     released system stops being a member: a system is a member only while
-//     it fills a slot (#3636).
+//     released system stops being a member: the slot is what made it one
+//     (#3636).
 //
 // A name means one slot in a system (ADR-0503), so the match by name cannot
 // restaff onto the wrong slot. standardID is the new standard, nil for a
@@ -257,8 +257,8 @@ func carryAssignment(ctx context.Context, tx pgx.Tx, actorID, systemName, newSta
 }
 
 // releaseAssignment drops one fill, audited as a delete of it. A component
-// stays a member; a child system is a member only while it fills a slot, so
-// its membership goes with the fill (#3636). A service keeps its link (#3756).
+// stays a member; a child system's membership came with the slot, so it goes
+// with the fill (#3636). A service keeps its link (#3756).
 func releaseAssignment(ctx context.Context, tx pgx.Tx, actorID, systemName string, a strandedAssignment) error {
 	var membershipID *string
 	if err := tx.QueryRow(ctx, `delete from slot_fill where id = $1 returning membership_relationship_id::text`, a.ID).Scan(&membershipID); err != nil {

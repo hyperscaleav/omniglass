@@ -95,7 +95,8 @@ func toCorrelationOutcomeBody(o storage.CorrelationOutcome) CorrelationOutcomeBo
 		Moved: o.By[storage.CorrelationMoved], Relinked: o.By[storage.CorrelationRelinked], Alarms: make([]correlationMoveBody, 0, len(o.Moves))}
 	for _, m := range o.Moves {
 		b := correlationMoveBody{AlarmID: m.AlarmID, Component: m.ComponentName, ComponentID: m.ComponentID, Severity: m.Severity, Message: m.Message, Instance: m.Instance,
-			RaisedAt: m.RaisedAt, Change: m.Change, From: end(m.From), To: end(m.To), AlreadyTold: m.AlreadyTold}
+			RaisedAt: m.RaisedAt, Change: m.Change, From: end(m.From), To: end(m.To), AlreadyTold: m.AlreadyTold,
+			Pair: toPairBody(m.EventKey, m.RelatedKey)}
 		for _, t := range m.Told {
 			b.Told = append(b.Told, correlationToldBody(t))
 		}
@@ -126,7 +127,7 @@ func registerCorrelationRulePreviewRoute(api huma.API, a *authenticator, gw stor
 			if b.Delete {
 				return nil, huma.Error422UnprocessableEntity("delete needs name, the saved rule to delete", &huma.ErrorDetail{Location: "body.name", Message: "required with delete"})
 			}
-			change.New = &storage.CorrelationRuleSpec{Event: deref(patch.Event), Related: deref(patch.Related), Relationship: deref(patch.Relationship),
+			change.New = &storage.CorrelationRuleSpec{Event: patch.Event, Related: patch.Related, Relationship: deref(patch.Relationship),
 				TimeLimit: deref(patch.TimeLimit), When: deref(patch.When), Type: deref(patch.Type), CopyOf: b.CopyOf}
 		}
 		var people *storage.RecipientView

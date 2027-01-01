@@ -45,7 +45,7 @@ const maxSystemTypeDepth = 32
 //
 // No DefaultTags. ComponentType carries one because a product's instances start
 // from its type's tag set; a system's effective tags come from the platform,
-// its location, and its own system tree (the cascade), never from a classifier,
+// its location, and the system itself (the cascade), never from a classifier,
 // so the column would be a field with no reader.
 type SystemType struct {
 	ID     uuid.UUID

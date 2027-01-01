@@ -9,7 +9,7 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-21 tools.
+23 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -24,6 +24,8 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`list-system-events`](#list-system-events) | List a system's recent events, members included | `system:read` | read-only, idempotent |
 | [`get-system-health`](#get-system-health) | Read a system's health | `system:read` | read-only, idempotent |
 | [`list-system-logs`](#list-system-logs) | List a system's recent log lines, members included | `system:read` | read-only, idempotent |
+| [`list-member-systems`](#list-member-systems) | List the systems in a system | `system:read` | read-only, idempotent |
+| [`add-member-system`](#add-member-system) | Put a system in a system, with no slot | `system:update` | destructive, idempotent |
 | [`list-system-members`](#list-system-members) | List the components in a system | `system:read` | read-only, idempotent |
 | [`add-system-member`](#add-system-member) | Put a component in a system | `system:update` | destructive, idempotent |
 | [`list-system-metrics`](#list-system-metrics) | List a system's effective metrics | `system:read` | read-only, idempotent |
@@ -93,7 +95,7 @@ Fetches a system by name within the caller's read scope. Out of scope is a non-d
 
 Update a system
 
-Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released otherwise (a released component stays a member; a released system stops being one, since a system is a member only while it fills a slot; a released service keeps its link). A service linked to the system then fills the one open slot of the new standard that asks for it. Clearing the standard releases every inherited assignment. Admission: a change to a standard whose calc rules the system does not already run carries them onto the calc tick, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings, and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by system:update; read and update scopes drive the 404 versus 403 split. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
+Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released otherwise (a released component stays a member; a released system stops being one, since the slot is what made it a member; a released service keeps its link). A service linked to the system then fills the one open slot of the new standard that asks for it. Clearing the standard releases every inherited assignment. Admission: a change to a standard whose calc rules the system does not already run carries them onto the calc tick, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings, and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by system:update; read and update scopes drive the 404 versus 403 split. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
 
 - Route: `PATCH /api/v1/systems/{name}`
 - Gate: `system:update`
@@ -197,7 +199,7 @@ Returns the system's own events and its members' (only those members the caller'
 
 Read a system's health
 
-The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Each is raised by a system event rule bound to the system, its standard or the platform; GET /system-event-rules lists the shipped ones, which pass the faults of its components and services up to it. Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot counts too, since nothing covers for it. Cause and root_alarm say whether the trouble started outside the system. Ids, health and alarms cover only the components the caller's component:read admits (child systems: system:read). One the caller cannot open is named by name and label alone, in a slot's unopened_occupants, or in unopened_members for a member in no slot; a service in a slot is named in its services with no id. The health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Each is raised by a system event rule bound to the system, its standard or the platform; GET /system-event-rules lists the shipped ones, which pass the faults of its components and services up to it. Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component and child system in the system, slotted or not, with its own health, its open alarms and the slot it fills; a component outside every slot counts too, since nothing covers for it, and a child system in no slot never affects the health. Cause and root_alarm say whether the trouble started outside the system. Ids, health and alarms cover only the components the caller's component:read admits (child systems: system:read). One the caller cannot open is named by name and label alone, in a slot's unopened_occupants, or in unopened_members for a member in no slot; a service in a slot is named in its services with no id. The health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
 
 - Route: `GET /api/v1/systems/{name}/health`
 - Gate: `system:read`
@@ -229,6 +231,37 @@ Returns the system's own log lines, those a service reported about it, and the r
 | `since` | string | no | Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
 | `source` | string | no | Only lines that arrived on this channel |
 | `until` | string | no | Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
+
+## `list-member-systems`
+
+List the systems in a system
+
+The systems that are in this one, ordered by name, each with the slot it fills. One that fills no slot has no slot field and never affects this system's health. One outside the caller's system:read is its name and label alone. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+
+- Route: `GET /api/v1/systems/{name}/member-systems`
+- Gate: `system:read`
+- Assume: read-only, idempotent
+- Agent class: read
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | Name of the system, or a dotted address (e.g. boi.17c.$sys.av) |
+
+## `add-member-system`
+
+Put a system in a system, with no slot
+
+Puts the system member in this one without filling a slot, so it is listed here and never affects this system's health. It keeps its own location, tags, variables and service hours. Idempotent. Gated by system:update on both systems, as filling a slot with a system is: one outside the read scope is a non-disclosing 404, one readable but not writable a 403 that names it. Refused with a 409 when this system is already inside the member.
+
+- Route: `PUT /api/v1/systems/{name}/member-systems/{member}`
+- Gate: `system:update`
+- Assume: destructive, idempotent
+- Agent class: destructive
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `member` | string | yes | Name of the system in it, or a dotted address |
+| `name` | string | yes | Name of the outer system, or a dotted address (e.g. boi.17c.$sys.av) |
 
 ## `list-system-members`
 

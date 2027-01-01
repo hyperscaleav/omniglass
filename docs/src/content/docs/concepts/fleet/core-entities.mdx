@@ -40,7 +40,9 @@ A system is the logical grouping the business cares about; a location is the phy
 location holds one system, Explore shows the two on one row. Each still has a view of its own: the
 system's says how it is doing, and the location's says what is in the location.
 A component joins a system through membership ([below](#membership-what-a-slot-attaches-to)), and
-may also carry a location of its own. A location is optional for both. A system inside another system, or a component inside another component, with none of its own, is where the nearest one above it with a location is.
+may also carry a location of its own. A location is optional for both. A component inside another
+component, with none of its own, is where the nearest one above it with a location is. A system is only
+where its own location says: one made inside another with none takes the outer one's, once.
 
 <SchemaTable
   table="component"
@@ -56,7 +58,7 @@ may also carry a location of its own. A location is optional for both. A system 
 <SchemaTable
   table="system"
   notes={{
-    parent_id: 'The system tree: a hall over its member systems',
+    parent_id: 'The system it is inside: a hall over its smaller systems',
     location_id: 'Where it is located; optional',
     standard_id: 'The contract it is built to; optional',
     system_type_id: 'What it is for; optional',
@@ -223,7 +225,7 @@ Lobby Display can't fill Table microphone, which takes a Video Bar
 
 Changing a system's standard carries each occupant onto the new standard's slot of the same name
 when it still fits, and releases the rest in one audited transaction. A released component keeps its
-membership; a released system stops being a member, since a system is a member only while it fills a slot.
+membership; a released system stops being a member, since the slot is what made it one.
 `EffectiveSlots(system)` is the one read: the standard's slots and the system's own, each with its
 guard, quorum, fillers and how many more it needs.
 
@@ -242,7 +244,7 @@ A component doing a job in a system is a **member** of it, written as a
 [membership relationship](/concepts/fleet/relationships/#membership-a-component-or-system-is-a-member-of-a-system),
 and a slot is what that membership does. Membership is many-valued: a rack DSP feeding three systems is a
 member of all three. Filling a slot creates the membership, for all but a service; giving the slot up does not end it, and a
-member with no slot is ordinary. A system is a member of another only while it fills one of its slots. `is_primary` marks the one membership that seeds the
+member with no slot is ordinary. A system can also be a member of another with no slot, and giving up a slot ends its membership. `is_primary` marks the one membership that seeds the
 [cascade](/concepts/values/cascade/#structural-multi-membership-a-component-in-n-systems) for a caller
 with no system in hand; the first membership takes it, and a partial unique index forbids a second.
 
@@ -324,9 +326,11 @@ tops, and "everything" is the cascade's `platform` tier, never a location.
 
 ### Sub-components and sub-systems
 
-Nesting is same-kind: a chassis over its line cards, a hall over its member systems. It feeds the cascade
-(deeper wins) but not the health rollup: a system's health rolls up to its location, never through
-the system tree ([health](/concepts/health-and-alarms/health/)). Containment implies nothing about power or
+Nesting is same-kind: a chassis over its line cards, a hall over its member systems. A component's
+chain feeds the cascade (deeper wins). A system inside another takes nothing from the outer one: it
+keeps its own location, tags, variables and service hours ([ADR-4569](/developer/architecture/decisions/adr-4569/)). Nesting does not feed the health rollup: a system's health rolls up to its location, never through
+the system tree ([health](/concepts/health-and-alarms/health/)). A location does not count a system
+inside another when the outer one is at that same location. Containment implies nothing about power or
 reach: a parent's reboot holds none of its children for being its children.
 
 ### Connections and hosts: what a component needs

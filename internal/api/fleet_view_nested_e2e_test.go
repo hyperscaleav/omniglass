@@ -13,10 +13,9 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// A system with no location of its own, inside another system, is where the
-// nearest system above it with a location is (#4030). The answer says the
-// location is not its own, and a reader given only the inner system learns the
-// names of the places above and nothing else.
+// A system made inside another with no location of its own is given the outer
+// one's (#4569), and a reader given only the inner system learns the names of
+// the places above and nothing else.
 func TestTheFleetViewPlacesASystemInsideAnother(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -49,8 +48,8 @@ func TestTheFleetViewPlacesASystemInsideAnother(t *testing.T) {
 	create("/locations", "hq", "Headquarters", map[string]any{"location_type": "campus"})
 	create("/locations", "hq-main", "Main", map[string]any{"location_type": "building", "parent": "hq"})
 	create("/locations", "hq-annex", "Secret Annex", map[string]any{"location_type": "building", "parent": "hq"})
-	// hall is placed; stage sits in it and lights in stage, neither with a
-	// location of its own. moved sits in hall too, with its own location.
+	// hall is placed; stage is made in it and lights in stage, neither naming a
+	// location. moved sits in hall too, with its own location.
 	create("/systems", "hall", "Hidden Hall", map[string]any{"location": "hq-main"})
 	create("/systems", "stage", "Stage AV", map[string]any{"parent": "hall"})
 	create("/systems", "lights", "Stage Lights", map[string]any{"parent": "stage"})
@@ -101,19 +100,12 @@ func TestTheFleetViewPlacesASystemInsideAnother(t *testing.T) {
 
 	// Whoever reads everything gets a location on each, and no other field.
 	raw, all := read(owner)
-	for name, want := range map[string]struct {
-		location  any
-		inherited any
-	}{
-		"hall":     {location: ids["hq-main"]},
-		"stage":    {location: ids["hq-main"], inherited: true},
-		"lights":   {location: ids["hq-main"], inherited: true},
-		"moved":    {location: ids["hq-annex"]},
-		"drifting": {},
-		"raft":     {},
+	for name, want := range map[string]any{
+		"hall": ids["hq-main"], "stage": ids["hq-main"], "lights": ids["hq-main"],
+		"moved": ids["hq-annex"], "drifting": nil, "raft": nil,
 	} {
-		if s := all[name]; s["location"] != want.location || s["location_inherited"] != want.inherited {
-			t.Errorf("the owner's %s: location %v, inherited %v, want %v, %v", name, s["location"], s["location_inherited"], want.location, want.inherited)
+		if s := all[name]; s["location"] != want {
+			t.Errorf("the owner's %s: location %v, want %v", name, s["location"], want)
 		}
 	}
 	if !holds(all["stage"], "mic") {
@@ -149,7 +141,7 @@ func TestTheFleetViewPlacesASystemInsideAnother(t *testing.T) {
 			t.Errorf("%s: location = %v, the id of one its reader may not open", tc.name, s["location"])
 		}
 		// The whole row, so a field added later has to be weighed here.
-		allowed := map[string]bool{"id": true, "name": true, "label": true, "health": true, "dots": true, "above": tc.above != nil, "location_inherited": tc.above != nil}
+		allowed := map[string]bool{"id": true, "name": true, "label": true, "health": true, "dots": true, "above": tc.above != nil}
 		for k := range s {
 			if !allowed[k] {
 				t.Errorf("%s: the row says %s = %v", tc.name, k, s[k])
@@ -178,9 +170,9 @@ func TestTheFleetViewPlacesASystemInsideAnother(t *testing.T) {
 		t.Logf("%s: %s", tc.name, raw)
 	}
 
-	// The stored location is the system's own, so its own read still has none.
+	// The location is stored on the inner system, so its own read says it too.
 	var stage row
-	if err := json.Unmarshal(c.do(owner, http.MethodGet, "/systems/stage", nil, http.StatusOK), &stage); err != nil || stage["location_id"] != nil || stage["location"] != nil {
-		t.Errorf("stage's own read has a location: %v, %v", stage["location"], err)
+	if err := json.Unmarshal(c.do(owner, http.MethodGet, "/systems/stage", nil, http.StatusOK), &stage); err != nil || stage["location_id"] != ids["hq-main"] {
+		t.Errorf("stage's own read is at %v, %v", stage["location_id"], err)
 	}
 }

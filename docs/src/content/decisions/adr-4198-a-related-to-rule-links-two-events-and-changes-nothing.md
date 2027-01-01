@@ -22,7 +22,7 @@ refs: [4198, 4174, 4197, 3638, 3759]
   6. **A rule links the events received since it was last switched on or changed.** The other side may be older, as far
      as the time limit looks.
   7. **A link stays** when its rule is changed, switched off or deleted, under the name the rule had. It goes when either
-     event or alarm goes.
+     event or alarm goes. A service's event that moves to another component takes its end of the link with it.
   8. **Someone who may not open the other end is told its component's or system's name and label,** as a hidden cause is
      named ([ADR-3869](/developer/architecture/decisions/adr-3869/)): no id, time, type, severity, message or rule. One
      entry stands for all its events, so their number does not show. One function decides this for every read. The

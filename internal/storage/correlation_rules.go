@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -27,16 +28,19 @@ import (
 // (checkCorrelationRule). What the evaluator does with a rule is in
 // alarm_correlation.go.
 
-// CorrelationEvent is the event a rule is about: the value a rule fired on, or,
-// where no value stands behind it, the kind of event.
+// CorrelationEvent is one of the events a rule lists: the value a rule fired on,
+// or, where no value stands behind it, the kind of event. SamePort is about an
+// event on the component depended on: it must be about the very port the
+// connection comes from.
 type CorrelationEvent struct {
 	SampleKey string `json:"sample_key,omitempty"`
 	EventType string `json:"event_type,omitempty"`
+	SamePort  bool   `json:"same_port,omitempty"`
 }
 
-// CorrelationRelated is the related event: AlarmEffect is what its alarm does
-// to its component (outage or degraded, "" for anything), and Caused whether its
-// alarm is itself caused by another.
+// CorrelationRelated is one of the related events a rule lists: AlarmEffect is
+// what its alarm does to its component (outage or degraded, "" for anything), and
+// Caused whether its alarm is itself caused by another.
 type CorrelationRelated struct {
 	CorrelationEvent
 	AlarmEffect string `json:"alarm_effect,omitempty"`
@@ -45,13 +49,25 @@ type CorrelationRelated struct {
 
 // CorrelationRelationship is what joins the two components: Side is where the
 // related one is from the event's (upstream or downstream, or same_system for a
-// related_to rule), Protocols what the connection between them carries, and
-// SamePort whether the related event is about the very port the connection comes
-// from.
+// related_to rule), and Protocols what the connection between them carries.
 type CorrelationRelationship struct {
 	Side      string   `json:"side"`
 	Protocols []string `json:"protocols,omitempty"`
-	SamePort  bool     `json:"same_port,omitempty"`
+}
+
+// byName is the order two entries of a list are compared and tried in. A list
+// has no order of its own, and holds each event once.
+func (e CorrelationEvent) byName(o CorrelationEvent) int {
+	return cmp.Or(cmp.Compare(e.SampleKey, o.SampleKey), cmp.Compare(e.EventType, o.EventType))
+}
+
+// sortedEvents and sortedRelated are a rule's lists in that order.
+func sortedEvents(list []CorrelationEvent) []CorrelationEvent {
+	return slices.SortedFunc(slices.Values(list), CorrelationEvent.byName)
+}
+
+func sortedRelated(list []CorrelationRelated) []CorrelationRelated {
+	return slices.SortedFunc(slices.Values(list), func(a, b CorrelationRelated) int { return a.byName(b.CorrelationEvent) })
 }
 
 // CorrelationRule is one rule.
@@ -60,8 +76,8 @@ type CorrelationRule struct {
 	Name         string                  `json:"name"`
 	Label        string                  `json:"label"`
 	Description  string                  `json:"description"`
-	Event        CorrelationEvent        `json:"event"`
-	Related      CorrelationRelated      `json:"related_event"`
+	Event        []CorrelationEvent      `json:"event"`
+	Related      []CorrelationRelated    `json:"related_event"`
 	Relationship CorrelationRelationship `json:"relationship"`
 	TimeLimit    time.Duration           `json:"time_limit"`
 	// When narrows what the fields picked, "" for nothing more to ask (#4197).
@@ -84,8 +100,8 @@ type CorrelationRuleSpec struct {
 	Name         string
 	Label        string
 	Description  string
-	Event        CorrelationEvent
-	Related      CorrelationRelated
+	Event        []CorrelationEvent
+	Related      []CorrelationRelated
 	Relationship CorrelationRelationship
 	TimeLimit    time.Duration
 	When         string
@@ -99,8 +115,8 @@ type CorrelationRuleSpec struct {
 type CorrelationRulePatch struct {
 	Label        *string
 	Description  *string
-	Event        *CorrelationEvent
-	Related      *CorrelationRelated
+	Event        []CorrelationEvent   // nil is unchanged, else the whole list
+	Related      []CorrelationRelated // as Event
 	Relationship *CorrelationRelationship
 	TimeLimit    *time.Duration
 	When         *string
@@ -150,15 +166,13 @@ const (
 	MaxCorrelationTimeLimit = 7 * 24 * time.Hour
 )
 
-const correlationRuleCols = `r.id::text, r.name, coalesce(r.label, ''), r.description, r.event_sample_key, r.event_event_type,
-	r.related_sample_key, r.related_event_type, r.related_alarm_effect, r.related_caused, r.side, r.protocols, r.same_port,
+const correlationRuleCols = `r.id::text, r.name, coalesce(r.label, ''), r.description, r.events, r.related_events, r.side, r.protocols,
 	r.time_limit, r."when", r.type, r.enabled, r.official, r.created_at, r.updated_at, r.since,
 	coalesce((select o.name from correlation_rule o where o.id = r.copied_from), '')`
 
 func scanCorrelationRule(row pgx.Row) (*CorrelationRule, error) {
 	var r CorrelationRule
-	if err := row.Scan(&r.ID, &r.Name, &r.Label, &r.Description, &r.Event.SampleKey, &r.Event.EventType,
-		&r.Related.SampleKey, &r.Related.EventType, &r.Related.AlarmEffect, &r.Related.Caused, &r.Relationship.Side, &r.Relationship.Protocols, &r.Relationship.SamePort,
+	if err := row.Scan(&r.ID, &r.Name, &r.Label, &r.Description, &r.Event, &r.Related, &r.Relationship.Side, &r.Relationship.Protocols,
 		&r.TimeLimit, &r.When, &r.Type, &r.Enabled, &r.Official, &r.CreatedAt, &r.UpdatedAt, &r.since, &r.CopyOf); err != nil {
 		return nil, err
 	}
@@ -239,52 +253,14 @@ func protocolNames() []string {
 
 // checkCorrelationRule refuses a rule the evaluator would not go by whole: a
 // field nothing reads yet, a value that is no registered property or metric, a
-// protocol the connection catalog does not hold. It drops a protocol named
+// protocol the connection catalog does not hold, an event listed twice on one
+// side. A refusal about one entry of a list names it. It drops a protocol named
 // twice. in is the namespace the values resolve in: builtin for a shipped rule,
 // "" for the search path. fleet is whether it may look at what every component
 // reports (severalValues).
 func checkCorrelationRule(ctx context.Context, q querier, r *CorrelationRule, in string, fleet bool) error {
-	switch {
-	case r.Type == "":
-		return invalidCorrelation("type: name one: %s or %s", CorrelationCausedBy, CorrelationRelatedTo)
-	case r.Type != CorrelationCausedBy && r.Type != CorrelationRelatedTo:
-		return invalidCorrelation("type: %q is not a type of rule: name %s or %s", r.Type, CorrelationCausedBy, CorrelationRelatedTo)
-	}
-	related := r.Type == CorrelationRelatedTo
-	if related && r.Relationship.Side == "" && len(r.Relationship.Protocols) == 0 && !r.Relationship.SamePort {
-		r.Relationship.Side = CorrelationSameSystem
-	}
-	switch {
-	case !related && (r.Event.EventType != "" || r.Related.EventType != ""):
-		return invalidCorrelation("event_type: a %s rule groups one alarm under another, so both events name the sample_key their rule reads. Use type %s to link events that opened no alarm", CorrelationCausedBy, CorrelationRelatedTo)
-	case !related && r.Relationship.Side == CorrelationSameSystem:
-		return invalidCorrelation("relationship: side %s is for %s alone: %s says one component brought the other down, which takes a connection between them", CorrelationSameSystem, CorrelationRelatedTo, CorrelationCausedBy)
-	case (r.Event.SampleKey == "") == (r.Event.EventType == ""):
-		return invalidCorrelation("event: name %s", eventNamed(related))
-	case (r.Related.SampleKey == "") == (r.Related.EventType == ""):
-		return invalidCorrelation("related_event: name %s", eventNamed(related))
-	case r.Related.AlarmEffect != "" && r.Related.AlarmEffect != correlate.EffectOutage && r.Related.AlarmEffect != correlate.EffectDegraded:
-		return invalidCorrelation("related_event: alarm_effect %q is not outage or degraded", r.Related.AlarmEffect)
-	case r.Related.AlarmEffect != "" && r.Related.SampleKey == "":
-		return invalidCorrelation("related_event: alarm_effect is about an alarm, so name a sample_key with it")
-	case r.Relationship.Side != "upstream" && r.Relationship.Side != "downstream" && r.Relationship.Side != CorrelationSameSystem:
-		return invalidCorrelation("relationship: side %q is not upstream, downstream or %s", r.Relationship.Side, CorrelationSameSystem)
-	case related && r.Related.Caused != nil:
-		return invalidCorrelation("related_event: caused is read by a %s rule alone: leave it out", CorrelationCausedBy)
-	case !related && r.Related.Caused != nil && !*r.Related.Caused:
-		return invalidCorrelation("related_event: caused false is not read: leave caused out")
-	case !related && r.Relationship.Side == "upstream" && r.Related.Caused != nil:
-		return invalidCorrelation("related_event: caused is read with side downstream alone: leave it out")
-	case !related && r.Relationship.Side == "downstream" && r.Related.Caused == nil:
-		return invalidCorrelation("related_event: side downstream needs caused true: a component explains what it depends on only when something else caused its own alarm")
-	case !related && r.Relationship.Side == "downstream" && !r.Relationship.SamePort:
-		return invalidCorrelation("relationship: side downstream needs same_port true")
-	case r.Relationship.Side == CorrelationSameSystem && (len(r.Relationship.Protocols) > 0 || r.Relationship.SamePort):
-		return invalidCorrelation("relationship: side %s takes no protocols and no same_port", CorrelationSameSystem)
-	case r.Relationship.Side != CorrelationSameSystem && len(r.Relationship.Protocols) == 0:
-		return invalidCorrelation("relationship: name at least one protocol")
-	case r.TimeLimit < MinCorrelationTimeLimit || r.TimeLimit > MaxCorrelationTimeLimit:
-		return invalidCorrelation("time_limit: name one from %s to %s", MinCorrelationTimeLimit, MaxCorrelationTimeLimit)
+	if err := checkCorrelationShape(r); err != nil {
+		return err
 	}
 	protocols := []string{}
 	for _, p := range r.Relationship.Protocols {
@@ -296,41 +272,152 @@ func checkCorrelationRule(ctx context.Context, q querier, r *CorrelationRule, in
 		}
 	}
 	r.Relationship.Protocols = protocols
-	for _, key := range []string{r.Event.SampleKey, r.Related.SampleKey} {
-		if key == "" {
-			continue
+	ports := portFactKeys()
+	for _, e := range entriesOf(r) {
+		if e.SampleKey != "" {
+			if err := resolveRuleLane(ctx, q, &EventRule{SampleKey: e.SampleKey, resolveIn: in}); errors.Is(err, ErrEventRuleInvalid) {
+				return invalidCorrelation("%s: sample_key %q is not a registered property or metric", e.at, e.SampleKey)
+			} else if err != nil {
+				return err
+			}
 		}
-		if err := resolveRuleLane(ctx, q, &EventRule{SampleKey: key, resolveIn: in}); errors.Is(err, ErrEventRuleInvalid) {
-			return invalidCorrelation("sample_key %q is not a registered property or metric", key)
-		} else if err != nil {
-			return err
+		if e.EventType != "" {
+			var found bool
+			if err := q.QueryRow(ctx, `select exists (select 1 from event_type_in_effect() t where t.name = $1)`, e.EventType).Scan(&found); err != nil {
+				return fmt.Errorf("storage: read event type %q: %w", e.EventType, err)
+			}
+			if !found {
+				return invalidCorrelation("%s: event_type %q is not a registered event type", e.at, e.EventType)
+			}
 		}
-	}
-	for _, typ := range []string{r.Event.EventType, r.Related.EventType} {
-		if typ == "" {
-			continue
+		if e.SamePort && !slices.Contains(ports, e.SampleKey) {
+			about := "an event"
+			if e.side == rules.SideRelatedEvent {
+				about = "a related_event"
+			}
+			return invalidCorrelation("%s: same_port needs %s about a port (%s)", e.at, about, strings.Join(ports, ", "))
 		}
-		var found bool
-		if err := q.QueryRow(ctx, `select exists (select 1 from event_type_in_effect() t where t.name = $1)`, typ).Scan(&found); err != nil {
-			return fmt.Errorf("storage: read event type %q: %w", typ, err)
-		}
-		if !found {
-			return invalidCorrelation("event_type %q is not a registered event type", typ)
-		}
-	}
-	// The port is always one of the component depended on.
-	about, key := "a related_event", r.Related.SampleKey
-	if r.Relationship.Side == "downstream" {
-		about, key = "an event", r.Event.SampleKey
-	}
-	if keys := portFactKeys(); r.Relationship.SamePort && !slices.Contains(keys, key) {
-		return invalidCorrelation("relationship: same_port needs %s about a port (%s)", about, strings.Join(keys, ", "))
 	}
 	r.When = strings.TrimSpace(r.When)
 	if err := checkCorrelationWhen(ctx, q, r.When, fleet); err != nil {
 		return err
 	}
 	return checkRelatedWhen(ctx, q, r)
+}
+
+// ruleEntry is one entry of one of a rule's two lists: side says which, and at
+// is what a refusal calls it, such as related_event 2.
+type ruleEntry struct {
+	CorrelationEvent
+	side, at string
+}
+
+// entriesOf is every entry of both lists, as written.
+func entriesOf(r *CorrelationRule) []ruleEntry {
+	var out []ruleEntry
+	add := func(side string, n int, e CorrelationEvent) {
+		out = append(out, ruleEntry{e, side, fmt.Sprintf("%s %d", side, n+1)})
+	}
+	for i, e := range r.Event {
+		add(rules.SideEvent, i, e)
+	}
+	for i, x := range r.Related {
+		add(rules.SideRelatedEvent, i, x.CorrelationEvent)
+	}
+	return out
+}
+
+// checkCorrelationShape is what checkCorrelationRule can say of a rule without
+// the catalog. It gives a related_to rule with no relationship its side.
+func checkCorrelationShape(r *CorrelationRule) error {
+	switch {
+	case r.Type == "":
+		return invalidCorrelation("type: name one: %s or %s", CorrelationCausedBy, CorrelationRelatedTo)
+	case r.Type != CorrelationCausedBy && r.Type != CorrelationRelatedTo:
+		return invalidCorrelation("type: %q is not a type of rule: name %s or %s", r.Type, CorrelationCausedBy, CorrelationRelatedTo)
+	}
+	related := r.Type == CorrelationRelatedTo
+	entries := entriesOf(r)
+	samePort := slices.ContainsFunc(entries, func(e ruleEntry) bool { return e.SamePort })
+	if related && r.Relationship.Side == "" && len(r.Relationship.Protocols) == 0 {
+		r.Relationship.Side = CorrelationSameSystem
+	}
+	side := r.Relationship.Side
+	// The side of the rule on the component depended on, the one whose events may
+	// be about the port the connection comes from, and its name.
+	depended, other := rules.SideRelatedEvent, rules.SideEvent
+	if side == "downstream" {
+		depended, other = other, depended
+	}
+	switch {
+	case len(r.Event) == 0:
+		return invalidCorrelation("event: name at least one")
+	case len(r.Related) == 0:
+		return invalidCorrelation("related_event: name at least one")
+	}
+	for _, e := range entries {
+		switch {
+		case !related && e.EventType != "":
+			return invalidCorrelation("%s: event_type: a %s rule groups one alarm under another, so every event names the sample_key its rule reads. Use type %s to link events that opened no alarm", e.at, CorrelationCausedBy, CorrelationRelatedTo)
+		case (e.SampleKey == "") == (e.EventType == ""):
+			return invalidCorrelation("%s: name %s", e.at, eventNamed(related))
+		}
+	}
+	if !related && side == CorrelationSameSystem {
+		return invalidCorrelation("relationship: side %s is for %s alone: %s says one component brought the other down, which takes a connection between them", CorrelationSameSystem, CorrelationRelatedTo, CorrelationCausedBy)
+	}
+	for i, x := range r.Related {
+		at := fmt.Sprintf("%s %d", rules.SideRelatedEvent, i+1)
+		switch {
+		case x.AlarmEffect != "" && x.AlarmEffect != correlate.EffectOutage && x.AlarmEffect != correlate.EffectDegraded:
+			return invalidCorrelation("%s: alarm_effect %q is not outage or degraded", at, x.AlarmEffect)
+		case x.AlarmEffect != "" && x.SampleKey == "":
+			return invalidCorrelation("%s: alarm_effect is about an alarm, so name a sample_key with it", at)
+		}
+	}
+	if side != "upstream" && side != "downstream" && side != CorrelationSameSystem {
+		return invalidCorrelation("relationship: side %q is not upstream, downstream or %s", side, CorrelationSameSystem)
+	}
+	for i, x := range r.Related {
+		at := fmt.Sprintf("%s %d", rules.SideRelatedEvent, i+1)
+		switch {
+		case related && x.Caused != nil:
+			return invalidCorrelation("%s: caused is read by a %s rule alone: leave it out", at, CorrelationCausedBy)
+		case !related && x.Caused != nil && !*x.Caused:
+			return invalidCorrelation("%s: caused false is not read: leave caused out", at)
+		case !related && side == "upstream" && x.Caused != nil:
+			return invalidCorrelation("%s: caused is read with side downstream alone: leave it out", at)
+		case !related && side == "downstream" && x.Caused == nil:
+			return invalidCorrelation("%s: side downstream needs caused true: a component explains what it depends on only when something else caused its own alarm", at)
+		}
+	}
+	for _, e := range entries {
+		switch {
+		case side == CorrelationSameSystem && e.SamePort:
+			return invalidCorrelation("%s: side %s takes no same_port", e.at, CorrelationSameSystem)
+		case e.SamePort && e.side != depended:
+			return invalidCorrelation("%s: same_port goes on the event on the component depended on, which on side %s is the %s", e.at, side, depended)
+		case !related && side == "downstream" && e.side == depended && !e.SamePort:
+			return invalidCorrelation("%s: side downstream needs same_port true", e.at)
+		}
+	}
+	switch {
+	case side == CorrelationSameSystem && (len(r.Relationship.Protocols) > 0 || samePort):
+		return invalidCorrelation("relationship: side %s takes no protocols", CorrelationSameSystem)
+	case side != CorrelationSameSystem && len(r.Relationship.Protocols) == 0:
+		return invalidCorrelation("relationship: name at least one protocol")
+	case r.TimeLimit < MinCorrelationTimeLimit || r.TimeLimit > MaxCorrelationTimeLimit:
+		return invalidCorrelation("time_limit: name one from %s to %s", MinCorrelationTimeLimit, MaxCorrelationTimeLimit)
+	}
+	first := map[[3]string]string{}
+	for _, e := range entries {
+		key := [3]string{e.side, e.SampleKey, e.EventType}
+		if at := first[key]; at != "" {
+			return invalidCorrelation("%s: the same event as %s: list it once", e.at, at)
+		}
+		first[key] = e.at
+	}
+	return nil
 }
 
 func eventNamed(related bool) string {
@@ -342,6 +429,8 @@ func eventNamed(related bool) string {
 
 // checkRelatedWhen refuses a when that reads a value of an event named by its
 // type: values are saved as an alarm opens, so no such value could ever be read.
+// The one expression is asked of every pair, so each entry of a side it reads a
+// value of has to be an alarm's.
 func checkRelatedWhen(ctx context.Context, q querier, r *CorrelationRule) error {
 	if r.Type != CorrelationRelatedTo || r.When == "" {
 		return nil
@@ -351,8 +440,10 @@ func checkRelatedWhen(ctx context.Context, q querier, r *CorrelationRule) error 
 		return err
 	}
 	for _, read := range w.Reads() {
-		if read.Side == rules.SideEvent && r.Event.EventType != "" || read.Side == rules.SideRelatedEvent && r.Related.EventType != "" {
-			return invalidCorrelation("when: %s.value is saved as an alarm opens, and %s names an event_type: read its type or product, or name a sample_key", read.Side, read.Side)
+		for _, e := range entriesOf(r) {
+			if e.side == read.Side && e.EventType != "" {
+				return invalidCorrelation("when: %s.value is saved as an alarm opens, and %s names an event_type: read its type or product, or name a sample_key", read.Side, e.at)
+			}
 		}
 	}
 	return nil
@@ -371,9 +462,7 @@ func correlationRuleArgs(r *CorrelationRule) []any {
 	if protocols == nil {
 		protocols = []string{}
 	}
-	return []any{r.Name, labelOrNull(r.Label), r.Description, r.Event.SampleKey, r.Related.SampleKey, r.Related.AlarmEffect,
-		r.Related.Caused, r.Relationship.Side, protocols, r.Relationship.SamePort, r.TimeLimit, r.Type, r.When,
-		r.Event.EventType, r.Related.EventType}
+	return []any{r.Name, labelOrNull(r.Label), r.Description, r.Event, r.Related, r.Relationship.Side, protocols, r.TimeLimit, r.Type, r.When}
 }
 
 // CreateCorrelationRule adds a rule, audited; an all-scope write. It starts off,
@@ -404,9 +493,8 @@ func (p *PG) CreateCorrelationRule(ctx context.Context, actorID string, spec Cor
 			from = &original.ID
 		}
 		var id string
-		err := tx.QueryRow(ctx, `insert into correlation_rule (name, label, description, event_sample_key, related_sample_key, related_alarm_effect,
-				related_caused, side, protocols, same_port, time_limit, type, "when", event_event_type, related_event_type, copied_from)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) returning id::text`, append(correlationRuleArgs(r), from)...).Scan(&id)
+		err := tx.QueryRow(ctx, `insert into correlation_rule (name, label, description, events, related_events, side, protocols, time_limit, type, "when", copied_from)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id::text`, append(correlationRuleArgs(r), from)...).Scan(&id)
 		if isUniqueViolation(err) {
 			return nil, ErrCorrelationRuleExists
 		}
@@ -523,13 +611,12 @@ func (p *PG) UpsertCorrelationRules(ctx context.Context, specs []CorrelationRule
 			case len(there) > 0:
 				r.since = version
 			}
-			if _, err := tx.Exec(ctx, `insert into correlation_rule as r (namespace, name, label, description, event_sample_key, related_sample_key, related_alarm_effect,
-					related_caused, side, protocols, same_port, time_limit, type, "when", event_event_type, related_event_type, enabled, official, since)
-				values ('builtin', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, true, $17)
+			if _, err := tx.Exec(ctx, `insert into correlation_rule as r (namespace, name, label, description, events, related_events, side, protocols,
+					time_limit, type, "when", enabled, official, since)
+				values ('builtin', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, true, $12)
 				on conflict (namespace, name) do update set label = excluded.label, description = excluded.description,
-					event_sample_key = excluded.event_sample_key, event_event_type = excluded.event_event_type, related_sample_key = excluded.related_sample_key, related_event_type = excluded.related_event_type,
-					related_alarm_effect = excluded.related_alarm_effect, related_caused = excluded.related_caused, side = excluded.side, protocols = excluded.protocols,
-					same_port = excluded.same_port, time_limit = excluded.time_limit, type = excluded.type, "when" = excluded."when", official = true,
+					events = excluded.events, related_events = excluded.related_events, side = excluded.side, protocols = excluded.protocols,
+					time_limit = excluded.time_limit, type = excluded.type, "when" = excluded."when", official = true,
 					since = excluded.since, updated_at = now()`, append(correlationRuleArgs(r), r.Enabled, r.since)...); err != nil {
 				return nil, fmt.Errorf("storage: upsert correlation rule %q: %w", r.Name, err)
 			}
@@ -560,12 +647,15 @@ func (r *CorrelationRule) sameShipped(was *CorrelationRule) bool {
 }
 
 // sameForm reports whether two rules pick the same alarms. The name and the words
-// about a rule are no part of it.
+// about a rule are no part of it, and neither is the order of a list.
 func (r *CorrelationRule) sameForm(o *CorrelationRule) bool {
 	caused := func(b *bool) bool { return b != nil && *b }
-	return r.Event == o.Event && r.Related.CorrelationEvent == o.Related.CorrelationEvent && r.Related.AlarmEffect == o.Related.AlarmEffect &&
-		caused(r.Related.Caused) == caused(o.Related.Caused) && r.Relationship.Side == o.Relationship.Side && r.Relationship.SamePort == o.Relationship.SamePort &&
-		slices.Equal(r.Relationship.Protocols, o.Relationship.Protocols) && r.TimeLimit == o.TimeLimit && r.When == o.When && r.Type == o.Type
+	same := func(a, b CorrelationRelated) bool {
+		return a.CorrelationEvent == b.CorrelationEvent && a.AlarmEffect == b.AlarmEffect && caused(a.Caused) == caused(b.Caused)
+	}
+	return slices.Equal(sortedEvents(r.Event), sortedEvents(o.Event)) && slices.EqualFunc(sortedRelated(r.Related), sortedRelated(o.Related), same) &&
+		r.Relationship.Side == o.Relationship.Side && slices.Equal(r.Relationship.Protocols, o.Relationship.Protocols) &&
+		r.TimeLimit == o.TimeLimit && r.When == o.When && r.Type == o.Type
 }
 
 // nextCorrelationVersion begins a write to the rules: it takes the next version,
@@ -623,9 +713,8 @@ func (r *CorrelationRule) groups() bool {
 
 // insertPastRule keeps r, as the database has it, as the form in force until version.
 func insertPastRule(ctx context.Context, tx pgx.Tx, r *CorrelationRule, version int64, included bool) error {
-	if _, err := tx.Exec(ctx, `insert into past_correlation_rule (rule_id, rule_name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side,
-			protocols, same_port, time_limit, "when", rule_official, since, until, included)
-		select id, name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side, protocols, same_port, time_limit, "when", official, since, $2, $3
+	if _, err := tx.Exec(ctx, `insert into past_correlation_rule (rule_id, rule_name, events, related_events, side, protocols, time_limit, "when", rule_official, since, until, included)
+		select id, name, events, related_events, side, protocols, time_limit, "when", official, since, $2, $3
 		from correlation_rule where id = $1::uuid`, r.ID, version, included); err != nil {
 		return fmt.Errorf("storage: keep correlation rule %q for the open alarms: %w", r.Name, err)
 	}
@@ -646,7 +735,7 @@ func (p *PG) tendPastCorrelationRules(ctx context.Context) error {
 	// is for the alarms about its own event alone.
 	const (
 		held = `with held as materialized (select distinct coalesce(a.correlation_version, 0) as version, r.sample_key as key from alarm a join component_event_rule r on r.id = a.raised_by_rule_id where a.cleared_at is null and a.component_id is not null) `
-		done = `p.replaced_at < now() - interval '10 minutes' and p.id = any($1::uuid[]) and ` + oldestRunningSQL + ` >= $2 and (p.included or not exists (select 1 from held where held.key = p.event_sample_key and held.version >= p.since and held.version < p.until))`
+		done = `p.replaced_at < now() - interval '10 minutes' and p.id = any($1::uuid[]) and ` + oldestRunningSQL + ` >= $2 and (p.included or not exists (select 1 from held, jsonb_array_elements(p.events) e where held.key = e->>'sample_key' and held.version >= p.since and held.version < p.until))`
 	)
 	now := time.Now()
 	look := now.Sub(time.Unix(0, p.pastRulesLooked.Load())) >= pastRulesEvery
@@ -733,7 +822,9 @@ type whenReader struct{ rule, alarms string }
 func brokenWhens(ctx context.Context, q querier) (map[whenReader]bool, error) {
 	rows, err := q.Query(ctx, `select name, '', "when" from correlation_rule where enabled and "when" <> ''
 		union
-		select rule_name, 'alarms about ' || event_sample_key || ' from before ' || to_char(max(replaced_at) over (partition by rule_name, event_sample_key) at time zone 'UTC', 'YYYY-MM-DD HH24:MI "UTC"'), "when" from past_correlation_rule where not included and "when" <> ''`)
+		select rule_name, 'alarms about ' || about || ' from before ' || to_char(max(replaced_at) over (partition by rule_name, about) at time zone 'UTC', 'YYYY-MM-DD HH24:MI "UTC"'), "when"
+		from past_correlation_rule, lateral (select string_agg(e->>'sample_key', ' or ' order by e->>'sample_key') as about from jsonb_array_elements(events) e) k
+		where not included and "when" <> ''`)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the correlation rules with a when: %w", err)
 	}
@@ -875,8 +966,12 @@ func (patch CorrelationRulePatch) patched(before *CorrelationRule) (*Correlation
 	now := *before
 	setIf(&now.Label, patch.Label)
 	setIf(&now.Description, patch.Description)
-	setIf(&now.Event, patch.Event)
-	setIf(&now.Related, patch.Related)
+	if patch.Event != nil {
+		now.Event = patch.Event
+	}
+	if patch.Related != nil {
+		now.Related = patch.Related
+	}
 	setIf(&now.Relationship, patch.Relationship)
 	setIf(&now.TimeLimit, patch.TimeLimit)
 	setIf(&now.When, patch.When)
@@ -946,11 +1041,10 @@ func (p *PG) UpdateCorrelationRule(ctx context.Context, actorID, ref string, pat
 				return nil, fmt.Errorf("storage: turn off correlation rule %q: %w", original.before.Name, err)
 			}
 		}
-		if _, err := tx.Exec(ctx, `update correlation_rule set label = $1, description = $2, event_sample_key = $3, related_sample_key = $4,
-				related_alarm_effect = $5, related_caused = $6, side = $7, protocols = $8, same_port = $9, time_limit = $10, type = $11, "when" = $12,
-				event_event_type = $13, related_event_type = $14, enabled = $15, since = $16, updated_at = now(),
-				linked_since = case when $17 then now() else linked_since end
-			where id = $18::uuid`, append(correlationRuleArgs(now)[1:], now.Enabled, now.since,
+		if _, err := tx.Exec(ctx, `update correlation_rule set label = $1, description = $2, events = $3, related_events = $4,
+				side = $5, protocols = $6, time_limit = $7, type = $8, "when" = $9, enabled = $10, since = $11, updated_at = now(),
+				linked_since = case when $12 then now() else linked_since end
+			where id = $13::uuid`, append(correlationRuleArgs(now)[1:], now.Enabled, now.since,
 			now.Enabled && (!before.Enabled || !before.sameForm(now)), before.ID)...); err != nil {
 			return nil, fmt.Errorf("storage: update correlation rule %q: %w", ref, err)
 		}

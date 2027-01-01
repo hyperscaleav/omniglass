@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -54,6 +55,20 @@ type relatedRule struct {
 
 // after is how long after an event its related one may be received.
 func (r *relatedRule) after() time.Duration { return min(r.TimeLimit, correlate.NoticeGap) }
+
+// relatedFollowsSQL carries events that changed component or system (given, in
+// moveRows) to the links and the candidates that hold where they are. An event
+// that is now on neither has no owner, and no read names one for it.
+const relatedFollowsSQL = `
+		candidates as (update related_candidate c set component_id = g.component_id, system_id = g.system_id from given g where c.event_id = g.id returning 1),
+		links as (update correlation_link l set
+				owner_id = case when a.id is null then l.owner_id else coalesce(a.component_id, a.system_id) end,
+				related_owner_id = case when b.id is null then l.related_owner_id else coalesce(b.component_id, b.system_id) end
+			from (select l2.rule_id, l2.event_id from correlation_link l2 join given g on g.id = l2.event_id
+				union select l3.rule_id, l3.event_id from correlation_link l3 join given g on g.id = l3.related_event_id) k
+			join correlation_link x on x.rule_id = k.rule_id and x.event_id = k.event_id
+			left join given a on a.id = x.event_id left join given b on b.id = x.related_event_id
+			where l.rule_id = k.rule_id and l.event_id = k.event_id returning 1),`
 
 // LinkRelated makes the links the related_to rules ask for among the events
 // written since the last call. It works in steps that each commit, so a pass cut
@@ -123,14 +138,11 @@ func (p *PG) linkRelatedStep(ctx context.Context, pass *relatedPass) (bool, erro
 	var types, keys []string
 	var longest time.Duration
 	for _, r := range list {
-		for _, t := range []string{r.Event.EventType, r.Related.EventType} {
-			if t != "" {
-				types = append(types, t)
-			}
-		}
-		for _, k := range []string{r.Event.SampleKey, r.Related.SampleKey} {
-			if k != "" {
-				keys = append(keys, k)
+		for _, e := range entriesOf(&r.CorrelationRule) {
+			if e.EventType != "" {
+				types = append(types, e.EventType)
+			} else {
+				keys = append(keys, e.SampleKey)
 			}
 		}
 		longest = max(longest, r.TimeLimit)
@@ -228,8 +240,7 @@ func relatedRules(ctx context.Context, q querier) ([]*relatedRule, error) {
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*relatedRule, error) {
 		var r relatedRule
 		c := &r.CorrelationRule
-		err := row.Scan(&c.ID, &c.Name, &c.Label, &c.Description, &c.Event.SampleKey, &c.Event.EventType,
-			&c.Related.SampleKey, &c.Related.EventType, &c.Related.AlarmEffect, &c.Related.Caused, &c.Relationship.Side, &c.Relationship.Protocols, &c.Relationship.SamePort,
+		err := row.Scan(&c.ID, &c.Name, &c.Label, &c.Description, &c.Event, &c.Related, &c.Relationship.Side, &c.Relationship.Protocols,
 			&c.TimeLimit, &c.When, &c.Type, &c.Enabled, &c.Official, &c.CreatedAt, &c.UpdatedAt, &c.since, &c.CopyOf, &r.linkedSince)
 		return &r, err
 	})
@@ -298,14 +309,45 @@ func linkRule(ctx context.Context, tx pgx.Tx, r *relatedRule, fresh []int64, run
 		}
 		return alias + ".event_type = " + arg(e.EventType)
 	}
-	eventSide, relatedSide := side("e", r.Event), side("x", r.Related.CorrelationEvent)
-	if r.Related.AlarmEffect != "" {
-		relatedSide += " and x.effect = " + arg(r.Related.AlarmEffect)
+	// The event is any one of the rule's list, and the related event any one of
+	// the other. A link is still one a rule and event: the nearest of them all.
+	// Two entries on the component depended on may differ in same_port.
+	downstream := r.Relationship.Side == "downstream"
+	var events, onPort []string
+	for _, e := range sortedEvents(r.Event) {
+		is := side("e", e)
+		events = append(events, "("+is+")")
+		if !e.SamePort {
+			onPort = append(onPort, "("+is+")")
+		}
 	}
+	eventSide := "(" + strings.Join(events, " or ") + ")"
+	// related is each entry of the related side: what picks its events.
+	var related []string
+	for _, x := range sortedRelated(r.Related) {
+		is := side("x", x.CorrelationEvent)
+		if x.AlarmEffect != "" {
+			is += " and x.effect = " + arg(x.AlarmEffect)
+		}
+		if x.SamePort {
+			is += " and x.instance = d.provider_port"
+		}
+		related = append(related, is)
+	}
+	// anyRelated is relatedSide without the port, which only a join to d has.
+	var anyRelated []string
+	for _, x := range sortedRelated(r.Related) {
+		is := side("x", x.CorrelationEvent)
+		if x.AlarmEffect != "" {
+			is += " and x.effect = " + arg(x.AlarmEffect)
+		}
+		anyRelated = append(anyRelated, "("+is+")")
+	}
+	relatedSide := "(" + strings.Join(anyRelated, " or ") + ")"
 	// peers is where e's related events can be: a component or a system, with
 	// what the connection carries and its ports. Each is then one short index
 	// read for the nearest, however busy the rest of the install is.
-	var peers, samePort string
+	var peers string
 	if r.Relationship.Side == CorrelationSameSystem {
 		peers = `(select c.component_id, c.system_id, '' as protocol, '' as provider_port, '' as dependent_port from (
 			select e.component_id, e.system_id
@@ -321,13 +363,13 @@ func linkRule(ctx context.Context, tx pgx.Tx, r *relatedRule, fresh []int64, run
 		peers = `(select c.` + theirs + ` as component_id, null::uuid as system_id, c.protocol,
 			coalesce(c.provider_port, '') as provider_port, coalesce(c.dependent_port, '') as dependent_port from connection_edge c
 			where c.` + mine + ` = e.component_id and c.protocol = any(` + arg(r.Relationship.Protocols) + `::text[])`
-		if r.Relationship.SamePort {
-			// The port is the one the event about the dependent component names.
-			if r.Relationship.Side == "downstream" {
-				peers += ` and c.provider_port = e.instance`
-			} else {
-				samePort = ` and x.instance = d.provider_port`
+		if downstream && len(onPort) < len(events) {
+			// The port is the one the event about the component depended on names.
+			port := `c.provider_port = e.instance`
+			if len(onPort) > 0 {
+				port = `(` + strings.Join(onPort, " or ") + ` or ` + port + `)`
 			}
+			peers += ` and ` + port
 		}
 		peers += `)`
 	}
@@ -338,14 +380,19 @@ func linkRule(ctx context.Context, tx pgx.Tx, r *relatedRule, fresh []int64, run
 	limit := arg(most)
 	// nearest is the related events at one peer nearest to e, before it and after.
 	nearest := func(column string) string {
-		one := func(window, direction string) string {
+		one := func(is, window, direction string) string {
 			return `(select x.event_id, x.alarm_id, x.received_at, x.component_id from related_candidate x
-				where x.` + column + ` = d.` + column + ` and ` + relatedSide + samePort + ` and ` + window + `
+				where x.` + column + ` = d.` + column + ` and ` + is + ` and ` + window + `
 					and x.event_id <> e.event_id and (e.alarm_id is null or x.alarm_id is distinct from e.alarm_id)
 				order by x.received_at ` + direction + `, x.event_id limit ` + limit + `)`
 		}
-		return one(`x.received_at <= e.received_at and x.received_at >= e.received_at - $3::interval`, "desc") + ` union all ` +
-			one(`x.received_at > e.received_at and x.received_at <= e.received_at + $4::interval`, "asc")
+		// A read for each entry, so each stays one short read of an index.
+		var reads []string
+		for _, is := range related {
+			reads = append(reads, one(is, `x.received_at <= e.received_at and x.received_at >= e.received_at - $3::interval`, "desc"),
+				one(is, `x.received_at > e.received_at and x.received_at <= e.received_at + $4::interval`, "asc"))
+		}
+		return strings.Join(reads, ` union all `)
 	}
 	facts := func(alarm, component string) string {
 		if r.when == nil {
@@ -463,9 +510,9 @@ func writeLinks(ctx context.Context, tx pgx.Tx, r *relatedRule, pairs []relatedP
 		from unnest($3::bigint[], $4::bigint[], $5::text[], $6::text[], $7::boolean[], $8::interval[]) as t(event_id, related_event_id, alarm, other, is_after, gap)
 		join event e on e.id = t.event_id
 		join event r on r.id = t.related_event_id
-		where exists (select 1 from event where id = t.event_id for key share) and exists (select 1 from event where id = t.related_event_id for key share)
-			and (t.alarm = '' or exists (select 1 from alarm where id = nullif(t.alarm, '')::uuid for key share))
+		where (t.alarm = '' or exists (select 1 from alarm where id = nullif(t.alarm, '')::uuid for key share))
 			and (t.other = '' or exists (select 1 from alarm where id = nullif(t.other, '')::uuid for key share))
+		for share of e, r
 		on conflict (rule_id, event_id) do update set rule_name = excluded.rule_name, related_event_id = excluded.related_event_id,
 			related_alarm_id = excluded.related_alarm_id, related_owner_id = excluded.related_owner_id, is_after = excluded.is_after, gap = excluded.gap, linked_at = now()
 		where (excluded.is_after, excluded.gap, excluded.related_event_id) < (l.is_after, l.gap, l.related_event_id)`,

@@ -226,7 +226,7 @@ func causeBodyOf(a *storage.Alarm) *alarmCauseBody {
 		return nil
 	}
 	b := &alarmCauseBody{Component: c.ComponentName, ComponentLabel: c.ComponentLabel, ComponentID: c.ComponentID, AlarmID: c.AlarmID,
-		Rule: c.RuleName, RuleLabel: c.RuleLabel, RuleID: c.RuleID}
+		Rule: c.RuleName, RuleLabel: c.RuleLabel, RuleID: c.RuleID, Pair: toPairBody(c.EventKey, c.RelatedKey)}
 	if c.ViaID != "" {
 		b.Relationship = &alarmRelationshipBody{NameRef: NameRef{Name: c.ViaName, Label: c.ViaLabel}, ID: c.ViaID, Protocol: c.Protocol, Port: c.Port}
 	}

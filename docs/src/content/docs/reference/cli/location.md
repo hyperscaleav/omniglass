@@ -132,7 +132,7 @@ Effective service hours for a location
 omniglass location effective-service-hour list <name>
 ```
 
-Resolves the service hours that apply to this location and where the service hours were set: its own service hours, else the nearest above it (a system: the systems it sits inside, then the location it is at and the locations above), else the platform's. Also every service hours setting it shadows, and whether this location has one of its own. A location the caller may not read is left unnamed; its service hours still apply. Gated by location:read; the location must be in the caller's read scope.
+Resolves the service hours that apply to this location and where the service hours were set: its own service hours, else the nearest above it (a system: the location it is at and the locations above), else the platform's. Also every service hours setting it shadows, and whether this location has one of its own. A location the caller may not read is left unnamed; its service hours still apply. Gated by location:read; the location must be in the caller's read scope.
 
 Arguments:
   <name>  The name, uuid or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.

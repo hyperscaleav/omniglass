@@ -25,7 +25,7 @@ type correlationEventBody struct {
 }
 
 func (b correlationEventBody) spec() storage.CorrelationEvent {
-	return storage.CorrelationEvent{SampleKey: b.SampleKey, EventType: b.EventType}
+	return storage.CorrelationEvent{SampleKey: b.SampleKey, EventType: b.EventType, SamePort: b.SamePort}
 }
 
 // correlationRelatedBody is one entry of a rule's related_event.
@@ -38,7 +38,7 @@ type correlationRelatedBody struct {
 }
 
 func (b correlationRelatedBody) spec() storage.CorrelationRelated {
-	return storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: b.SampleKey, EventType: b.EventType}, AlarmEffect: b.AlarmEffect, Caused: b.Caused}
+	return storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: b.SampleKey, EventType: b.EventType, SamePort: b.SamePort}, AlarmEffect: b.AlarmEffect, Caused: b.Caused}
 }
 
 type correlationRelationshipBody struct {
@@ -58,6 +58,38 @@ type correlationPairBody struct {
 
 type correlationPairEventBody struct {
 	SampleKey string `json:"sample_key" doc:"The property or metric the event's rule reads"`
+}
+
+// toPairBody is the pair, nil when it is not known.
+func toPairBody(event, related string) *correlationPairBody {
+	if event == "" || related == "" {
+		return nil
+	}
+	return &correlationPairBody{Event: correlationPairEventBody{SampleKey: event}, RelatedEvent: correlationPairEventBody{SampleKey: related}}
+}
+
+// eventSpecs and relatedSpecs are a list of the body's as the gateway takes it,
+// nil for one the body leaves out.
+func eventSpecs(list []correlationEventBody) []storage.CorrelationEvent {
+	if list == nil {
+		return nil
+	}
+	out := make([]storage.CorrelationEvent, len(list))
+	for i, b := range list {
+		out[i] = b.spec()
+	}
+	return out
+}
+
+func relatedSpecs(list []correlationRelatedBody) []storage.CorrelationRelated {
+	if list == nil {
+		return nil
+	}
+	out := make([]storage.CorrelationRelated, len(list))
+	for i, b := range list {
+		out[i] = b.spec()
+	}
+	return out
 }
 
 type correlationRuleBody struct {
@@ -80,9 +112,16 @@ type correlationRuleBody struct {
 }
 
 func toCorrelationRuleBody(r *storage.CorrelationRule) correlationRuleBody {
+	event := make([]correlationEventBody, len(r.Event))
+	for i, e := range r.Event {
+		event[i] = correlationEventBody{SampleKey: e.SampleKey, EventType: e.EventType, SamePort: e.SamePort}
+	}
+	related := make([]correlationRelatedBody, len(r.Related))
+	for i, x := range r.Related {
+		related[i] = correlationRelatedBody{SampleKey: x.SampleKey, EventType: x.EventType, AlarmEffect: x.AlarmEffect, Caused: x.Caused, SamePort: x.SamePort}
+	}
 	return correlationRuleBody{ID: r.ID, Name: r.Name, Label: r.Label, Description: r.Description,
-		Event:        []correlationEventBody{{SampleKey: r.Event.SampleKey, EventType: r.Event.EventType, SamePort: r.Relationship.SamePort && r.Relationship.Side == "downstream"}},
-		RelatedEvent: []correlationRelatedBody{{SampleKey: r.Related.SampleKey, EventType: r.Related.EventType, AlarmEffect: r.Related.AlarmEffect, Caused: r.Related.Caused, SamePort: r.Relationship.SamePort && r.Relationship.Side != "downstream"}},
+		Event: event, RelatedEvent: related,
 		Relationship: correlationRelationshipBody{Side: r.Relationship.Side, Protocols: r.Relationship.Protocols},
 		TimeLimit:    r.TimeLimit.String(), When: r.When, Type: r.Type, CopyOf: r.CopyOf, Enabled: r.Enabled, Official: r.Official, Namespace: catalogNamespaceOf(r.Official),
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
@@ -134,13 +173,8 @@ type CorrelationRuleChanges struct {
 }
 
 func (b CorrelationRuleChanges) patch() (storage.CorrelationRulePatch, error) {
-	patch := storage.CorrelationRulePatch{Label: b.Label, Description: b.Description, When: b.When, Type: b.Type, Enabled: b.Enabled, TurnOffOriginal: b.TurnOffOriginal}
-	if b.Event != nil {
-		patch.Event = new(b.Event[0].spec())
-	}
-	if b.RelatedEvent != nil {
-		patch.Related = new(b.RelatedEvent[0].spec())
-	}
+	patch := storage.CorrelationRulePatch{Label: b.Label, Description: b.Description, When: b.When, Type: b.Type, Enabled: b.Enabled, TurnOffOriginal: b.TurnOffOriginal,
+		Event: eventSpecs(b.Event), Related: relatedSpecs(b.RelatedEvent)}
 	if b.Relationship != nil {
 		patch.Relationship = new(b.Relationship.spec())
 	}
@@ -234,7 +268,7 @@ func registerCorrelationRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		}
 		r, err := gw.CreateCorrelationRule(ctx, actorID(ctx), storage.CorrelationRuleSpec{
 			Name: in.Body.Name, Label: in.Body.Label, Description: in.Body.Description,
-			Event: in.Body.Event[0].spec(), Related: in.Body.RelatedEvent[0].spec(), Relationship: in.Body.Relationship.spec(),
+			Event: eventSpecs(in.Body.Event), Related: relatedSpecs(in.Body.RelatedEvent), Relationship: in.Body.Relationship.spec(),
 			TimeLimit: limit, When: in.Body.When, Type: in.Body.Type, Enabled: in.Body.Enabled, CopyOf: in.Body.CopyOf,
 		}, a.scopeFor(ctx, "rule", "create"), a.scopeFor(ctx, "component", "read"))
 		if err != nil {
@@ -357,7 +391,8 @@ func registerAlarmCorrelationRoute(api huma.API, a *authenticator, gw storage.Ga
 		out.Body.Caused, out.Body.Cause, out.Body.RootAlarm = b.Body.Caused, b.Body.Cause, b.Body.RootAlarm
 		out.Body.Rules = make([]correlationVerdictBody, 0, len(verdicts))
 		for _, v := range verdicts {
-			x := correlationVerdictBody{Rule: v.RuleName, RuleLabel: v.RuleLabel, RuleID: v.RuleID, Failed: string(v.Failed), AlarmID: v.AlarmID}
+			x := correlationVerdictBody{Rule: v.RuleName, RuleLabel: v.RuleLabel, RuleID: v.RuleID, Failed: string(v.Failed), AlarmID: v.AlarmID,
+				Pair: toPairBody(v.EventKey, v.RelatedKey)}
 			if v.UpstreamID != "" {
 				x.Relationship = &alarmRelationshipBody{NameRef: NameRef{Name: v.UpstreamName, Label: v.UpstreamLabel}, ID: v.UpstreamID, Protocol: v.Protocol, Port: v.Port}
 			}

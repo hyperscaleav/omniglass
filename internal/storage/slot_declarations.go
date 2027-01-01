@@ -584,10 +584,7 @@ func (p *PG) setSystemSlotOnce(ctx context.Context, actorID, ownerKind, ownerID 
 	}
 	// The systems' slot sets moved, and with them their members.
 	// Its standard rules read its members and slots (#3207).
-	if err := p.markSystemsChanged(ctx, tx, ownerRefIDs(affected)...); err != nil {
-		return nil, err
-	}
-	if err := markSystemCalcRules(ctx, tx, ownerRefIDs(affected)...); err != nil {
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedSlots, systems: ownerRefIDs(affected)}); err != nil {
 		return nil, err
 	}
 	if err := p.recomputeChain(ctx, tx, nil, affected, nil); err != nil {
@@ -651,8 +648,8 @@ func (p *PG) deleteSystemSlotOnce(ctx context.Context, actorID, ownerKind, owner
 		return err
 	}
 
-	// A system is a member of another only while it fills one of its slots
-	// (#3636), so the system fills go first and their memberships with them,
+	// A system's membership goes with the slot that gave it (#3636), so the
+	// system fills go first and their memberships with them,
 	// as releaseAssignment ends one. The slot's own delete below would cascade
 	// the fills but leave the memberships, which no route can then remove.
 	if err := endSlotSystemMemberships(ctx, tx, ownerKind, col, ownerArg, name); err != nil {
@@ -699,10 +696,7 @@ func (p *PG) deleteSystemSlotOnce(ctx context.Context, actorID, ownerKind, owner
 	}
 	// The systems' slot sets moved, and with them their members.
 	// Its standard rules read its members and slots (#3207).
-	if err := p.markSystemsChanged(ctx, tx, ownerRefIDs(affected)...); err != nil {
-		return err
-	}
-	if err := markSystemCalcRules(ctx, tx, ownerRefIDs(affected)...); err != nil {
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedSlots, systems: ownerRefIDs(affected)}); err != nil {
 		return err
 	}
 	if err := p.recomputeChain(ctx, tx, nil, affected, nil); err != nil {

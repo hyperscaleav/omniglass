@@ -26,6 +26,8 @@ type CorrelationVerdict struct {
 	UpstreamID, UpstreamName, UpstreamLabel string
 	Protocol, Port                          string
 	AlarmID                                 string
+	// EventKey and RelatedKey are the pair the rule found AlarmID by.
+	EventKey, RelatedKey string
 }
 
 // ExplainAlarm reads one alarm of a component and, when it is open and nothing
@@ -137,6 +139,7 @@ func (p *PG) explainAloneTx(ctx context.Context, tx pgx.Tx, alarmID string, read
 		c := names[v.Via]
 		c.RuleID, c.RuleName, c.RuleLabel, c.Failed = r.ID, r.Name, r.Label, v.Miss
 		c.Protocol, c.Port, c.AlarmID = v.Edge.Protocol, v.Edge.Port, v.Alarm
+		c.EventKey, c.RelatedKey = v.Event, v.Related
 		switch {
 		case !r.Enabled && !asked:
 			// One the alarm opened under still answers for itself, off or not.

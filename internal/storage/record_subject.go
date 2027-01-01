@@ -51,6 +51,8 @@ import (
 //   - System event rules (system_event_rule_due and what follows from it):
 //     wakeOwners marks the owner's systems, or the system itself.
 //   - Health, and the notifications under it, follow from the alarms.
+//   - correlation_link, the links a related_to rule made: the component or
+//     system it keeps for each end follows the event, in moveRows.
 //
 // What compares values does not take a service's: match_value holds what a
 // component says of itself.

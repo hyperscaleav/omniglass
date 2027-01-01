@@ -59,37 +59,53 @@ func (w *correlationWhens) savedKeys() []string {
 // alarm, so that they are saved as it opens, like any other. Those rules are not
 // the chooser's: nothing else of them is kept here.
 func withRelatedSaves(ctx context.Context, q querier, w *correlationWhens) (*correlationWhens, error) {
-	rows, err := q.Query(ctx, `select event_sample_key, related_sample_key, "when" from correlation_rule where enabled and type = 'related_to' and "when" <> ''`)
+	rows, err := q.Query(ctx, `select events, related_events, "when" from correlation_rule where enabled and type = 'related_to' and "when" <> ''`)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the related_to rules with a when: %w", err)
 	}
-	var event, related, text string
-	var all [][3]string
-	if _, err := pgx.ForEachRow(rows, []any{&event, &related, &text}, func() error { all = append(all, [3]string{event, related, text}); return nil }); err != nil {
+	type saving struct {
+		event   []CorrelationEvent
+		related []CorrelationRelated
+		text    string
+	}
+	all, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (saving, error) {
+		var r saving
+		err := row.Scan(&r.event, &r.related, &r.text)
+		return r, err
+	})
+	if err != nil {
 		return nil, fmt.Errorf("storage: read the related_to rules with a when: %w", err)
 	}
 	for _, r := range all {
-		compiled, err := compiledWhen(ctx, q, r[2])
+		compiled, err := compiledWhen(ctx, q, r.text)
 		if err != nil {
 			continue // the matching pass says which rule it is
 		}
 		for _, read := range compiled.Reads() {
-			key := r[0]
+			var keys []string
 			if read.Side == rules.SideRelatedEvent {
-				key = r[1]
-			}
-			if key == "" {
-				continue
-			}
-			if w == nil {
-				w = &correlationWhens{}
-			}
-			if w.saves == nil {
-				w.saves = map[string][]rules.CorrelationRead{}
+				for _, x := range r.related {
+					keys = append(keys, x.SampleKey)
+				}
+			} else {
+				for _, e := range r.event {
+					keys = append(keys, e.SampleKey)
+				}
 			}
 			read.Side = ""
-			if !slices.Contains(w.saves[key], read) {
-				w.saves[key] = append(w.saves[key], read)
+			for _, key := range keys {
+				if key == "" {
+					continue
+				}
+				if w == nil {
+					w = &correlationWhens{}
+				}
+				if w.saves == nil {
+					w.saves = map[string][]rules.CorrelationRead{}
+				}
+				if !slices.Contains(w.saves[key], read) {
+					w.saves[key] = append(w.saves[key], read)
+				}
 			}
 		}
 	}
@@ -109,7 +125,8 @@ func newCorrelationWhens(ctx context.Context, q querier, rs []correlate.Rule, te
 	out := &correlationWhens{of: map[correlationForm]*rules.CorrelationWhen{}, saves: map[string][]rules.CorrelationRead{}}
 	for _, r := range rs {
 		text, has := texts[formOf(r)]
-		if !has {
+		// Once a form: its pairs all ask the one expression.
+		if _, done := out.of[formOf(r)]; !has || done {
 			continue
 		}
 		w, err := rules.CompileCorrelation(rules.CorrelationEnvSpec{Property: catalog.Property, Metric: catalog.Metric}, text)

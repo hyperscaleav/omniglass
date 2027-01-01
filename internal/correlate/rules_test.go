@@ -212,7 +212,7 @@ func TestACausePassesThroughASilentComponent(t *testing.T) {
 	edges := []correlate.Edge{{Dependent: "display", Upstream: "strip", Protocol: "ac_power", Port: "3"}, {Dependent: "strip", Upstream: "pdu", Protocol: "ac_power", Port: "7"}}
 	display := outage("d", "display", 60)
 	got, _ := correlate.Root(display, shipped, edges, []correlate.Alarm{outage("p", "pdu", 0), display})
-	want := correlate.Rooting{Root: "p", Cause: correlate.Cause{Alarm: "p", Rule: "r-upstream-power-lost", Via: "strip", Protocol: "ac_power", Port: "3"}}
+	want := correlate.Rooting{Root: "p", Cause: correlate.Cause{Alarm: "p", Rule: "r-upstream-power-lost", Via: "strip", Protocol: "ac_power", Port: "3", Event: correlate.ReachableKey, Related: correlate.ReachableKey}}
 	if got != want {
 		t.Errorf("rooted %+v, want %+v", got, want)
 	}

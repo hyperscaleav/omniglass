@@ -203,6 +203,12 @@ type AlarmCause struct {
 	ViaLabel       string `json:"via_label"`
 	Protocol       string `json:"protocol"`
 	Port           string `json:"port"`
+	// EventKey and RelatedKey are the pair the rule linked by: what this alarm's
+	// event rule read, and what the rule looked for at the other end of the
+	// relationship. Both are "" for an alarm linked before they were kept whose
+	// rule is gone.
+	EventKey   string `json:"event_key"`
+	RelatedKey string `json:"related_key"`
 }
 
 // Active reports whether the alarm is still raised.
@@ -339,7 +345,8 @@ const alarmCauseSQL = `case when a.cause_component_id is not null then (select j
 		'alarm_id', coalesce(ca.id::text, ''), 'component_id', coalesce(cc.id::text, ''), 'component', coalesce(cc.name, ''), 'component_label', coalesce(cc.label, ''),
 		'rule_id', coalesce(cr.id::text, ''), 'rule', coalesce(cr.name, ''), 'rule_label', coalesce(cr.label, ''),
 		'via_id', coalesce(v.id::text, ''), 'via', coalesce(v.name, ''), 'via_label', coalesce(v.label, ''),
-		'protocol', coalesce(a.cause_protocol, ''), 'port', coalesce(a.cause_port, ''))
+		'protocol', coalesce(a.cause_protocol, ''), 'port', coalesce(a.cause_port, ''),
+		'event_key', coalesce(a.cause_event_key, ''), 'related_key', coalesce(a.cause_related_key, ''))
 	from (select) one left join alarm ca on ca.id = a.cause_alarm_id left join component cc on cc.id = ca.component_id
 	left join correlation_rule cr on cr.id = a.correlation_rule_id left join component v on v.id = a.cause_component_id) end`
 
@@ -938,10 +945,8 @@ func (p *PG) ListFleetAlarms(ctx context.Context, read, systemRead scope.Set, fi
 				select id from component where parent_id is null and location_id in (select id from loc_t)
 				union all select c.id from component c join comp_t on c.parent_id = comp_t.id
 			), sys_t as (
-				-- a system's own alarm (#3204): systems placed there, and the
-				-- systems nested in them, which sit where their parent does
+				-- a system's own alarm (#3204): systems placed there
 				select id from system where location_id in (select id from loc_t)
-				union all select s.id from system s join sys_t on s.parent_id = sys_t.id where s.location_id is null
 			)`
 		where = append(where, "(a.component_id in (select id from comp_t) or a.system_id in (select id from sys_t))")
 	}

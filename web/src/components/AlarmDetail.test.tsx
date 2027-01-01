@@ -143,6 +143,20 @@ describe("an alarm in the side panel", () => {
     expect(screen.queryByRole("link", { name: /pdu-1/ })).toBeNull();
   });
 
+  it("names the rule that grouped the alarm and the pair of events it matched", async () => {
+    const pair = { event: { sample_key: "endpoint-reachable" }, related_event: { sample_key: "link-state" } };
+    await mount({ ...onComponent, caused: true, cause: { component: "sw-1", rule: "switch-port-down", rule_label: "Switch port down", pair } } as Alarm);
+    expect(value("Grouped by")).toBe("Switch port down: endpoint-reachable under link-state");
+  });
+
+  it("names the rule alone where no pair was kept, and nothing where no rule is left", async () => {
+    await mount({ ...onComponent, caused: true, cause: { component: "sw-1", rule: "mine" } } as Alarm);
+    expect(value("Grouped by")).toBe("mine");
+    cleanup();
+    await mount({ ...onComponent, caused: true, cause: { component: "sw-1" } } as Alarm);
+    expect(screen.queryByText("Grouped by")).toBeNull();
+  });
+
   it("says an alarm was caused by an upstream outage when no cause is named", async () => {
     await mount({ ...onComponent, caused: true } as Alarm);
     expect(screen.getByTestId("alarm-root").textContent).toBe("an upstream outage");

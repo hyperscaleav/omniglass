@@ -143,7 +143,7 @@ func (p *PG) SetSlotOverride(ctx context.Context, actorID, systemName, slotName 
 	if err := writeAuditRes(ctx, tx, actorID, "update", "system_slot_override", slotID, image(before), image(after)); err != nil {
 		return err
 	}
-	if err := p.markSystemsChanged(ctx, tx, sys.ID); err != nil {
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: []string{sys.ID}}); err != nil {
 		return err
 	}
 	if err := p.recomputeChain(ctx, tx, nil, []ownerRef{{ID: sys.ID, Name: sys.Name}}, nil); err != nil {
@@ -204,7 +204,7 @@ func (p *PG) SetAssignmentRoute(ctx context.Context, actorID, systemName, slotNa
 	if err := writeAuditRes(ctx, tx, actorID, "update", "slot_fill", slotID, before, after); err != nil {
 		return err
 	}
-	if err := p.markSystemsChanged(ctx, tx, sys.ID); err != nil {
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: []string{sys.ID}}); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {

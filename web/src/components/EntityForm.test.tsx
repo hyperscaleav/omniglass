@@ -113,6 +113,7 @@ function formApi(me: Me, systemActions: string[], over: Table = {}): Table {
     "/system-types": { system_types: [{ id: uuidFor("st"), name: "huddle", label: "Huddle" }] },
     "/tags": { tags: [] },
     "/systems/{name}/slots": { slots: [] },
+    "/systems/{name}/member-systems": { members: [] },
     "/systems/{name}/properties": { properties: [] },
     "/locations/{name}/properties": { properties: [] },
     ...over,
@@ -600,14 +601,14 @@ describe("Move to... on a component's and a system's edit face (#1804)", () => {
     };
   }
 
-  async function mountKind(kind: "component" | "system", me: Me, routes: Table = moveWrites()) {
+  async function mountKind(kind: "component" | "system", me: Me, routes: Table = moveWrites(), rowMoves: string[] = ["move"]) {
     const server = serve({
       ...panels,
       "/auth/me": me,
       "/systems": {
         systems: [
-          { id: alpha, name: "alpha", label: "Alpha", location_id: roomA, actions: ["create", "update", "delete"] },
-          { id: beta, name: "beta", label: "Beta", location_id: roomB, actions: ["create", "update", "delete"] },
+          { id: alpha, name: "alpha", label: "Alpha", location_id: roomA, actions: ["create", "update", "delete", ...rowMoves] },
+          { id: beta, name: "beta", label: "Beta", location_id: roomB, actions: ["create", "update", "delete", ...rowMoves] },
         ],
       },
       "/components": {
@@ -628,6 +629,7 @@ describe("Move to... on a component's and a system's edit face (#1804)", () => {
       "/system-types": { system_types: [] },
       "/tags": { tags: [] },
       "/systems/{name}/slots": { slots: [] },
+      "/systems/{name}/member-systems": { members: [] },
       "/systems/{name}/properties": { properties: [] },
       ...routes,
     });
@@ -666,6 +668,15 @@ describe("Move to... on a component's and a system's edit face (#1804)", () => {
     await pickInPicker(within(form).getByRole("combobox", { name: "Destination" }), "Boardroom B");
     fireEvent.click(within(form).getByRole("button", { name: "Move" }));
     await waitFor(() => expect(moves()).toEqual([{ method: "POST", path: `/systems/${alpha}:move`, body: { location: roomB } }]));
+  });
+
+  // The permission is held somewhere, but not on this row (#4569).
+  it("offers no Move to where the system's row does not say move", async () => {
+    const { slot } = await mountKind("system", mover, moveWrites(), []);
+    const form = await screen.findByTestId("entity-form");
+    slot().begin();
+    flush();
+    expect(within(form).queryByRole("button", { name: "Move to..." })).toBeNull();
   });
 
   it("a refused move reads in place and the face stays in edit", async () => {
