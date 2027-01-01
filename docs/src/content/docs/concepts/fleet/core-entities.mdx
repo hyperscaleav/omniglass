@@ -484,8 +484,9 @@ Three things, and no fourth:
   never the empty string, and a surface with no label renders the name verbatim
   ([ADR-0118](/developer/architecture/decisions/adr-0118/)).
 
-A name is **unique within its placement**, not across the fleet: a component or system scopes to its
-parent, else its location, else the fleet; a location to its parent, else the fleet. A top
+A name is **unique within its placement**, not across the fleet: a component scopes to its parent,
+else its location, else the fleet; a system to its location, else the fleet; a location to its parent,
+else the fleet. A top
 location's name and an outpost's name stay fleet-wide.
 
 Every exception is declared in `internal/storage/identity_shape.go` and rendered here. A

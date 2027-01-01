@@ -79,7 +79,9 @@ outer system to an inner one ([ADR-4569](/developer/architecture/decisions/adr-4
 an outer system no longer opens the systems inside it, or sends their alarms: give a role on the inner
 system or on its location. Search the audit log for `lost_reach` to see who that affects. Two inner
 systems with one name at one location are renamed with the outer name in front, and the audit log lists
-them. An address such as `outer.$sys.name` stops working, while ids and links stay
+them. The upgrade rewrites no label: after it, run `omniglass system previewLabels` to see which generated
+labels are now out of date, and `omniglass system recomputeLabels` to write them. An address such as
+`outer.$sys.name` stops working, while ids and links stay
 ([ADR-4588](/developer/architecture/decisions/adr-4588/)).
 
 **A role on a location or a system now reaches more.** A role on a location does what it says to

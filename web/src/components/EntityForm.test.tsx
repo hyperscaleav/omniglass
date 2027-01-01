@@ -855,6 +855,19 @@ describe("the one form, empty", () => {
     await waitFor(() => expect(vi.mocked(createSystem)).toHaveBeenLastCalledWith(expect.objectContaining({ member_of: outer })));
   });
 
+  it("names the outer system's location beside the name, until a location is picked", async () => {
+    const outer = uuidFor("ef-outer");
+    await mountCreate("system", undefined, undefined, undefined, {
+      "/systems": { systems: [{ id: outer, name: "boardroom", label: "Boardroom", location_id: uuidFor("ef-west"), actions: ["update"] }] },
+    });
+    const form = await screen.findByTestId("entity-create-form");
+    await pickTree(within(form).getByLabelText("Type"), "Collaboration");
+    await pickTree(within(form).getByLabelText("Inside system"), "Boardroom");
+    await waitFor(() => expect(within(form).getByText(/Unique at Headquarters \/ West Building\./)).toBeTruthy());
+    await pickTree(within(form).getByLabelText("Location"), "Headquarters");
+    await waitFor(() => expect(within(form).getByText(/Unique at Headquarters\./)).toBeTruthy());
+  });
+
   it("prefills the placement from `under`, the explorer's create-where-you-stand", async () => {
     await mountCreate("system", uuidFor("ef-west"));
     const form = await screen.findByTestId("entity-create-form");
