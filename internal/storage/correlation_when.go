@@ -154,6 +154,8 @@ type whenRun struct {
 	unsaved map[string]map[string]bool
 	failed  map[string]error // the first failure of each rule that is its own, by name
 	lists   *listWorld       // what the whens that read a list are answered from (#4578)
+	// unread says the lists are not read, and stand empty: an alarm is opening.
+	unread bool
 }
 
 func newWhenRun() *whenRun {
@@ -184,7 +186,12 @@ func (run *whenRun) bind(r *correlate.Rule, w *rules.CorrelationWhen) {
 		if downstream {
 			at, from = e.Upstream, e.Dependent
 		}
-		p.Lists = [2]*rules.CorrelationLists{run.lists.of(at, related.Since), run.lists.of(from, related.Since)}
+		if run.unread {
+			empty := &rules.CorrelationLists{}
+			p.Lists = [2]*rules.CorrelationLists{empty, empty}
+		} else {
+			p.Lists = [2]*rules.CorrelationLists{run.lists.of(at, related.Since), run.lists.of(from, related.Since)}
+		}
 		p.Event, _ = event.Facts.(*rules.CorrelationFacts)
 		p.Related, _ = related.Facts.(*rules.CorrelationFacts)
 		began := time.Now()

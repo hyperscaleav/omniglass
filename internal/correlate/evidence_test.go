@@ -210,6 +210,24 @@ func members(in []correlate.Member) []rules.CorrelationMember {
 	return out
 }
 
+// unread is the rules as an alarm opens: the lists are not read then, so each is
+// empty (the sweep reads them for a whole round at once).
+func unread(all []correlate.Rule, whens map[string]*rules.CorrelationWhen) []correlate.Rule {
+	out := slices.Clone(all)
+	for i, r := range out {
+		when := whens[r.ID]
+		if when == nil {
+			continue
+		}
+		out[i].When = func(_, _ correlate.Alarm, e correlate.Edge) bool {
+			empty := &rules.CorrelationLists{}
+			holds, err := when.Holds(rules.CorrelationPair{Protocol: e.Protocol, Lists: [2]*rules.CorrelationLists{empty, empty}})
+			return err == nil && holds
+		}
+	}
+	return out
+}
+
 // play opens the scene's alarms in the order given, one round each, checking
 // again after each as the sweep does, with the readings of what still answers
 // either fresh from the start or only at the end.
@@ -220,7 +238,7 @@ func (s scene) play(all []correlate.Rule, whens map[string]*rules.CorrelationWhe
 	sweep := func(fresh, over bool) {
 		var caused []string
 		for _, a := range o.alarms {
-			if a.Root != "" && !released[a.ID] {
+			if !released[a.ID] {
 				caused = append(caused, a.ID)
 			}
 		}
@@ -236,7 +254,7 @@ func (s scene) play(all []correlate.Rule, whens map[string]*rules.CorrelationWhe
 		if a.Key == correlate.ReachableKey {
 			noticed[a.Component] = true
 		}
-		o.rules = bound(all, whens, s.world(noticed, early, false))
+		o.rules = unread(all, whens)
 		// One released stands alone for good.
 		kept := map[int]correlate.Alarm{}
 		for i, b := range o.alarms {

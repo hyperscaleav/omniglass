@@ -730,8 +730,15 @@ func Decide(r Round) Decision {
 		}
 	}
 	d := Decision{Raised: map[string]Rooting{}, Adopted: map[string]Rooting{}}
+	worth := worthOf(g.rules)
 	for _, a := range alarms {
 		now := Rooting{a.Named, a.Cause}
+		// A reason read off other components stays when the alarm is only given
+		// the same cause again by a rule that says less: the lists are not read
+		// as an alarm opens.
+		if was := initial[a.ID].Cause; !raised[a.ID] && now.Alarm != "" && now.Alarm == was.Alarm && now.Via == was.Via && worth.sharper(was.Rule, now.Rule) {
+			now.Cause = was
+		}
 		switch {
 		case raised[a.ID] && a.Named != "":
 			d.Raised[a.ID] = now

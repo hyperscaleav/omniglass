@@ -205,6 +205,30 @@ func TestAPersonsOwnRuleReadsWhatOtherComponentsShow(t *testing.T) {
 	}
 }
 
+// A person's rule that fits only once the lists are read groups its alarms on
+// the sweep after they open.
+func TestARuleThatNeedsTheListsReadGroupsOnTheSweep(t *testing.T) {
+	t.Parallel()
+	r := newRack(t)
+	r.enable(t, "upstream-power-lost", false)
+	r.enable(t, "upstream-down", false)
+	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", storage.CorrelationRuleSpec{Name: "own-peer-answers", Label: "Own peer answers",
+		Event:        storage.CorrelationEvent{SampleKey: correlate.ReachableKey},
+		Related:      storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: correlate.ReachableKey}, AlarmEffect: "outage"},
+		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"ac_power"}},
+		TimeLimit:    10 * time.Minute, Type: "caused_by", When: `any(related_event.network_peers, .answers)`}, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.enable(t, "own-peer-answers", true)
+	r.stops(t, "pdu-1", 30*time.Second)
+	tv := r.stops(t, "tv-1", 30*time.Second)
+	r.answered(t, "peer-1", "up", time.Now())
+	r.sweep(t)
+	if got := r.reason(t, tv); got != "pdu-1 own-peer-answers" {
+		t.Errorf("after the sweep: %q, want pdu-1 own-peer-answers", got)
+	}
+}
+
 // A server that has just started has read no rules yet, and still checks the
 // reasons of the alarms that are open.
 func TestAServerJustStartedChecksReasonsAgain(t *testing.T) {

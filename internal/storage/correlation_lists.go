@@ -212,30 +212,45 @@ func (s *ruleSet) loadLists(ctx context.Context, q querier, round correlate.Roun
 }
 
 // sharpenRules is the rules whose answer can change with what other components
-// show: each form with a list, and its time limit, as parallel lists.
-func (s *ruleSet) sharpenRules() (ids []string, limits []time.Duration) {
+// show: each form with a list, and its time limit, as parallel lists. The ones a
+// person wrote also come apart (own), with the values their events are read from:
+// one of those may fit an alarm it did not as the alarm opened, with the lists
+// unread, where a shipped one cannot (the shipped "Upstream down" fits an unread
+// list wherever the other shipped ones could fit a read one).
+func (s *ruleSet) sharpenRules() (ids []string, limits []time.Duration, keys []string, within []time.Duration) {
 	if s == nil || !s.whens.any() {
-		return nil, nil
+		return nil, nil, nil, nil
 	}
 	for _, r := range s.rules {
 		if w := s.whens.of[formOf(r)]; w != nil && w.ReadsLists() {
 			ids, limits = append(ids, r.ID), append(limits, r.TimeLimit)
+			if !r.Shipped {
+				keys, within = append(keys, r.Event), append(within, r.TimeLimit)
+			}
 		}
 	}
-	return ids, limits
+	return ids, limits, keys, within
 }
 
 // sharpenDueSQL is the open alarms grouped by one of the rules $1, each within
 // that rule's time limit ($2) of opening, at $3, and with its direct cause
-// still open: past that the reason stays as it is.
-const sharpenDueSQL = `select distinct a.id::text from unnest($1::uuid[], $2::interval[]) as r(id, within)
+// still open: past that the reason stays as it is. And, for each value $4 a
+// person's rule with a list explains, the open alarms on it with no cause that
+// opened within that rule's time limit ($5).
+const sharpenDueSQL = `select a.id::text from unnest($1::uuid[], $2::interval[]) as r(id, within)
 	join alarm a on a.correlation_rule_id = r.id and a.cleared_at is null and a.promoted_at is null and a.root_alarm_id is not null
 		and coalesce(a.event_at, a.raised_at) > $3::timestamptz - r.within
 	join alarm c on c.id = a.cause_alarm_id and c.cleared_at is null
+	union
+	select a.id::text from unnest($4::text[], $5::interval[]) as r(key, within)
+	join component_event_rule e on e.sample_key = r.key
+	join alarm a on a.raised_by_rule_id = e.id and a.cleared_at is null and a.promoted_at is null and a.root_alarm_id is null and not a.root_gone
+		and coalesce(a.event_at, a.raised_at) > $3::timestamptz - r.within
 	order by 1`
 
 // sharpenReasons asks again, by what other components show by now, the alarms a
-// rule with a list grouped (#4578). A reason gets sharper (the rule named is
+// rule with a list grouped or may yet group (#4578). The lists are read here, once
+// for all of them, and not as each alarm opens. A reason gets sharper (the rule named is
 // another one, and nobody is told), or a component shows the cause is not why the
 // alarm opened, and it comes apart: the sweep's promotion then tells people of it.
 // With no such rule, or no such alarm, it is one small read or none.
@@ -252,7 +267,7 @@ func (p *PG) sharpenReasons(ctx context.Context, now time.Time) error {
 		}
 		p.correlation.CompareAndSwap(nil, set)
 	}
-	ids, limits := set.sharpenRules()
+	ids, limits, keys, within := set.sharpenRules()
 	if len(ids) == 0 {
 		return nil
 	}
@@ -261,7 +276,7 @@ func (p *PG) sharpenReasons(ctx context.Context, now time.Time) error {
 		return fmt.Errorf("storage: begin reason check: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	due, err := collectStrings(ctx, tx, sharpenDueSQL, ids, limits, now)
+	due, err := collectStrings(ctx, tx, sharpenDueSQL, ids, limits, now, keys, within)
 	if err != nil {
 		return fmt.Errorf("storage: alarms whose reason may change: %w", err)
 	}

@@ -119,35 +119,66 @@ func (w World) Lists(component string, since time.Time) (powers, peers []Member)
 	return powers, read(others, func(string) bool { return true })
 }
 
-// Again asks r's raised alarms, each under a root, by what is known now: what a
-// rule reads of other components changes as they are read. It returns each alarm
-// that moves, to where it stands now. A rule that checks more than the one the
-// alarm is linked by takes its place; one that checks no more never does, so a
-// reason only gets sharper. An alarm no rule fits any more is left with no root:
-// what was shown since says its root is not why it failed.
+// Again asks r's raised alarms by what is known now: what a rule reads of other
+// components is not read as an alarm opens, and changes as they are read. It
+// returns each alarm that moves, to where it stands now. One with no root that a
+// rule fits now goes under it. One with a root takes another rule only where that
+// rule is the better of the two (sharper), so a reason only gets sharper. One
+// with a root that no rule fits any more is left with none: what was shown since
+// says its root is not why it failed.
 func Again(r Round) map[string]Rooting {
 	alarms := slices.Clone(r.Alarms)
 	g := newGraph(r.Rules, r.Edges, alarms)
 	g.settle(nil)
-	checks := map[string]int{}
-	for _, rule := range g.rules {
-		checks[rule.ID] = max(checks[rule.ID], rule.Checks)
-	}
+	worth := worthOf(g.rules)
 	out := map[string]Rooting{}
-	for _, id := range r.Raised {
-		i, ok := g.at[id]
-		if !ok || alarms[i].Root == "" {
-			continue
-		}
-		x := alarms[i]
-		to, found := g.root(x)
-		switch {
-		case !found:
-			out[id] = Rooting{}
-		case to.id == x.Root && checks[to.cause.Rule] <= checks[x.Cause.Rule]:
-		default:
-			out[id] = Rooting{to.id, to.cause}
+	// One that takes a root may be the root another took before it: ask those
+	// again until nothing moves, to as many times as a walk goes deep.
+	for again, pass := true, 0; again && pass < 64; pass++ {
+		again = false
+		for _, id := range r.Raised {
+			i, ok := g.at[id]
+			if !ok {
+				continue
+			}
+			x := alarms[i]
+			to, found := g.root(x)
+			var next Rooting
+			switch {
+			case !found && x.Root == "":
+				continue
+			case !found:
+			case to.id == x.Root && !worth.sharper(to.cause.Rule, x.Cause.Rule):
+				continue
+			default:
+				next = Rooting{to.id, to.cause}
+			}
+			alarms[i].Root, alarms[i].Named, alarms[i].NamedSince, alarms[i].Cause = next.Root, next.Root, to.since, next.Cause
+			out[id], again = next, true
 		}
 	}
 	return out
+}
+
+// ruleWorth is what decides which of two rules' reasons says more: how much its
+// when reads, and then whether a person wrote it.
+type ruleWorth map[string]struct {
+	checks int
+	own    bool
+}
+
+func worthOf(rules []Rule) ruleWorth {
+	out := ruleWorth{}
+	for _, r := range rules {
+		w := out[r.ID]
+		w.checks, w.own = max(w.checks, r.Checks), !r.Shipped
+		out[r.ID] = w
+	}
+	return out
+}
+
+// sharper reports whether the reason rule a gives says more than rule b's.
+func (w ruleWorth) sharper(a, b string) bool {
+	x, y := w[a], w[b]
+	return x.checks > y.checks || x.checks == y.checks && x.own && !y.own
 }

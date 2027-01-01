@@ -559,12 +559,14 @@ const correlationStampWait = 500 * time.Millisecond
 // alarm. wait, when not zero, is the longest the read may take. A set older
 // than the database's is read again and the round with it.
 func (p *PG) readRound(ctx context.Context, tx pgx.Tx, raised []string, adopt bool, wait time.Duration) (correlate.Round, *ruleSet, error) {
-	return p.readRoundAs(ctx, tx, raised, adopt, wait, scope.Set{All: true})
+	return p.readRoundAs(ctx, tx, raised, adopt, wait, &scope.Set{All: true})
 }
 
 // readRoundAs is readRound with the lists a rule reads taken from the components
-// read admits alone, for an answer given to one reader.
-func (p *PG) readRoundAs(ctx context.Context, tx pgx.Tx, raised []string, adopt bool, wait time.Duration, read scope.Set) (correlate.Round, *ruleSet, error) {
+// read admits alone, for an answer given to one reader. With no read the lists
+// are not read and stand empty, as an alarm opens: they cost a read of every
+// component around a cause, which the sweep does once for a whole round.
+func (p *PG) readRoundAs(ctx context.Context, tx pgx.Tx, raised []string, adopt bool, wait time.Duration, read *scope.Set) (correlate.Round, *ruleSet, error) {
 	var round correlate.Round
 	var set *ruleSet
 	err := p.inCorrelationSavepoint(ctx, tx, wait, func() (err error) {
@@ -658,7 +660,7 @@ func (p *PG) stampUnasked(ctx context.Context, tx pgx.Tx, alarms []string) error
 	return err
 }
 
-func (p *PG) readRoundIn(ctx context.Context, tx pgx.Tx, raised []string, adopt bool, read scope.Set) (correlate.Round, *ruleSet, error) {
+func (p *PG) readRoundIn(ctx context.Context, tx pgx.Tx, raised []string, adopt bool, read *scope.Set) (correlate.Round, *ruleSet, error) {
 	set := p.correlation.Load()
 	for range 4 {
 		if set == nil {
@@ -676,7 +678,9 @@ func (p *PG) readRoundIn(ctx context.Context, tx pgx.Tx, raised []string, adopt 
 			return correlate.Round{}, nil, err
 		}
 		if version == set.version {
-			if err := set.loadLists(ctx, tx, round, run, read); err != nil {
+			if read == nil {
+				run.unread = true
+			} else if err := set.loadLists(ctx, tx, round, run, *read); err != nil {
 				return correlate.Round{}, nil, err
 			}
 			return round, set, nil
@@ -735,7 +739,7 @@ func (p *PG) rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt 
 	if len(raised) == 0 {
 		return nil, nil
 	}
-	round, set, err := p.readRound(ctx, tx, raised, adopt, correlationWait)
+	round, set, err := p.readRoundAs(ctx, tx, raised, adopt, correlationWait, nil)
 	if errors.Is(err, errNotCorrelated) {
 		slog.Warn("alarms were not checked for a cause, so each stands alone", "facility", "rules", "alarms", len(raised), "error", err.Error())
 		if adopt {
