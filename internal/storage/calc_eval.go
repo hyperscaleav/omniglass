@@ -804,6 +804,9 @@ type calcOutcome struct {
 	// removed names the inputs with no value because it was removed, what the next
 	// computation tells a new gap by (calcBefore). Nil when it did not get that far.
 	removed []string
+	// fedBy is the components that gave each input of a system's rule its value, by
+	// input name; one with none keeps those it had. Nil when it did not get that far.
+	fedBy map[string][]string
 	// noMembers is a system with no slot-bound member.
 	noMembers bool
 	err       string
@@ -893,6 +896,15 @@ type staleInstance struct {
 type skippedMember struct {
 	Key       string `json:"key"`
 	Component string `json:"component"`
+}
+
+// fedByJSON is a state row's fed_by, null when the computation does not say.
+func fedByJSON(fed map[string][]string) *string {
+	if fed == nil {
+		return nil
+	}
+	b, _ := json.Marshal(fed) // strings always marshal
+	return new(string(b))
 }
 
 // computeCalc reduces a rule's inputs on one owner and, when the result
@@ -1010,12 +1022,13 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 	}
 	var out calcOutcome
 	if owner.kind == rules.OwnerSystem && len(members) == 0 && !allFolded(typed) {
-		// No member to read: nothing is written, so the system keeps its
-		// last calculated value, which the state names unsupported. A rule
-		// whose inputs are all folds reads the system itself (#3171) and
-		// needs no member.
+		// No member to read: nothing is written, and the last calculated value
+		// ends, which the state names unsupported. A rule whose inputs are all
+		// folds reads the system itself (#3171) and needs no member.
 		out.noMembers = true
 		out.missing = inputKeys(r.Inputs)
+		// Every component that could give a value left, so the value is over (#4546).
+		out.over = true
 		return out, nil
 	}
 	values := make([][]any, len(typed))
@@ -1030,10 +1043,21 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 		return calcOutcome{}, err
 	}
 	var before calcBefore
+	var asked bool
+	stateBefore := func() (err error) {
+		if !asked {
+			before, err = calcStateBefore(ctx, tx, r, owner)
+			asked = true
+		}
+		return err
+	}
 	if len(removed) > 0 {
-		if before, err = calcStateBefore(ctx, tx, r, owner); err != nil {
+		if err := stateBefore(); err != nil {
 			return calcOutcome{}, err
 		}
+	}
+	if owner.kind == rules.OwnerSystem {
+		out.fedBy = map[string][]string{}
 	}
 	wentWithALink := func(i int) bool { // why an input has no value, when it has none
 		return slices.ContainsFunc(members, func(m calcMember) bool { return before.explains(removed, m.id, typed[i]) })
@@ -1042,9 +1066,9 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 	lost := make([]bool, len(typed)) // the inputs with no value that lost it
 	waits := false                   // an input has none for another reason
 	back := map[string]map[string]map[string]string{}
-	none := func(i int, stale bool) {
+	none := func(i int, stale, left bool) {
 		out.missing = append(out.missing, typed[i].Name())
-		lost[i] = !stale && wentWithALink(i)
+		lost[i] = !stale && (left || wentWithALink(i))
 		waits = waits || !lost[i]
 	}
 	chained := false // an input is another calc rule's output
@@ -1103,7 +1127,7 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			}
 			values[i] = vs
 			if len(vs) == 0 {
-				none(i, false)
+				none(i, false, false)
 			}
 			if plan.keep && len(removed.lost(owner.id, in)) > 0 {
 				// The window may still hold what the ended link gave, so whether a
@@ -1121,6 +1145,7 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			continue
 		}
 		stale := false
+		var from []string // the members that give it a value
 		for j, m := range members {
 			mode := calcReadAll
 			if len(removed.lost(m.id, in)) > 0 {
@@ -1144,6 +1169,9 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 				out.skipped = append(out.skipped, skippedMember{Key: in.Name(), Component: m.id})
 			}
 			values[i] = append(values[i], got.values...)
+			if len(got.values) > 0 {
+				from = append(from, m.id)
+			}
 			read[j].Values[i], read[j].Record[i] = got.values, got.own
 			_, has := got.instances[in.Instance]
 			_, gone := removed[m.id][in.KeyID][in.Instance]
@@ -1159,9 +1187,26 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 				askGone.one(m.id, in.KeyID, in.Instance)
 			}
 		}
+		left := false
+		if owner.kind == rules.OwnerSystem {
+			if len(values[i]) == 0 {
+				if err := stateBefore(); err != nil {
+					return calcOutcome{}, err
+				}
+				from = before.fedBy[in.Name()]
+				if !stale && len(from) > 0 {
+					if left, err = feederLeft(ctx, tx, from, members, in, removed); err != nil {
+						return calcOutcome{}, err
+					}
+				}
+			}
+			if len(from) > 0 {
+				out.fedBy[in.Name()] = from
+			}
+		}
 		if len(values[i]) == 0 {
-			none(i, stale)
-			if lost[i] {
+			none(i, stale, left)
+			if lost[i] && wentWithALink(i) {
 				gone = append(gone, in.Name())
 			}
 		}
@@ -1807,9 +1852,9 @@ func recordCalcState(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner
 	}
 	t := calcTierOf(r.OwnerKind)
 	tag, err := tx.Exec(ctx, `insert into `+t.state+` (rule_id, `+owner.col()+`, computed_at, rule_version, value, missing, stale, skipped, error,
-			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at, inputs_print, removed)
+			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at, inputs_print, removed, fed_by)
 		select $1::uuid, $2::uuid, now(), $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8, case when $9::bool then now() end, least($10::timestamptz, now() + nullif($17::interval, interval '0')),
-			$11::timestamptz, $12::timestamptz, $13::timestamptz, $14::timestamptz, $15::timestamptz, $15::timestamptz, nullif($16, ''), to_jsonb($18::text[])
+			$11::timestamptz, $12::timestamptz, $13::timestamptz, $14::timestamptz, $15::timestamptz, $15::timestamptz, nullif($16, ''), to_jsonb($18::text[]), $19::jsonb
 		from `+string(t.ownerTable)+` o where o.id = $2::uuid and `+t.boundSQL("$1::uuid", "o")+calcMayLookBackSQL(r)+`
 		on conflict on constraint `+t.state+`_key do update set computed_at = excluded.computed_at, rule_version = excluded.rule_version,
 			value = excluded.value, missing = excluded.missing, stale = excluded.stale, skipped = excluded.skipped, error = excluded.error,
@@ -1818,10 +1863,11 @@ func recordCalcState(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner
 			covered_from = excluded.covered_from, covered_through = excluded.covered_through,
 			inputs_captured_at = excluded.inputs_captured_at,
 			inputs_changed_at = `+calcInputsChangedSQL(t.state)+`,
-			inputs_print = excluded.inputs_print, removed = excluded.removed
+			inputs_print = excluded.inputs_print, removed = excluded.removed,
+			fed_by = coalesce(excluded.fed_by, `+t.state+`.fed_by)
 		`,
 		r.ID, owner.id, r.Version, value, jsonList(out.missing, len(out.missing)), jsonList(out.stale, len(out.stale)),
-		jsonList(out.skipped, len(out.skipped)), out.err, out.noMembers, out.windowDue, spanStart, spanEnd, coveredFrom, coveredThrough, zeroNil(out.capturedAt), out.inputsPrint, out.recheck, out.removed)
+		jsonList(out.skipped, len(out.skipped)), out.err, out.noMembers, out.windowDue, spanStart, spanEnd, coveredFrom, coveredThrough, zeroNil(out.capturedAt), out.inputsPrint, out.recheck, out.removed, fedByJSON(out.fedBy))
 	if err != nil {
 		return false, fmt.Errorf("storage: record calc state: %w", err)
 	}
