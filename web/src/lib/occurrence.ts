@@ -1,5 +1,5 @@
 import type { ComponentEvent } from "./events";
-import type { RelatedBody, ValueOriginBody } from "../api/api.gen";
+import type { ValueOriginBody } from "../api/api.gen";
 import type { UpstreamRefs } from "./relationships";
 import type { ComponentLog, LogSeverity } from "./logs";
 import { severityVariant } from "./logs";
@@ -41,8 +41,6 @@ export type Occurrence = {
   // The component a log line came through, under the name of the
   // relationship it came through (#3739).
   upstream?: UpstreamRefs;
-  // What a Related to rule linked this event to (#4198).
-  related?: RelatedBody[];
   // The alarm a rule's event opened or resolved, and the component whose
   // timeline it lives on.
   alarm?: { id: string; component: string };
@@ -74,7 +72,6 @@ export function fromEvent(e: ComponentEvent | SystemEvent, _i: number, component
     attributes: e.attributes,
     rule: e.derived_by_rule ? { name: e.derived_by_rule, id: e.derived_by_rule_id } : undefined,
     valueOrigin: e.value_origin,
-    related: e.related ?? undefined,
     alarm: e.alarm_id && alarmComponent ? { id: e.alarm_id, component: alarmComponent } : undefined,
   };
 }

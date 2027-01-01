@@ -6,7 +6,6 @@ import { formatAttributes } from "../lib/events";
 import { arrivedApart, messageParts, type Occurrence } from "../lib/occurrence";
 import AlarmTimeline, { createTimelineToggles } from "./AlarmTimeline";
 import RuleLink from "./RuleLink";
-import RelatedList from "./RelatedList";
 import UpstreamLink from "./UpstreamLink";
 import ValueOrigin, { ValueOriginLine } from "./ValueOrigin";
 import Tooltip from "./ui/Tooltip";
@@ -108,7 +107,6 @@ export default function OccurrenceRow(p: { o: Occurrence; showSource?: boolean; 
         <div id={detailId} data-testid="occurrence-detail" class={["flex min-w-0 flex-col gap-1.5 pl-[4.5rem] text-[12px]", { "@max-2xl:pl-0": p.wraps }]}>
           <p class="whitespace-pre-wrap text-sm text-base-content/85 [overflow-wrap:anywhere]">{p.o.message}</p>
           <ValueOriginLine origin={p.o.valueOrigin} />
-          <RelatedList related={p.o.related} />
           <Show when={facts().length}>
             <dl class="flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] text-muted">
               <For each={facts()}>

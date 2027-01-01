@@ -207,10 +207,10 @@ export default function CorrelationRules(): JSX.Element {
 
   const columns: FlatColumn<CorrelationRule>[] = [
     identityColumn<CorrelationRule>(),
-    { key: "event", label: "Event", width: "140px", sortVal: (r) => eventWords(choices(), r.event).name, cell: (r) => <EventCell choices={choices()} event={r.event} /> },
-    { key: "type", label: "Type", width: "86px", sortVal: (r) => r.type, cell: (r) => <span class="text-[13px]">{typeOf(r.type).label}</span> },
-    { key: "other", label: "Other event", width: "140px", sortVal: (r) => eventWords(choices(), r.related_event).name, cell: (r) => <EventCell choices={choices()} event={r.related_event} /> },
-    { key: "where", label: "Where", width: "120px", sortVal: (r) => r.relationship.side, cell: (r) => <WhereCell rule={r} /> },
+    { key: "event", label: "Event", width: "128px", sortVal: (r) => eventWords(choices(), r.event).name, cell: (r) => <EventCell choices={choices()} event={r.event} /> },
+    { key: "type", label: "Type", width: "94px", sortVal: (r) => r.type, cell: (r) => <span class="whitespace-nowrap text-[13px]">{typeOf(r.type).label}</span> },
+    { key: "other", label: "Other event", width: "128px", sortVal: (r) => eventWords(choices(), r.related_event).name, cell: (r) => <EventCell choices={choices()} event={r.related_event} /> },
+    { key: "where", label: "Where", width: "104px", sortVal: (r) => r.relationship.side, cell: (r) => <WhereCell rule={r} /> },
     { key: "official", label: "Origin", width: "74px", sortVal: (r) => String(r.official), cell: (r) => (r.official ? <span class="badge badge-ghost badge-sm">official</span> : <span class="badge badge-outline badge-sm">custom</span>) },
     { key: "enabled", label: "On", width: "58px", sortVal: (r) => String(r.enabled), cell: (r) => <RuleSwitch rule={r} /> },
   ];

@@ -396,14 +396,3 @@ describe("OccurrenceList origins (#2864)", () => {
     expect(within(getAllByTestId("occurrence-row")[1]).queryByTestId("value-origin")).toBeNull();
   });
 });
-
-it("lists what an event is related to in its open row", () => {
-  const o: Occurrence = {
-    kind: "event", id: "e:1", ts: nowIso, badge: "link-down", badgeClass: "badge-ghost", message: "link down",
-    related: [{ rule: "firmware", rule_id: "r-1", event_id: "7", event_type: "firmware-changed", message: "firmware 2.1 installed", received_at: nowIso }],
-  };
-  const r = render(() => <ul><OccurrenceRow o={o} /></ul>);
-  expect(r.queryByTestId("related")).toBeNull();
-  fireEvent.click(r.getByRole("button", { name: /link down/ }));
-  expect(r.getByTestId("related").textContent).toContain("firmware 2.1 installed");
-});
