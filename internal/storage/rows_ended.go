@@ -80,6 +80,7 @@ func (p *PG) noteRowsLost(ctx context.Context, tx pgx.Tx, ended []endedRow) erro
 	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
 	const key = `coalesce((select k.name from metric_type k where k.id = g.metric_type_id), (select k.name from property_type k where k.id = g.property_type_id))`
 	// unended is whether a row not ended still reads the key at the instance.
+	// Known gap, #4598: the ended row's newer value still reads as current beside it.
 	unended := func(key string) string {
 		return `exists (select 1 from endpoint e join table_instance ti on ti.endpoint_id = e.id
 			where e.component = g.component_id and ti.instance = g.instance and ti.ended_at is null and ` + tableEmitsKeySQL("e", "ti", key) + `)`

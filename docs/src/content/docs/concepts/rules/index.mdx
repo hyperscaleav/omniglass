@@ -46,6 +46,10 @@ trips it, the alarm stays open. A row that is only missing is late, not gone, an
 
 ### Limits today
 
+- **A port or outlet that two endpoints list keeps the value of the one that stopped listing it**
+  ([#4598](https://github.com/hyperscaleav/omniglass/issues/4598)). If that value is the newer one, such as
+  `off` while the endpoint that still lists it says `on`, calculated values can go on reading `off` and an
+  alarm can stay open.
 - **Deleting an endpoint, or a driver that stops reading a value, can leave alarms open**
   ([#4547](https://github.com/hyperscaleav/omniglass/issues/4547)).
 - **Only some rules notice a property that a person sets by hand**

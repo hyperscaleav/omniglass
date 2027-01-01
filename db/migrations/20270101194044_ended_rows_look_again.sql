@@ -36,7 +36,10 @@ WITH transport (name) AS (
 ), lost AS (
   SELECT u.component_id, u.metric_type_id, u.property_type_id, u.instance FROM unheld u
   -- No stored value of the type that still counts and that something still
-  -- reports. Asked of one row at a time, so each is a few index probes.
+  -- reports. A property row is kept for every change, so only these are asked:
+  -- each observer's newest row, its newest for each record still linked, and
+  -- the newest calculated one. No index is by observer, so finding the
+  -- observers reads the history, but asks nothing of each row.
   WHERE NOT EXISTS (
     SELECT 1 FROM (
       SELECT s.provenance, s.source, s.upstream_component_id AS service, s.record_id,
@@ -46,9 +49,41 @@ WITH transport (name) AS (
       FROM public.metric_series s
       WHERE s.owner_id = u.component_id AND s.metric_type_id = u.metric_type_id AND s.instance = u.instance
       UNION ALL
-      SELECT p.provenance, p.source, p.upstream_component_id, p.record_id, p.ts
-      FROM public.property p
-      WHERE p.component_id = u.component_id AND p.property_type_id = u.property_type_id AND p.instance = u.instance
+      SELECT n.provenance, n.source, n.upstream_component_id, n.record_id, n.ts
+      FROM (
+        WITH RECURSIVE src (source) AS (
+          (SELECT x.source FROM public.property x
+            WHERE x.component_id = u.component_id AND x.property_type_id = u.property_type_id AND x.instance = u.instance
+              AND x.provenance = 'observed'
+            ORDER BY x.source LIMIT 1)
+          UNION ALL
+          SELECT nx.source FROM src CROSS JOIN LATERAL (SELECT x.source FROM public.property x
+            WHERE x.component_id = u.component_id AND x.property_type_id = u.property_type_id AND x.instance = u.instance
+              AND x.provenance = 'observed' AND x.source > src.source
+            ORDER BY x.source LIMIT 1) nx
+        )
+        SELECT t.* FROM src CROSS JOIN LATERAL (SELECT p.provenance, p.source, p.upstream_component_id, p.record_id, p.ts
+          FROM public.property p
+          WHERE p.component_id = u.component_id AND p.property_type_id = u.property_type_id AND p.instance = u.instance
+            AND p.provenance = 'observed' AND p.source = src.source
+          ORDER BY p.ts DESC, p.id DESC LIMIT 1) t
+        UNION ALL
+        SELECT t.* FROM src
+        CROSS JOIN public.manages_relationship l
+        JOIN public.service_record r ON r.service_id = l.upstream_component_id AND r.key_id = l.key_id AND r.value = l.value
+        CROSS JOIN LATERAL (SELECT p.provenance, p.source, p.upstream_component_id, p.record_id, p.ts
+          FROM public.property p
+          WHERE p.record_id = r.id AND p.component_id = u.component_id AND p.property_type_id = u.property_type_id
+            AND p.instance = u.instance AND p.provenance = 'observed' AND p.source = src.source
+          ORDER BY p.ts DESC, p.id DESC LIMIT 1) t
+        WHERE l.ended_at IS NULL AND l.downstream_component_id = u.component_id
+      ) n
+      UNION ALL
+      (SELECT p.provenance, p.source, p.upstream_component_id, p.record_id, p.ts
+        FROM public.property p
+        WHERE p.component_id = u.component_id AND p.property_type_id = u.property_type_id AND p.instance = u.instance
+          AND p.provenance = 'calculated'
+        ORDER BY p.ts DESC, p.id DESC LIMIT 1)
     ) o, LATERAL (SELECT regexp_replace(o.source, '^.*/', '') AS name) n
     WHERE o.provenance IN ('observed', 'calculated') AND o.ts IS NOT NULL
       AND (o.service IS NULL OR EXISTS (SELECT 1 FROM public.manages_relationship l
