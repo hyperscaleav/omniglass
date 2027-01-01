@@ -336,9 +336,9 @@ func checkCorrelationShape(r *CorrelationRule) error {
 	side := r.Relationship.Side
 	// The side of the rule on the component depended on, the one whose events may
 	// be about the port the connection comes from, and its name.
-	depended, other := rules.SideRelatedEvent, rules.SideEvent
+	depended := rules.SideRelatedEvent
 	if side == "downstream" {
-		depended, other = other, depended
+		depended = rules.SideEvent
 	}
 	switch {
 	case len(r.Event) == 0:
