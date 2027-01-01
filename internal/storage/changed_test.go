@@ -655,3 +655,65 @@ func TestAnUnchangedReadingLeavesACablingMarkToBeEvaluated(t *testing.T) {
 		left("removed")
 	})
 }
+
+// A pass spends a mark a cabling write left only if it locked it before it read
+// the ports. Here the pass has no mark to lock, and the cable is written after it
+// has read them and before its spend: the mark must stay (#4411). A trigger
+// holds the pass there.
+func TestAMarkWrittenAfterAPassReadThePortsStays(t *testing.T) {
+	t.Parallel()
+	r := &busyRig{connRig: newConnRig(t, "sw", "tv")}
+	r.sc = storagetest.LinkScopes(r.all)
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "busy-port", SampleKey: storage.PortLinkKey,
+		Fire: exprCriteria(`value == "down" && instance in component.connection_ports.network.source`), Severity: "high",
+		FireEventType: "rule-fired"}, all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "busy-port", "sw")
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := r.conn.Exec(r.ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The test drives the passes, so no write runs one of its own.
+	r.gw.EventKicks()
+	wakes := &holdWaker{}
+	r.gw.SetWaker(wakes)
+	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component",
+		OwnerID: r.ids["sw"], Key: storage.PortLinkKey, Instance: "ge1", Value: "down", Source: "feed", TS: time.Now().UTC()}}); err != nil {
+		t.Fatal(err)
+	}
+	r.gw.ReceiveWakes(wakes.take())
+	// Another pass spent the reading's own mark: this one has none to lock.
+	exec(`delete from component_event_due`)
+	exec(`create function hold_pass() returns trigger language plpgsql as
+		$$ begin perform pg_advisory_xact_lock(4411); return null; end $$`)
+	// The rule's stamp is written after the ports are read and before the spend.
+	exec(`create trigger hold_pass before insert or update on component_event_rule_live for each statement execute function hold_pass()`)
+	exec(`select pg_advisory_lock(4411)`)
+	passed := make(chan struct{})
+	go func() {
+		defer close(passed)
+		r.tick(t)
+	}()
+	for deadline := time.Now().Add(20 * time.Second); scalar(t, r.conn,
+		`select count(*)::text from pg_locks where locktype = 'advisory' and objid = 4411 and not granted`) != "1"; {
+		if time.Now().After(deadline) {
+			t.Fatal("the pass never reached the hold")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// Not r.connect, which runs a pass of its own.
+	r.gw.SetWaker(&dropWaker{})
+	if _, err := r.gw.CreateRelationship(r.ctx, r.actor, cable(connection.KindNetworkLink, "sw", "ge1", "tv"), r.sc); err != nil {
+		t.Fatal(err)
+	}
+	r.gw.SetWaker(nil)
+	exec(`select pg_advisory_unlock(4411)`)
+	<-passed
+	r.open(t, "the pass read no cable", 0)
+	time.Sleep(1500 * time.Millisecond)
+	r.tick(t)
+	r.open(t, "the mark was still there", 1)
+}
