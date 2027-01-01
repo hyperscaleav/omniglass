@@ -300,3 +300,38 @@ func TestAKeyACorrelationRuleReadsIsAConflictToDelete(t *testing.T) {
 		}
 	}
 }
+
+// The reason an alarm is grouped by can be read off components the reader may
+// not open (#4578): a reader who cannot open one of them is told the cause and
+// no reason.
+func TestAReasonReadFromAHiddenComponentIsNotTold(t *testing.T) {
+	t.Parallel()
+	f := newDependencyE2E(t)
+	f.c.do(f.owner, http.MethodPost, "/relationships", connectBody("power-cord", "pdu-1", "3", "codec-1"), http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/relationships", connectBody("power-cord", "pdu-1", "4", "panel-1"), http.StatusCreated)
+	viewer := func(name string, comps ...string) string {
+		var g []grant
+		for _, c := range comps {
+			g = append(g, grant{role: "viewer", scopeKind: "component", scopeID: f.ids[c]})
+		}
+		return userWithGrants(t, f.ctx, f.dsn, name, g)
+	}
+	both := viewer("sees-both", "codec-1", "pdu-1")
+	three := viewer("sees-three", "codec-1", "pdu-1", "panel-1")
+	f.stopAnswering("pdu-1", "pdu unreachable")
+	child := f.stopAnswering("codec-1", "codec unreachable")
+
+	for tok, want := range map[string]string{f.owner: "upstream-down", three: "upstream-down", both: ""} {
+		got, raw := f.correlation(tok, "codec-1", child)
+		if got.Cause == nil || got.Cause.Component != "pdu-1" || got.Cause.AlarmID == "" || got.Cause.Rule != want {
+			t.Errorf("the cause reads %+v, want pdu-1's alarm with the rule %q", got.Cause, want)
+		}
+		if want == "" && strings.Contains(raw, "upstream-down") {
+			t.Errorf("the rule is told: %s", raw)
+		}
+		list := string(f.c.do(tok, http.MethodGet, "/alarms", nil, http.StatusOK))
+		if strings.Contains(list, "upstream-down") != (want != "") {
+			t.Errorf("the alarm list, for the rule %q: %s", want, list)
+		}
+	}
+}

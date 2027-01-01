@@ -318,6 +318,7 @@ type Gateway interface {
 	// and times), for a read that names the alarm that caused another. No scope
 	// check: the caller passes only the roots its reader may open (#3869).
 	RootAlarms(ctx context.Context, ids []string) (map[string]RootAlarm, error)
+	ReasonReads(ctx context.Context, alarmIDs []string) (map[string][]string, error)
 
 	// The location CRUD surface. Every method takes the caller's resolved scope
 	// (a required input, so no path queries unscoped), expands it to a row filter,

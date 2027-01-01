@@ -260,3 +260,47 @@ func (p *PG) sharpenReasons(ctx context.Context, now time.Time) error {
 	}
 	return tx.Commit(ctx)
 }
+
+// reasonReadsSQL is, for each of the alarms $1 grouped by a rule whose when
+// names a list ($2), the components that list can be read from: what each
+// component on the alarm's step powers ($3), what it gets its network from ($4)
+// and the others that do. It looks at every form of the rule, and matches the
+// words and not what compiles, so it can only name too many.
+const reasonReadsSQL = `with listed as (
+		select id from correlation_rule where "when" ~ $2
+		union select rule_id from past_correlation_rule where "when" ~ $2
+	), side as (
+		select a.id, s.c from alarm a left join alarm ca on ca.id = a.cause_alarm_id,
+			unnest(array[a.component_id, a.cause_component_id, ca.component_id]) s(c)
+		where a.id = any($1::uuid[]) and a.correlation_rule_id in (select id from listed) and s.c is not null
+	)
+	select distinct side.id::text, n.c::text from side cross join lateral (
+		select d.dependent_component_id as c from connection_edge d where d.provider_component_id = side.c and d.protocol = any($3::text[])
+		union
+		select d.provider_component_id from connection_edge d where d.dependent_component_id = side.c and d.protocol = $4
+		union
+		select o.dependent_component_id from connection_edge d
+			join connection_edge o on o.provider_component_id = d.provider_component_id and o.protocol = $4
+			where d.dependent_component_id = side.c and d.protocol = $4
+	) n`
+
+// ReasonReads is, for each of the alarms whose reason was read off other
+// components (#4578), the components it can have been read from. A reader who
+// may not open every one of them is not told the reason. An alarm grouped by a
+// rule that reads no list is absent.
+func (p *PG) ReasonReads(ctx context.Context, alarmIDs []string) (map[string][]string, error) {
+	rows, err := p.pool.Query(ctx, reasonReadsSQL, alarmIDs, rules.ListPowers+"|"+rules.ListNetworkPeers,
+		correlate.PowerProtocols(), correlate.NetworkProtocol)
+	if err != nil {
+		return nil, fmt.Errorf("storage: what the reasons of %d alarms were read from: %w", len(alarmIDs), err)
+	}
+	out := map[string][]string{}
+	var alarm, component string
+	if _, err := pgx.ForEachRow(rows, []any{&alarm, &component}, func() error {
+		out[alarm] = append(out[alarm], component)
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("storage: what the reasons of %d alarms were read from: %w", len(alarmIDs), err)
+	}
+	return out, nil
+}

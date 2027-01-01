@@ -235,7 +235,9 @@ func causeBodyOf(a *storage.Alarm) *alarmCauseBody {
 // unless the caller may open that component (ADR-3869), and leaves out a
 // relationship to a component they may not open: a list of relationships leaves
 // that one out too (ADR-3633). The rule goes with the rest: it says what kind of
-// alarm that component has.
+// alarm that component has. A rule that reads what other components show says
+// something of those too, so it goes unless the caller may open every one it can
+// have read (#4578).
 func (a *authenticator) scrubCauses(ctx context.Context, gw storage.Gateway, bodies []alarmBody) error {
 	var refs []relatedRef
 	for i := range bodies {
@@ -249,6 +251,15 @@ func (a *authenticator) scrubCauses(ctx context.Context, gw storage.Gateway, bod
 	if len(refs) == 0 {
 		return nil
 	}
+	reads, err := a.reasonReads(ctx, gw, bodies)
+	if err != nil {
+		return err
+	}
+	for _, ids := range reads {
+		for i := range ids {
+			refs = append(refs, relatedRef{"component", &ids[i]})
+		}
+	}
 	rel, err := a.relatedReadsFor(ctx, gw, refs)
 	if err != nil {
 		return err
@@ -261,11 +272,40 @@ func (a *authenticator) scrubCauses(ctx context.Context, gw storage.Gateway, bod
 		if c.Relationship != nil && !rel.admits("component", &c.Relationship.ID) {
 			c.Relationship = nil
 		}
+		for _, id := range reads[bodies[i].ID] {
+			if !rel.admits("component", &id) {
+				c.Rule, c.RuleLabel, c.RuleID = "", "", ""
+				break
+			}
+		}
 		if !rel.admits("component", &c.ComponentID) {
 			*c = alarmCauseBody{Component: c.Component, ComponentLabel: c.ComponentLabel, Relationship: c.Relationship}
 		}
 	}
 	return nil
+}
+
+// reasonReads is the components the reasons of bodies were read from, by alarm
+// (storage.ReasonReads), for a caller who may not open every component. One who
+// may is asked nothing of them.
+func (a *authenticator) reasonReads(ctx context.Context, gw storage.Gateway, bodies []alarmBody) (map[string][]string, error) {
+	if a.scopeFor(ctx, "component", "read").All {
+		return nil, nil
+	}
+	var ids []string
+	for _, b := range bodies {
+		if b.Cause != nil && b.Cause.Rule != "" {
+			ids = append(ids, b.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	reads, err := gw.ReasonReads(ctx, ids)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("read related rows")
+	}
+	return reads, nil
 }
 
 func toAlarmBody(a *storage.Alarm) alarmBody {
