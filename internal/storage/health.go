@@ -132,11 +132,11 @@ type HealthReport struct {
 }
 
 // HealthMember is one member of a system as its health report carries it.
-// OutsideSlot is true when it fills no slot in this system: nothing covers for
-// it, so its faults always count (#3697).
+// OutsideSlot is true when it fills no slot in this system. Nothing covers for
+// such a component, so its faults always count (#3697); a child system in no
+// slot never affects this system's health (#4569).
 type HealthMember struct {
-	// Kind is what the member is: a component, or a child system filling a
-	// slot that holds systems (#3657).
+	// Kind is what the member is: a component, or a child system.
 	Kind        string
 	Name        string
 	ID          string

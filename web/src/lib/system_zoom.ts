@@ -115,7 +115,9 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
       .filter((s) => s.id !== systemId && (s.dots ?? []).some((d) => d.component === componentId))
       .map((s) => entityLabel(s));
 
-  const childByName = new Map((health.members ?? []).filter((m) => m.kind === "system").map((m) => [m.name, m.id]));
+  // The child system a slot's occupant is: by slot and name, since two member
+  // systems can share a name (#4569).
+  const childIn = (slot: string, name: string) => (health.members ?? []).find((m) => m.kind === "system" && m.slot === slot && m.name === name)?.id ?? "";
 
   const toSlot = (r: HealthSlot): SlotVM => {
     const decl = declaredByName.get(r.name);
@@ -144,7 +146,7 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
         name,
         componentId: service?.component_id ?? dot?.component ?? "",
         service: service && serviceOf(service),
-        systemId: ofSystems ? (childByName.get(name) ?? "") : undefined,
+        systemId: ofSystems ? childIn(r.name, name) : undefined,
         position,
         down: (r.down ?? []).includes(name),
         sharedWith: dot ? sharedWith(dot.component) : [],
@@ -474,7 +476,7 @@ export function componentCards(vm: SystemZoomVM): SystemBody {
   const groups: SlotGroup[] = [];
   // Keyed by kind and name: a child system may share a component's name.
   const byMember = new Map<string, ComponentCard>();
-  const keyOf = (o: { name: string; systemId?: string; service?: SlotService }) => `${o.service ? "service" : o.systemId === undefined ? "component" : "system"}:${o.name}`;
+  const keyOf = (o: { name: string; systemId?: string; service?: SlotService }) => `${o.service ? "service" : o.systemId === undefined ? "component" : "system"}:${o.systemId || o.name}`;
   const card = (o: { componentId: string; systemId?: string; service?: SlotService; name: string; down?: boolean; sharedWith?: string[] }): ComponentCard => {
     let c = byMember.get(keyOf(o));
     if (!c) {

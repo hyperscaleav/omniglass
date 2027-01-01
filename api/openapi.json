@@ -12140,7 +12140,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "What the member is: a component, or a child system that fills a slot holding systems",
+            "description": "What the member is: a component, or a child system",
             "enum": [
               "component",
               "system"
@@ -12151,7 +12151,7 @@
             "type": "string"
           },
           "outside_slot": {
-            "description": "True when the member fills no slot in this system. Nothing covers for it, so an alarm on it that means outage or degraded counts against the system through the shipped rules",
+            "description": "True when the member fills no slot in this system. Nothing covers for such a component, so an alarm on it that means outage or degraded counts against the system through the shipped rules. A child system in no slot never affects this system's health",
             "type": "boolean"
           },
           "slot": {
@@ -52353,7 +52353,7 @@
     },
     "/systems/{name}/health": {
       "get": {
-        "description": "The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Each is raised by a system event rule bound to the system, its standard or the platform; GET /system-event-rules lists the shipped ones, which pass the faults of its components and services up to it. Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot counts too, since nothing covers for it. Cause and root_alarm say whether the trouble started outside the system. Ids, health and alarms cover only the components the caller's component:read admits (child systems: system:read). One the caller cannot open is named by name and label alone, in a slot's unopened_occupants, or in unopened_members for a member in no slot; a service in a slot is named in its services with no id. The health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+        "description": "The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Each is raised by a system event rule bound to the system, its standard or the platform; GET /system-event-rules lists the shipped ones, which pass the faults of its components and services up to it. Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component and child system in the system, slotted or not, with its own health, its open alarms and the slot it fills; a component outside every slot counts too, since nothing covers for it, and a child system in no slot never affects the health. Cause and root_alarm say whether the trouble started outside the system. Ids, health and alarms cover only the components the caller's component:read admits (child systems: system:read). One the caller cannot open is named by name and label alone, in a slot's unopened_occupants, or in unopened_members for a member in no slot; a service in a slot is named in its services with no id. The health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
         "operationId": "get-system-health",
         "parameters": [
           {

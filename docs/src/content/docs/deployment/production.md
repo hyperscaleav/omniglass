@@ -70,7 +70,8 @@ start, its log lists every problem with the setting's name: fix or remove each l
 **A system inside another now keeps its own settings.** The upgrade writes on each inner system the
 location, tags, variables and service hours it took from a system above it, and logs each in the audit
 log. A value of its own is not overwritten. Some inner systems start getting a tag or variable from the
-location they are now given; the audit log names those too. After the upgrade nothing passes from an
+location they are now given; the audit log names those too. A label Omniglass generated can change at a
+later write, since an inner system now has a location of its own beside the outer one. After the upgrade nothing passes from an
 outer system to an inner one ([ADR-4569](/developer/architecture/decisions/adr-4569/)).
 
 **A role on a location or a system now reaches more.** A role on a location does what it says to
