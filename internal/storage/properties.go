@@ -280,7 +280,11 @@ func (p *PG) DeletePropertyType(ctx context.Context, actorID, name string) error
 			and not exists (select 1 from service_record_field f where f.service_id = r.service_id and f.key_id = r.key_id and f.value = r.value)`, auditImageID(before)); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `delete from property_type where id = (select id from `+refRows("property_type", name)+` property_type where `+catalogRefCol(name)+` = $1)`, name)
+		tag, err := tx.Exec(ctx, `delete from property_type where id = (select id from `+refRows("property_type", name)+` property_type where `+catalogRefCol(name)+` = $1)`, name)
+		if err == nil && tag.RowsAffected() == 0 {
+			// Another delete took it while this one waited.
+			return ErrPropertyTypeNotFound
+		}
 		return err
 	}); err != nil {
 		if _, rerr := tx.Exec(ctx, `rollback to savepoint type_delete`); rerr == nil {

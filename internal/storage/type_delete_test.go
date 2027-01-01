@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/querycost"
@@ -363,4 +365,43 @@ func TestQueryCostOfDeletingAType(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A delete that waits on a later lock gives up too, and lets the values it was
+// holding back land (#4550).
+func TestATypeDeleteHeldByALaterLockLetsValuesLand(t *testing.T) {
+	t.Parallel()
+	r := typed(t, true)
+	_, err := r.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "load", DataType: "float"})
+	r.must(err)
+	holder, err := pgx.Connect(r.ctx, r.conn.Config().ConnString())
+	r.must(err)
+	defer func() { _ = holder.Close(r.ctx) }()
+	mustExec(t, holder, `begin`)
+	mustExec(t, holder, `select 1 from correlation_rule_version for update`)
+
+	deleted := make(chan error, 1)
+	go func() { deleted <- r.deleteType(true) }()
+	r.waitBlocked(1)
+	landed := make(chan error, 1)
+	go func() {
+		_, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: r.next(), Writer: storage.PushWriter(), Metrics: []storage.MetricSampleWrite{
+			{OwnerKind: "component", OwnerID: r.ids["codec-2"], Key: "load", Value: 1, Source: "feed", TS: time.Now().UTC()}}})
+		landed <- err
+	}()
+	limit := time.After(30 * time.Second)
+	for range 2 {
+		select {
+		case err := <-landed:
+			r.must(err)
+		case err := <-deleted:
+			if !errors.Is(err, storage.ErrTypeBusy) {
+				t.Fatalf("delete: %v, want ErrTypeBusy", err)
+			}
+		case <-limit:
+			t.Fatal("the delete still holds the metric series after 30s")
+		}
+	}
+	mustExec(t, holder, `rollback`)
+	r.must(r.deleteType(true))
 }

@@ -315,7 +315,13 @@ func (p *PG) UpdateMetricType(ctx context.Context, actorID, name string, patch M
 // DeleteMetricType removes a custom metric type and audits it. Official metric
 // types are read-only, and one with stored values or an open alarm reading it is
 // kept (TypeHeldError).
-func (p *PG) DeleteMetricType(ctx context.Context, actorID, name string) error {
+func (p *PG) DeleteMetricType(ctx context.Context, actorID, name string) (err error) {
+	// Any of the waits under holdMetricSeries' limit may be the one that ran out.
+	defer func() {
+		if lockTimedOut(err) {
+			err = ErrTypeBusy
+		}
+	}()
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin delete metric type: %w", err)
