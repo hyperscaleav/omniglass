@@ -18,6 +18,8 @@ refs: [4578, 4174, 4197]
      shipped one. So the sharper reason is said when it holds, and nobody has to set a priority.
   4. **The reason is checked again** while the alarm is within the rule's time limit and the cause is open, by the rule
      sweep. It only gets sharper, and nobody is told again. An alarm that no rule fits any more comes apart and is told.
+     The lists are not read as an alarm opens: a shipped rule claims nothing from an empty one, and a person's rule
+     that reads one waits for the sweep.
   5. **The lists are read live, not saved.** This is the exception to [ADR-4197](/developer/architecture/decisions/adr-4197/)
      point 6. That point keeps a value from changing what a rule said of an alarm. Here what other components show is
      the thing being asked, and it arrives after the alarm opens. They are read once for a whole check, only when a rule
@@ -36,4 +38,6 @@ refs: [4578, 4174, 4197]
   ruled out by the issue: what shows lost power is the same for every product.
 - **Limits:** a PDU that powers one component, with a peer still answering, reads that component's own failure as lost
   power if the PDU's network port goes dark at once. A PDU that powers its own switch, where only the switch dies,
-  groups under the PDU as `upstream-down` unless something else it powers still answers.
+  groups under the PDU as `upstream-down` unless something else it powers still answers. A person's rule that claims
+  on what is missing, such as `none(related_event.network_peers, .answers)`, is true while nothing has been checked,
+  and its reason stays. Nor does a rule that reads a list replace a reason a shipped rule that reads none gave.

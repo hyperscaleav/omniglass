@@ -181,7 +181,7 @@ var errWhensTookTooLong = errors.New("the rules' whens took too long together")
 
 // bind gives r its when, to be asked in this run.
 func (run *whenRun) bind(r *correlate.Rule, w *rules.CorrelationWhen) {
-	name, id, downstream := r.Name, r.ID, r.Downstream
+	name, id, downstream, shipped := r.Name, r.ID, r.Downstream, r.Shipped
 	if w != nil {
 		r.Checks = w.Checks()
 	}
@@ -202,6 +202,12 @@ func (run *whenRun) bind(r *correlate.Rule, w *rules.CorrelationWhen) {
 		at, from := e.Dependent, e.Upstream
 		if downstream {
 			at, from = e.Upstream, e.Dependent
+		}
+		// A person's rule may claim on what is not there (none, !any, a count of
+		// nothing), and an unread list is not that: it waits for the sweep. The
+		// shipped whens are written to claim nothing from an empty list.
+		if run.unread && !shipped && w.ReadsLists() {
+			return false
 		}
 		// Only the sides the when reads are listed: the rest would be built for
 		// nothing, once for every alarm.

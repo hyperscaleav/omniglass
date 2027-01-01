@@ -3,6 +3,7 @@ package storage_test
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -269,5 +270,67 @@ func TestAReasonStopsChangingAfterTheTimeLimit(t *testing.T) {
 	}
 	if got := r.reason(t, tv); got != "pdu-1 upstream-down" {
 		t.Errorf("after the time limit: %q, want pdu-1 upstream-down kept", got)
+	}
+}
+
+// A person's rule that claims on what is not there claims nothing while the
+// lists are not read: as an alarm opens they stand empty, and say nothing.
+func TestAnUnreadListProvesNothingForAPersonsRule(t *testing.T) {
+	t.Parallel()
+	r := newRack(t)
+	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", storage.CorrelationRuleSpec{Name: "own-net-lost", Label: "Own network lost",
+		Event:        storage.CorrelationEvent{SampleKey: correlate.ReachableKey},
+		Related:      storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: correlate.ReachableKey}, AlarmEffect: "outage"},
+		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"ac_power"}},
+		TimeLimit:    10 * time.Minute, Type: "caused_by", When: `none(related_event.network_peers, .answers)`}, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.enable(t, "own-net-lost", true)
+	r.stops(t, "pdu-1", 30*time.Second)
+	// The peer is read after the PDU stopped, and before the display does.
+	r.answered(t, "peer-1", "up", time.Now())
+	tv := r.stops(t, "tv-1", 30*time.Second)
+	if got := r.reason(t, tv); got != "pdu-1 upstream-down" {
+		t.Errorf("%q while the peer answers, want pdu-1 upstream-down", got)
+	}
+}
+
+// An alarm the sweep takes off its root is looked at again by what hangs below
+// it: one behind it does not stay under the component shown not to be the cause.
+func TestWhatIsBehindAReleasedAlarmFollowsIt(t *testing.T) {
+	t.Parallel()
+	r := newRack(t)
+	for _, name := range []string{"sw-2", "box-1"} {
+		c, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: name}, r.all, r.all, r.all, r.all, r.all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.comps[name] = c.ID
+		if _, err := r.gw.CreateEndpoint(r.ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &c.Name, Params: []byte(`{"target":"127.0.0.1:1"}`)}, r.all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bindOfficialRules(t, r.gw, "generic-device")
+	for _, e := range []struct{ dep, up, kind, port string }{
+		{"sw-2", "pdu-1", connection.KindPowerCord, "3"},
+		{"sw-2", "core-1", connection.KindNetworkLink, "p3"},
+		{"box-1", "sw-2", connection.KindNetworkLink, "p1"},
+	} {
+		if _, err := storagetest.Connect(r.ctx, r.gw, "", e.dep, storagetest.Link{Upstream: e.up, Kind: e.kind, Port: e.port}, r.all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.stops(t, "pdu-1", 30*time.Second)
+	sw := r.stops(t, "sw-2", 30*time.Second)
+	box := r.stops(t, "box-1", 30*time.Second)
+	r.answered(t, "cam-1", "up", time.Now())
+	for range 4 {
+		r.sweep(t)
+	}
+	if got := r.reason(t, sw); got != "" {
+		t.Errorf("sw-2 = %q, want it to stand alone", got)
+	}
+	if got := r.reason(t, box); !strings.HasPrefix(got, "sw-2 ") {
+		t.Errorf("box-1 = %q, want it under sw-2", got)
 	}
 }

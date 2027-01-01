@@ -286,56 +286,95 @@ func (p *PG) sharpenReasons(ctx context.Context, now time.Time) error {
 	if err := noJIT(ctx, tx); err != nil {
 		return err
 	}
-	round, _, err := p.readRound(ctx, tx, due, false, retryWait)
+	round, set, err := p.readRound(ctx, tx, due, false, retryWait)
 	if err != nil {
 		return err
 	}
-	if err := moveRoots(ctx, tx, round, correlate.Again(round)); err != nil {
+	move := correlate.Again(round)
+	if err := moveRoots(ctx, tx, round, move); err != nil {
+		return err
+	}
+	var changed []string
+	for _, a := range round.Alarms {
+		if to, ok := move[a.ID]; ok && to.Root != a.Root {
+			changed = append(changed, a.ID)
+		}
+	}
+	// One behind a moved alarm may name the root it had, or sit under it now.
+	if err := markBelowMoved(ctx, tx, changed); err != nil {
+		return err
+	}
+	if err := markMovedRoots(ctx, tx, set, changed, true); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
 }
 
-// reasonReadsSQL is, for each of the alarms $1 grouped by a rule whose when
-// names a list ($2), the components that list can be read from: what each
-// component on the alarm's step powers ($3), what it gets its network from ($4)
-// and the others that do. It looks at every form of the rule, and matches the
-// words and not what compiles, so it can only name too many.
-const reasonReadsSQL = `with listed as (
+// reasonReadsSQL is which of the alarms $1, grouped by a rule whose when names a
+// list ($2), can have had that reason read from a component its reader may not
+// open. The components a list can be read from are what each component on the
+// way from the alarm's up to its cause's powers ($3), what it gets its network
+// from ($4) and the others that do. It looks at every form of the rule, and
+// matches the words and not what compiles, so it can only withhold too many.
+// The others on a switch are looked at once for the switch, not once for each
+// component on it.
+func reasonReadsSQL(seen readFilter) string {
+	return withFilter(seen, `listed as (
 		select id from correlation_rule where "when" ~ $2
 		union select rule_id from past_correlation_rule where "when" ~ $2
-	), side as (
-		select a.id, s.c from alarm a left join alarm ca on ca.id = a.cause_alarm_id,
-			unnest(array[a.component_id, a.cause_component_id, ca.component_id]) s(c)
-		where a.id = any($1::uuid[]) and a.correlation_rule_id in (select id from listed) and s.c is not null
+	), asked as materialized (
+		select a.id, a.component_id as c0, a.cause_component_id as via, coalesce(ca.component_id, a.cause_component_id) as stop
+		from alarm a left join alarm ca on ca.id = a.cause_alarm_id
+		where a.id = any($1::uuid[]) and a.correlation_rule_id in (select id from listed) and a.component_id is not null
+	), pair as (
+		select distinct c0, stop from asked
+	), up(c0, stop, c) as (
+		select c0, stop, c0 from pair
+		union
+		select u.c0, u.stop, d.provider_component_id from up u
+			join connection_edge d on d.dependent_component_id = u.c
+			where u.c is distinct from u.stop
+	), path(c0, stop, c) as (
+		select c0, stop, stop from pair where stop is not null
+		union
+		select p.c0, p.stop, u.c from path p
+			join connection_edge d on d.provider_component_id = p.c
+			join up u on u.c0 = p.c0 and u.stop is not distinct from p.stop and u.c = d.dependent_component_id
+	), side as materialized (
+		select a.id, s.c from asked a, unnest(array[a.c0, a.via, a.stop]) s(c) where s.c is not null
+		union
+		select a.id, p.c from asked a join path p on p.c0 = a.c0 and p.stop = a.stop
+	), one as materialized (
+		select distinct c from side
+	), net as materialized (
+		select one.c, d.provider_component_id as p from one
+			join connection_edge d on d.dependent_component_id = one.c and d.protocol = $4
+	), switch as materialized (
+		select s.p from (select distinct p from net) s where exists (select 1 from connection_edge o
+			where o.provider_component_id = s.p and o.protocol = $4 and not (`+seen.Pred("o.dependent_component_id")+`))
+	), shut as materialized (
+		select net.c from net where net.p in (select p from switch) or not (`+seen.Pred("net.p")+`)
+		union
+		select one.c from one join connection_edge d on d.provider_component_id = one.c and d.protocol = any($3::text[])
+			where not (`+seen.Pred("d.dependent_component_id")+`)
 	)
-	select distinct side.id::text, n.c::text from side cross join lateral (
-		select d.dependent_component_id as c from connection_edge d where d.provider_component_id = side.c and d.protocol = any($3::text[])
-		union
-		select d.provider_component_id from connection_edge d where d.dependent_component_id = side.c and d.protocol = $4
-		union
-		select o.dependent_component_id from connection_edge d
-			join connection_edge o on o.provider_component_id = d.provider_component_id and o.protocol = $4
-			where d.dependent_component_id = side.c and d.protocol = $4
-	) n`
+	select distinct side.id::text from side where side.c in (select c from shut)`)
+}
 
-// ReasonReads is, for each of the alarms whose reason was read off other
-// components (#4578), the components it can have been read from. A reader who
-// may not open every one of them is not told the reason. An alarm grouped by a
-// rule that reads no list is absent.
-func (p *PG) ReasonReads(ctx context.Context, alarmIDs []string) (map[string][]string, error) {
-	rows, err := p.pool.Query(ctx, reasonReadsSQL, alarmIDs, rules.ListPowers+"|"+rules.ListNetworkPeers,
-		correlate.PowerProtocols(), correlate.NetworkProtocol)
+// ReasonReads is which of the alarms have a reason read off other components
+// (#4578) of which read does not admit every one. That reader is not told the
+// reason.
+func (p *PG) ReasonReads(ctx context.Context, alarmIDs []string, read scope.Set) (map[string]bool, error) {
+	seen := newReadFilter(componentTable, read, 5)
+	args := append([]any{alarmIDs, rules.ListPowers + "|" + rules.ListNetworkPeers,
+		correlate.PowerProtocols(), correlate.NetworkProtocol}, seen.Args...)
+	ids, err := collectStrings(ctx, p.pool, reasonReadsSQL(seen), args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: what the reasons of %d alarms were read from: %w", len(alarmIDs), err)
 	}
-	out := map[string][]string{}
-	var alarm, component string
-	if _, err := pgx.ForEachRow(rows, []any{&alarm, &component}, func() error {
-		out[alarm] = append(out[alarm], component)
-		return nil
-	}); err != nil {
-		return nil, fmt.Errorf("storage: what the reasons of %d alarms were read from: %w", len(alarmIDs), err)
+	out := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
 	}
 	return out, nil
 }

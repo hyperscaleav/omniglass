@@ -255,11 +255,6 @@ func (a *authenticator) scrubCauses(ctx context.Context, gw storage.Gateway, bod
 	if err != nil {
 		return err
 	}
-	for _, ids := range reads {
-		for i := range ids {
-			refs = append(refs, relatedRef{"component", &ids[i]})
-		}
-	}
 	rel, err := a.relatedReadsFor(ctx, gw, refs)
 	if err != nil {
 		return err
@@ -272,11 +267,8 @@ func (a *authenticator) scrubCauses(ctx context.Context, gw storage.Gateway, bod
 		if c.Relationship != nil && !rel.admits("component", &c.Relationship.ID) {
 			c.Relationship = nil
 		}
-		for _, id := range reads[bodies[i].ID] {
-			if !rel.admits("component", &id) {
-				c.Rule, c.RuleLabel, c.RuleID = "", "", ""
-				break
-			}
+		if reads[bodies[i].ID] {
+			c.Rule, c.RuleLabel, c.RuleID = "", "", ""
 		}
 		if !rel.admits("component", &c.ComponentID) {
 			*c = alarmCauseBody{Component: c.Component, ComponentLabel: c.ComponentLabel, Relationship: c.Relationship}
@@ -285,11 +277,12 @@ func (a *authenticator) scrubCauses(ctx context.Context, gw storage.Gateway, bod
 	return nil
 }
 
-// reasonReads is the components the reasons of bodies were read from, by alarm
-// (storage.ReasonReads), for a caller who may not open every component. One who
-// may is asked nothing of them.
-func (a *authenticator) reasonReads(ctx context.Context, gw storage.Gateway, bodies []alarmBody) (map[string][]string, error) {
-	if a.scopeFor(ctx, "component", "read").All {
+// reasonReads is which of bodies have a reason read from a component the caller
+// may not open (storage.ReasonReads). A caller who may open every component is
+// asked nothing of them.
+func (a *authenticator) reasonReads(ctx context.Context, gw storage.Gateway, bodies []alarmBody) (map[string]bool, error) {
+	read := a.scopeFor(ctx, "component", "read")
+	if read.All {
 		return nil, nil
 	}
 	var ids []string
@@ -301,7 +294,7 @@ func (a *authenticator) reasonReads(ctx context.Context, gw storage.Gateway, bod
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	reads, err := gw.ReasonReads(ctx, ids)
+	reads, err := gw.ReasonReads(ctx, ids, read)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("read related rows")
 	}
