@@ -73,7 +73,7 @@ const rekeyEmptyInstanceMigration = "20261129014821_observed_values_move_to_the_
 const metricTrendFirstLastFile = "20261204202502_metric_trend_first_last_ts.sql"
 
 // metricSeriesRecordFile gives a metric series the record it is about (#3820).
-const goneValuesFile = "20270101120000_rules_look_again_at_gone_values.sql"
+const goneValuesFile = "20270101221437_rules_look_again_at_gone_values.sql"
 
 const metricSeriesRecordFile = "20261223183001_metric_series_names_its_record.sql"
 
@@ -83,6 +83,18 @@ const metricSeriesDoubtFile = "20261229031935_metric_series_drops_a_doubtful_rec
 // endedLinksFile notes what old ended links took (#4369), which it reads from
 // metric_series.
 const endedLinksFile = "20261230143001_ended_links_look_again.sql"
+
+// systemFeedersFile fills which components gave a system's values (#4546), which
+// it reads from metric_series.
+const systemFeedersFile = "20270101184020_system_calc_input_feeders.sql"
+
+// typeDeleteFiles turn the keys from stored values to their type into ones that
+// refuse a delete (#4550), metric_series's among them.
+const typeDeleteFile, typeDeleteValidateFile = "20270101153656_type_delete_keeps_history.sql", "20270101153659_type_delete_keeps_history_validate.sql"
+
+// endedRowsFile notes what ended table rows took (#4548), which it reads from
+// metric_series too.
+const endedRowsFile = "20270101194044_ended_rows_look_again.sql"
 
 // belowNarrowMetric stands a fixture's database just below the narrow metric
 // lane (#1275): the backfill is frozen at the wide metric table it ran
@@ -103,8 +115,9 @@ const endedLinksFile = "20261230143001_ended_links_look_again.sql"
 // migrate: metricTrendFile, metricMillisFile, metricDayMigration,
 // metricBlockFile, metricBlockLineageFile, metricTrendDirtyRawOnlyFile,
 // rekeyEmptyInstanceMigration, metricTrendFirstLastFile,
-// metricSeriesRecordFile, metricSeriesDoubtFile, endedLinksFile and
-// goneValuesFile (it adds to a table the record file makes).
+// metricSeriesRecordFile, metricSeriesDoubtFile, endedLinksFile, the two
+// typeDelete files, systemFeedersFile and goneValuesFile (it adds to a table the
+// record file makes).
 func belowNarrowMetric(t *testing.T, dsn string) {
 	t.Helper()
 	if err := migrate.RollbackBelow(dsn, metricNarrowVersion); err != nil {
@@ -132,7 +145,8 @@ func belowNarrowMetric(t *testing.T, dsn string) {
 		if e.Name() == metricTrendFile || e.Name() == metricMillisFile || e.Name() == metricDayMigration || e.Name() == metricBlockFile ||
 			e.Name() == metricBlockLineageFile || e.Name() == metricTrendDirtyRawOnlyFile || e.Name() == rekeyEmptyInstanceMigration ||
 			e.Name() == metricTrendFirstLastFile || e.Name() == metricSeriesRecordFile || e.Name() == metricSeriesDoubtFile ||
-			e.Name() == endedLinksFile || e.Name() == goneValuesFile {
+			e.Name() == endedLinksFile || e.Name() == typeDeleteFile || e.Name() == typeDeleteValidateFile ||
+			e.Name() == systemFeedersFile || e.Name() == endedRowsFile || e.Name() == goneValuesFile {
 			continue
 		}
 		// The migrate:up line goes with any options on it, such as transaction:false.

@@ -64,7 +64,11 @@ func (p *PG) noteGone(ctx context.Context, tx pgx.Tx, components []string) error
 	if err := noJIT(ctx, tx); err != nil {
 		return err
 	}
-	live, liveRow := liveSampleSQL("$2::text[]", "$3::text[]"), liveRowSQL("$2::text[]", "$3::text[]")
+	// A late table row still gives its value (heldByRowSQL): missing is not gone.
+	live := "(" + liveSampleSQL("$2::text[]", "$3::text[]") + " or " +
+		heldByRowSQL("s.owner_id", "s.source", "s.instance", "(select k.name from metric_type k where k.id = s.metric_type_id)") + ")"
+	liveRow := "(" + liveRowSQL("$2::text[]", "$3::text[]") + " or " +
+		heldByRowSQL("p.component_id", "p.source", "p.instance", "(select k.name from property_type k where k.id = p.property_type_id)") + ")"
 	// given is whether something the component has now gives it a value of the
 	// type at the instance d names (owner_id, type ids and instance).
 	metricGiven := func(d string) string {
@@ -84,36 +88,19 @@ func (p *PG) noteGone(ctx context.Context, tx pgx.Tx, components []string) error
 		select g.owner_id, g.metric_type_id, null::uuid, g.instance, g.ts from (
 			select s.owner_id, s.metric_type_id, s.instance, max(n.ts) as ts from metric_series s cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 			where s.owner_id = any($1::uuid[]) and s.owner_kind = '`+rules.OwnerComponent+`' and s.provenance = 'observed' and not `+live+`
-				and not `+heldRowSQL("s", "(select k.name from metric_type k where k.id = s.metric_type_id)")+`
 			group by 1, 2, 3) g
 		where not `+metricGiven("g")+`
 		union all
 		select d.owner_id, null, d.property_type_id, d.instance, n.ts
 		from (select distinct o.owner_id, o.property_type_id, o.instance from property_observed o
 			where o.owner_id = any($1::uuid[]) and o.provenance = 'observed') d
-		cross join lateral (select p.ts, p.source, p.upstream_component_id from property p where p.component_id = d.owner_id and p.property_type_id = d.property_type_id
+		cross join lateral (select p.ts from property p where p.component_id = d.owner_id and p.property_type_id = d.property_type_id
 			and p.instance = d.instance and p.provenance = 'observed' order by p.ts desc, p.id desc limit 1) n
 		where not `+propertyGiven+`
-			and not exists (select 1 from (select d.owner_id, d.instance, n.source, n.upstream_component_id) x
-				where `+heldRowSQL("x", "(select k.name from property_type k where k.id = d.property_type_id)")+`)
 		on conflict (owner_id, type_id, instance) do nothing`, components, transportNames(), nativeKeys()); err != nil {
 		return fmt.Errorf("storage: note the values that are gone: %w", err)
 	}
 	return nil
-}
-
-// heldRowSQL is whether the value a row x gave is a table's row that is still
-// held: missing from the latest read, or not read yet, and not ended, on an
-// endpoint whose driver still reads it from that table. Such a value is missing,
-// not gone. x names an alias with owner_id, instance, source and
-// upstream_component_id, and key is the SQL for the value's key.
-func heldRowSQL(x, key string) string {
-	return `exists (select 1 from endpoint e join table_instance ti on ti.endpoint_id = e.id
-			join driver dr on dr.id = e.driver_id
-		where e.component = coalesce(` + x + `.upstream_component_id, ` + x + `.owner_id) and e.name = regexp_replace(` + x + `.source, '^.*/', '')
-			and ti.instance = ` + x + `.instance and ti.ended_at is null
-			and jsonb_path_exists(dr.spec, '$.polls[*] ? (@.name == $f && ` + pollReadsTable + `).emits[*] ? (@.name == $k)',
-				jsonb_build_object('f', ti.function_name, 'k', ` + key + `)))`
 }
 
 // valuesRead is what a driver spec reads, as far as it decides which values are

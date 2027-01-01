@@ -1032,6 +1032,12 @@ type Gateway interface {
 	// OpenCommandRuns is the commands an outpost ran whose settle window is
 	// still open, which it asks for once after it starts (#4335).
 	OpenCommandRuns(ctx context.Context, name string) ([]CommandRun, error)
+	// LinkRelated makes the links the related_to correlation rules ask for among
+	// the events written since the last call (#4198).
+	LinkRelated(ctx context.Context) error
+	// ListRelated reads what alarms and events are related to, as a reader with
+	// componentRead and systemRead may see it.
+	ListRelated(ctx context.Context, alarmIDs []string, eventIDs []int64, componentRead, systemRead scope.Set) (RelatedTo, error)
 	// SweepCommandSettlements judges issued commands whose settle window has passed.
 	SweepCommandSettlements(ctx context.Context) error
 	// EnsureMachine and SetMachineToken are the trusted lane's
@@ -1835,6 +1841,10 @@ type PG struct {
 	// pastRulesLooked is when this server last looked for earlier forms of
 	// correlation rules that no open alarm needs, in unix nanoseconds.
 	pastRulesLooked atomic.Int64
+	// relatedHorizon is how far the pass that links related events may move its
+	// mark (LinkRelated).
+	relatedHorizon reconcileHorizon
+
 	// pastRulesSeen is what that look saw (tendPastCorrelationRules).
 	pastRulesSeen atomic.Pointer[pastRulesSeen]
 
