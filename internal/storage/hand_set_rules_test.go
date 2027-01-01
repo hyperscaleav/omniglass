@@ -138,6 +138,37 @@ func TestAReadingDoesNotTakeAHandSetValuesPlace(t *testing.T) {
 	}
 }
 
+// A command's intended value is never read as truth: a rule bound over one
+// alone opens nothing, and neither does clearing a value set by hand over it.
+func TestAnIntendedValueIsNotWhatAClearLeaves(t *testing.T) {
+	t.Parallel()
+	for _, c := range handReaders {
+		if c.owner == "room" {
+			continue
+		}
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := newEndedRig(t)
+			r.intends(c.owner, "off")
+			c.arrange(r)
+			r.settled()
+			r.handAlarm("only an intended off there", false)
+			r.set(c.owner, "on")
+			r.unset(c.owner)
+			r.handAlarm("cleared, with only the intended off there", false)
+		})
+	}
+}
+
+// intends writes the row a command opens for the power state it was told.
+func (r *endedRig) intends(component, value string) {
+	r.t.Helper()
+	_, err := r.conn.Exec(r.ctx, `insert into property (owner_kind, component_id, property_type_id, instance, provenance, value, source)
+		values ('component', $1, (select id from property_type_in_effect() where name = 'power-state'), '', 'intended', to_jsonb($2::text), 'command')`,
+		r.ids[component], value)
+	r.must(err)
+}
+
 // One rule that cannot be evaluated on a value does not stop the others, and a
 // plan that sets values on many components opens every alarm.
 func TestAPlanOfHandSetValuesRunsTheRules(t *testing.T) {

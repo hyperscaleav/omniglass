@@ -822,9 +822,9 @@ func laneTables(lane rules.Lane) (table, typeTable, value string) {
 // never a scan of the key's history (TestSeriesNewestIsAnIndexProbe): on the
 // metric lane each series' own probe; on the property lane each source a
 // step of a walk of property_source_series_idx and a probe of its own, and
-// a newest row that is not observed (a calculated key's, a declared or
-// intended value) one probe of property_series_idx, counted as it always
-// was. days is the metric lane's days (metricLane), which the series read's
+// a newest row that is not observed (a calculated key's, or an endpoint's
+// pin) one probe of property_series_idx. A command's intended value is never
+// read as truth. days is the metric lane's days (metricLane), which the series read's
 // block fallback needs.
 func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) string {
 	if lane == rules.LaneProperty {
@@ -883,11 +883,12 @@ func observerWalkSQL(component, typeID, instance string) string {
 }
 
 // unobservedNewestSQL is a property series' newest row when that is not an
-// observed one.
+// observed one. It passes over a value set by hand, which the caller reads
+// first, and a command's intended value, which is never read as truth.
 func unobservedNewestSQL(component, typeID, instance string) string {
 	return fmt.Sprintf(`select t.source, t.value, t.source as observer, null::uuid as upstream_component_id from (select x.source, x.value #>> '{}' as value, x.provenance, x.ts from property x
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.instance = %[3]s
-				  and not (x.provenance = 'declared' and x.instance = '')
+				  and x.provenance <> 'intended' and not (x.provenance = 'declared' and x.instance = '')
 				order by x.ts desc, x.id desc limit 1) t
 			where t.provenance <> 'observed' and %[4]s`, component, typeID, instance, notOverSQL("null::uuid", component, typeID, "t.ts"))
 }
@@ -1006,7 +1007,7 @@ func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compo
 				%[5]s as observer, %[1]s as value, s.provenance, s.upstream_component_id, s.record_id, s.ts, s.id, s.%[4]s_id as type_id
 			from %[2]s s join `+catalogRows(typeTable, "")+` t on t.id = s.%[4]s_id
 			where t.name = $1 and s.component_id is not null and ($2::uuid is null or s.component_id = $2::uuid)
-				and not (s.provenance = 'declared' and s.instance = '')
+				and s.provenance <> 'intended' and not (s.provenance = 'declared' and s.instance = '')
 			order by s.component_id, s.instance, %[5]s, s.upstream_component_id, s.record_id, s.ts desc, s.id desc) x
 		where (x.provenance <> 'observed' or $1 = any(%[6]s) or %[7]s) and %[8]s
 		order by x.component_id, x.instance, x.observer, x.upstream_component_id, x.ts desc, x.id desc`, value, table, typeTable, typeTable, observer, native,
