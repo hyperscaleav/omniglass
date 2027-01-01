@@ -257,6 +257,10 @@ describe("walkthrough setup", () => {
     const w = ok([{ wait: { text: "x" }, caption: "a" }], { setup: [{ post: "/components", body }] });
     expect(w.setup).toEqual([{ method: "POST", path: "/components", body }]);
   });
+  it("reads a patch, for a switch a create cannot set", () => {
+    const w = ok([{ wait: { text: "x" }, caption: "a" }], { setup: [{ patch: "/correlation-rules/local/x", body: { enabled: true } }] });
+    expect(w.setup).toEqual([{ method: "PATCH", path: "/correlation-rules/local/x", body: { enabled: true } }]);
+  });
   it("refuses a setup that is not a list of { post, body }, naming the item", () => {
     const m = bad({ title: "T", steps: [{ wait: { text: "x" }, caption: "a" }], setup: [{ post: "components", body }, { get: "/x" }, { post: "/y" }] });
     expect(m).toContain('setup 1 (post) must be an API path starting with "/"');
