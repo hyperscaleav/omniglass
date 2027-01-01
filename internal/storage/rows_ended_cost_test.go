@@ -92,7 +92,7 @@ func TestQueryCostOfEndingTheRowsOfATable(t *testing.T) {
 			t.Parallel()
 			querycost.Check(t, querycost.Path{
 				Name:  c.name,
-				Items: 500,
+				Items: 1000,
 				Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 					gw := switchOfRows(t, db, items, c.readers)
 					return func() error {
@@ -125,7 +125,7 @@ func TestQueryCostOfReadingATableWithNothingEnded(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
 		Name:  "read a table with no row ended",
-		Items: 500,
+		Items: 1000,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			gw := switchOfRows(t, db, items, true)
 			ctx := context.Background()
