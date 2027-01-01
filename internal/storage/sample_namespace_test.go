@@ -332,6 +332,10 @@ func TestAQualifiedSampleOfTheBareRowIsJudgedAndNeverFallsBackToOg(t *testing.T)
 	if err := gw.DeleteCalcRule(ctx, "", rules.OwnerComponent, "calc", all); err != nil {
 		t.Fatalf("delete calc rule: %v", err)
 	}
+	// A type is deleted only once its values have aged out (#4550).
+	if _, err := conn.Exec(ctx, `delete from metric`); err != nil {
+		t.Fatalf("age out the sample: %v", err)
+	}
 	if err := gw.DeleteMetricType(ctx, "", "calc-in"); err != nil {
 		t.Fatalf("delete local calc-in: %v", err)
 	}
