@@ -134,3 +134,171 @@ func TestAMoveToAnotherLocationTakesItsHealthLocksInOrder(t *testing.T) {
 		}
 	}
 }
+
+// A location counts a system placed there, unless a system around it, its
+// parent or one it is a member of, is at that location too (#4061). The live
+// read and the recorded one agree, and every act that changes which systems
+// are around which works the location out again.
+func TestALocationCountsAnInnerSystemOnlyWhenTheOuterOneIsElsewhere(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newHealthFixture(t)
+	f.mustLocation(t, ctx, "north", "campus", nil)
+	f.mustLocation(t, ctx, "hall", "building", ptrStr("north"))
+	f.mustLocation(t, ctx, "annex", "building", ptrStr("north"))
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	make_ := func(name, location string) string {
+		t.Helper()
+		var at *string
+		if location != "" {
+			at = &location
+		}
+		s, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: name, LocationName: at}, f.all, f.all, f.all)
+		must(err)
+		return s.ID
+	}
+	move := func(name string, m storage.SystemMove) {
+		t.Helper()
+		_, err := f.gw.MoveSystem(ctx, "", name, m, f.all, f.all, f.all)
+		must(err)
+	}
+	make_("auditorium", "hall")
+	recording := make_("recording", "hall")
+	_, _, err := f.gw.ExportRaiseSystemAlarm(ctx, recording, storage.SystemAlarmSpec{Severity: "high", Message: "down", DedupKey: "down"})
+	must(err)
+	reads := func(after, location, want string) {
+		t.Helper()
+		rep, err := f.gw.LocationHealth(ctx, location, storage.HealthRange{}, f.all, f.all)
+		must(err)
+		if rep.Verdict != want {
+			t.Errorf("%s: %s reads %s live, want %s", after, location, rep.Verdict, want)
+		}
+		if _, got := f.recorded(t, ctx, "location", location); got != want && (got != "" || want != "healthy") {
+			t.Errorf("%s: %s is recorded %q, want %s", after, location, got, want)
+		}
+	}
+	reads("on its own", "hall", "outage")
+
+	must(f.gw.AddMemberSystem(ctx, "", "auditorium", "recording", f.all, f.all))
+	reads("added to a system at its location", "hall", "healthy")
+	reads("added to a system at its location", "north", "healthy")
+	must(f.gw.RemoveMemberSystem(ctx, "", "auditorium", "recording", f.all, f.all))
+	reads("taken out again", "hall", "outage")
+
+	move("recording", storage.SystemMove{ParentName: ptrStr("auditorium")})
+	reads("given a parent at its location", "hall", "healthy")
+	move("auditorium", storage.SystemMove{LocationName: ptrStr("annex")})
+	reads("the outer system moved away", "hall", "outage")
+	reads("the outer system moved away", "annex", "healthy")
+	move("recording", storage.SystemMove{LocationName: ptrStr("annex")})
+	reads("the inner one followed", "hall", "healthy")
+	reads("the inner one followed", "annex", "healthy")
+	move("recording", storage.SystemMove{ParentName: ptrStr("")})
+	reads("with no parent again", "annex", "outage")
+
+	// An outer system with no location of its own is where its parent is (#876
+	// leaves that possible), so the inner one is still not counted there.
+	make_("wing", "annex")
+	make_("stage", "")
+	move("stage", storage.SystemMove{ParentName: ptrStr("wing")})
+	mustExec(t, f.conn, `update system set location_id = null where name = 'stage'`)
+	must(f.gw.AddMemberSystem(ctx, "", "stage", "recording", f.all, f.all))
+	reads("added to a system that takes its place from its parent", "annex", "healthy")
+	move("wing", storage.SystemMove{LocationName: ptrStr("hall")})
+	reads("that parent moved away", "annex", "outage")
+	move("wing", storage.SystemMove{LocationName: ptrStr("annex")})
+	reads("and came back", "annex", "healthy")
+
+	// A member in a slot, released: it counts on its own again.
+	must(f.gw.RemoveMemberSystem(ctx, "", "stage", "recording", f.all, f.all))
+	reads("taken out", "annex", "outage")
+	_, err = f.gw.SetSystemSlot(ctx, "", "system", "wing", storage.SystemSlotSpec{Name: "recorder", Holds: "systems", Quorum: new(0)})
+	must(err)
+	must(f.gw.AssignChildSystem(ctx, "", "wing", "recorder", "recording", f.all, f.all))
+	f.settle(t, ctx)
+	reads("filling a slot the outer one does not need", "annex", "healthy")
+	// A slot it needs: the fault takes the outer one down, and the location
+	// reads what the outer one reads.
+	_, err = f.gw.SetSystemSlot(ctx, "", "system", "wing", storage.SystemSlotSpec{Name: "recorder", Holds: "systems", Quorum: new(1)})
+	must(err)
+	f.settle(t, ctx)
+	reads("filling a slot the outer one needs", "annex", "outage")
+	_, err = f.gw.SetSystemSlot(ctx, "", "system", "wing", storage.SystemSlotSpec{Name: "recorder", Holds: "systems", Quorum: new(0)})
+	must(err)
+	f.settle(t, ctx)
+	reads("and no longer needs", "annex", "healthy")
+	must(f.gw.UnassignChildSystem(ctx, "", "wing", "recorder", "recording", f.all, f.all))
+	reads("giving the slot up", "annex", "outage")
+}
+
+// An install that counted an inner system twice records its location as worse
+// than it is. The next boot appends the right verdict and rewrites nothing.
+func TestTheBootPutsRightALocationThatCountedAnInnerSystem(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newHealthFixture(t)
+	f.mustLocation(t, ctx, "hall", "building", nil)
+	ids := map[string]string{}
+	for _, name := range []string{"auditorium", "recording"} {
+		s, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: name, LocationName: ptrStr("hall")}, f.all, f.all, f.all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = s.ID
+	}
+	if _, _, err := f.gw.ExportRaiseSystemAlarm(ctx, ids["recording"], storage.SystemAlarmSpec{Severity: "high", Message: "down", DedupKey: "down"}); err != nil {
+		t.Fatal(err)
+	}
+	before, got := f.recorded(t, ctx, "location", "hall")
+	if got != "outage" {
+		t.Fatalf("hall = %q, want outage", got)
+	}
+	// As the old rule left it: nested, and nothing worked out again.
+	mustExec(t, f.conn, `update system set parent_id = $1 where id = $2`, ids["auditorium"], ids["recording"])
+	if n, err := f.gw.HealNestedSystemHealth(ctx); err != nil || n != 1 {
+		t.Fatalf("heal = %d, %v, want the one location", n, err)
+	}
+	if after, got := f.recorded(t, ctx, "location", "hall"); got != "healthy" || after != before+1 {
+		t.Errorf("hall = %q with %d entries, want healthy appended to %d", got, after, before)
+	}
+	if n, err := f.gw.HealNestedSystemHealth(ctx); err != nil || n != 0 {
+		t.Errorf("second heal = %d, %v, want none", n, err)
+	}
+}
+
+// Deleting an outer system that takes its place from its parent leaves the
+// inner one to be counted there (#4061).
+func TestDeletingTheOuterSystemCountsTheInnerOne(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newHealthFixture(t)
+	f.mustLocation(t, ctx, "hall", "building", nil)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, spec := range []storage.SystemSpec{{Name: "wing", LocationName: ptrStr("hall")}, {Name: "stage", ParentName: ptrStr("wing")}} {
+		_, err := f.gw.CreateSystem(ctx, "", spec, f.all, f.all, f.all)
+		must(err)
+	}
+	mustExec(t, f.conn, `update system set location_id = null where name = 'stage'`)
+	s, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "recording", LocationName: ptrStr("hall")}, f.all, f.all, f.all)
+	must(err)
+	must(f.gw.AddMemberSystem(ctx, "", "stage", "recording", f.all, f.all))
+	_, _, err = f.gw.ExportRaiseSystemAlarm(ctx, s.ID, storage.SystemAlarmSpec{Severity: "high", Message: "down", DedupKey: "down"})
+	must(err)
+	if _, got := f.recorded(t, ctx, "location", "hall"); got == "outage" {
+		t.Fatalf("hall = %q with the inner system in one there", got)
+	}
+	must(f.gw.DeleteSystem(ctx, "", "stage", f.all, f.all))
+	if _, got := f.recorded(t, ctx, "location", "hall"); got != "outage" {
+		t.Errorf("hall = %q after the outer system was deleted, want outage", got)
+	}
+}

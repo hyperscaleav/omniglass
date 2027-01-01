@@ -1034,7 +1034,7 @@ func (p *PG) locationsOver(ctx context.Context, q txQuerier, systems, named []ow
 	rows, err := q.Query(ctx, `
 		with recursive placed as (
 			select l.id, l.name, l.parent_id
-			from system s join location l on l.id = s.location_id
+			from system s join location l on l.id = coalesce(s.location_id, system_place(s.id))
 			where s.id = any($1::uuid[])
 			union
 			select l.id, l.name, l.parent_id
@@ -1827,12 +1827,12 @@ func (p *PG) subtreeSystemHealth(ctx context.Context, q txQuerier, locationID st
 				  and sd.provenance = 'calculated'
 				order by sd.id desc
 				limit 1
-			), 'healthy') as verdict, `+shown+` as shown
+			), 'healthy') as verdict, `+countedAtItsPlace+` as counted, `+shown+` as shown
 			from system s
 			where s.location_id in (select id from subtree)
 		)
 		select f.verdicts, s.id, s.name, s.label, s.location_id, s.verdict
-		from (select coalesce(array_agg(verdict), '{}') as verdicts from subtree_system) f
+		from (select coalesce(array_agg(verdict) filter (where counted), '{}') as verdicts from subtree_system) f
 		left join subtree_system s on s.shown
 		order by s.name`, args...)
 	if err != nil {

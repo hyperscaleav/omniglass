@@ -649,7 +649,12 @@ var systemConfig = scopedConfig[System]{
 	},
 	afterDelete: func(ctx context.Context, p *PG, q txQuerier, before *System) error {
 		if before.LocationID == nil {
-			return nil // placed nowhere: its removal rolls up to nothing
+			if before.ParentID == nil {
+				return nil // placed nowhere: its removal rolls up to nothing
+			}
+			// It was where its parent is, and a system in it there counts
+			// again (#4061).
+			return p.recomputeChain(ctx, q, nil, []ownerRef{{ID: *before.ParentID}}, nil)
 		}
 		// The place it left recounts: a system left alone there reads as the
 		// place again (#872).
@@ -1363,6 +1368,12 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 	if err != nil {
 		return nil, err
 	}
+	// Where it is before the move, its own location or its parent's, read
+	// before the write: that location counts again what it counted for it.
+	var wasAt *string
+	if err := tx.QueryRow(ctx, `select system_place($1::uuid)::text`, before.ID).Scan(&wasAt); err != nil {
+		return nil, fmt.Errorf("storage: read where system %s is: %w", before.Name, err)
+	}
 	// The platform system keeps its reserved name and stays unplaced (#1625).
 	if err := refusePlatformSystem(ctx, tx, before.ID); err != nil {
 		return nil, err
@@ -1574,16 +1585,13 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 	if err := writeAuditRes(ctx, tx, actorID, "move", "system", after.ID, before, after); err != nil {
 		return nil, err
 	}
-	// The location moves the system's contribution from one rollup to another,
-	// so BOTH are recomputed: the one it left may have just improved. See the
-	// doc comment above for why this survives the "a move never recomputes
-	// health" invariant that holds everywhere else.
-	if movedLocation := !sameOptional(before.LocationID, after.LocationID); movedLocation {
+	// A location counts a system there only when none around it is there too
+	// (#4061), so a new parent, like a new location, changes what is counted:
+	// at the place the system left and the place it is at now.
+	if !sameOptional(before.ParentID, after.ParentID) || !sameOptional(before.LocationID, after.LocationID) {
 		var left []string
-		if before.LocationID != nil {
-			// The id is already in hand; no lookup needed at all (see
-			// systemConfig.afterDelete for the same shape).
-			left = append(left, *before.LocationID)
+		if wasAt != nil {
+			left = append(left, *wasAt)
 		}
 		if err := p.recomputeMovedSystem(hctx, tx, after.ID, left...); err != nil {
 			return nil, err

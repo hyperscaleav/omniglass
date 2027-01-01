@@ -212,6 +212,19 @@ func (f *innerFleet) resolved(t *testing.T, ctx context.Context) map[string]stri
 		slices.Sort(names)
 		out["read at "+loc] = strings.Join(names, " ")
 	}
+	// Someone whose role is on an outer system itself.
+	for _, root := range []string{"outer", "mid", "lost"} {
+		list, err := f.gw.ListSystems(ctx, scope.Set{IDs: []string{f.idOf(t, ctx, "system", root)}})
+		if err != nil {
+			t.Fatalf("list systems as someone on %s: %v", root, err)
+		}
+		var names []string
+		for _, s := range list {
+			names = append(names, s.Name)
+		}
+		slices.Sort(names)
+		out["read by a role on "+root] = strings.Join(names, " ")
+	}
 	return out
 }
 
@@ -237,6 +250,8 @@ func TestTheUpgradeGivesAnInnerSystemItsOwnValues(t *testing.T) {
 	if got := f.latestHealth(t, ctx, "location", "n1"); got != "healthy" {
 		t.Fatalf("n1 = %s before the upgrade, want healthy", got)
 	}
+	// Who reads and who is told, while the inner systems still have no location.
+	access := f.resolved(t, ctx)
 	if err := migrate.RollbackBelow(f.dsn, innerSystemsVersion); err != nil {
 		t.Fatalf("roll back below the upgrade: %v", err)
 	}
@@ -295,6 +310,15 @@ func TestTheUpgradeGivesAnInnerSystemItsOwnValues(t *testing.T) {
 		}
 	}
 
+	for _, key := range slices.Sorted(maps.Keys(access)) {
+		if (strings.HasPrefix(key, "read ") || strings.HasSuffix(key, " told at")) && got[key] != access[key] {
+			t.Errorf("%s went from %s to %s over the upgrade", key, access[key], got[key])
+		}
+	}
+	if access["read by a role on outer"] != "away deep mid outer" {
+		t.Errorf("a role on outer reads %q before the upgrade", access["read by a role on outer"])
+	}
+
 	// Every write is in the audit log: the system, what, and where from.
 	logged := scalar(t, f.conn, `select coalesce(string_agg(concat_ws(' ', s.name, a.new->>'what', nullif(a.new->>'name', ''), a.new->>'value', 'from', a.new->>'from_name'), E'\n'
 			order by s.name, a.new->>'what', a.new->>'name'), '')
@@ -331,12 +355,13 @@ func TestTheUpgradeGivesAnInnerSystemItsOwnValues(t *testing.T) {
 		t.Errorf("the audit log holds\n%s\nwant\n%s", logged, wantLogged)
 	}
 
-	// The next boot counts an inner system where it now is.
-	if n, err := f.gw.HealPlacedInnerSystems(ctx); err != nil || n != 1 {
-		t.Errorf("the boot recompute took %d locations, %v, want the one", n, err)
+	// An inner system reaches its new location through the outer one (#4061),
+	// so the upgrade changes no location's health.
+	if n, err := f.gw.HealNestedSystemHealth(ctx); err != nil || n != 0 {
+		t.Errorf("the boot recompute took %d locations, %v, want none", n, err)
 	}
-	if got := f.latestHealth(t, ctx, "location", "n1"); got != "outage" {
-		t.Errorf("n1 = %s after the upgrade, want outage: an inner system there is down", got)
+	if got := f.latestHealth(t, ctx, "location", "n1"); got != "healthy" {
+		t.Errorf("n1 = %s after the upgrade, want healthy while outer is", got)
 	}
 
 	// A second run writes nothing.
