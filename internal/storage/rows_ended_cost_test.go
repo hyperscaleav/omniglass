@@ -179,3 +179,39 @@ func TestQueryCostOfPruningTheEndedRowsOfATable(t *testing.T) {
 		},
 	})
 }
+
+// A port that flaps leaves a long property history. Ending its row reads who
+// still gives the value off each observer's newest row, not off every change.
+func TestQueryCostOfEndingRowsWithALongPropertyHistory(t *testing.T) {
+	t.Parallel()
+	const ports = 48
+	querycost.Check(t, querycost.Path{
+		Name:  "end 48 rows with a long property history",
+		Items: 10000,
+		Setup: func(t testing.TB, db *querycost.DB, transitions int) func() error {
+			gw := switchOfRows(t, db, ports+1, false)
+			db.Exec(t, fmt.Sprintf(`insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
+				select now() - n * interval '1 second', 'component', c.id, k.id, 'f' || i,
+					to_jsonb(case when n %% 2 = 0 then 'on' else 'off' end), 'observed', 'http'
+				from component c, property_type k, generate_series(2, %d) i, generate_series(1, %d) n
+				where c.name = 'sw' and k.name = 'power-state'`, ports+1, transitions))
+			db.Exec(t, `insert into property_observed (component_id, property_type_id, instance, provenance, observer, observed_at)
+				select distinct component_id, property_type_id, instance, provenance, source, now() from property`)
+			db.Exec(t, `analyze property`)
+			return func() error {
+				_, err := gw.EndTableInstances(context.Background(), time.Now().Add(8*24*time.Hour))
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, _ int) {
+			var lost int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from value_lost v join property_type k on k.id = v.property_type_id
+				where k.name = 'power-state'`).Scan(&lost); err != nil {
+				t.Fatal(err)
+			}
+			if lost != ports {
+				t.Errorf("%d property losses written down, want %d", lost, ports)
+			}
+		},
+	})
+}

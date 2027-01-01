@@ -103,9 +103,14 @@ func (p *PG) noteRowsLost(ctx context.Context, tx pgx.Tx, ended []endedRow) erro
 			and not exists (select 1 from metric_series s cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 				where s.owner_id = g.component_id and s.metric_type_id = g.metric_type_id and s.instance = g.instance
 					and s.provenance in ('observed', 'calculated') and `+seriesStandsSQL("s", "n.ts")+` and `+liveSampleSQL(transports, native)+`)
-			and not exists (select 1 from property p where p.component_id = g.component_id and p.property_type_id = g.property_type_id
-				and p.instance = g.instance and p.provenance in ('observed', 'calculated') and `+rowStandsSQL("p", rules.OwnerComponent)+`
-				and `+liveRowSQL(transports, native)+`)
+			and not exists (`+observerWalkSQL("g.component_id", "g.property_type_id", "g.instance")+`
+				select 1 from (
+					(select p.* from src cross join lateral (`+newestObservedSQL("component_id", "g.component_id", "g.property_type_id", "g.instance", "src.source", "value")+`) n
+						join property p on p.id = n.id and p.ts = n.ts)
+					union all
+					(select c.* from property c where c.component_id = g.component_id and c.property_type_id = g.property_type_id
+						and c.instance = g.instance and c.provenance = 'calculated' order by c.ts desc, c.id desc limit 1)) p
+				where `+rowStandsSQL("p", rules.OwnerComponent)+` and `+liveRowSQL(transports, native)+`)
 		order by 1, 2, 3, 4
 		on conflict (owner_id, type_id, instance) do update set said_at = excluded.said_at, lost_at = 'infinity'`,
 		comps, endpoints, instances); err != nil {

@@ -34,6 +34,27 @@ func TestAnEndedRowMarksNoSystemForAnotherSystemsRule(t *testing.T) {
 	}
 }
 
+// A value a sender gave at the same name still stands when the row ends, behind
+// a long history of the ended one: nothing is lost.
+func TestARowASenderStillGivesLosesNothing(t *testing.T) {
+	t.Parallel()
+	r := newEndRowRig(t, rowLanes[1])
+	r.ports(t, map[string]bool{"f1": false, "f2": true})
+	_, err := r.conn.Exec(r.ctx, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
+		select p.ts + n * interval '1 millisecond', p.owner_kind, p.component_id, p.property_type_id, p.instance, p.value, p.provenance,
+			case when n = 0 then 'sender' else p.source end
+		from property p, generate_series(0, 50) n where p.instance = 'f2'`)
+	r.must(t, err)
+	// The sender spoke first: every row of the ended endpoint is newer.
+	_, err = r.gw.EndInstance(r.ctx, "", "rack-t", "f2", nil, all, all)
+	r.must(t, err)
+	var lost int
+	r.must(t, r.conn.QueryRow(r.ctx, `select count(*) from value_lost v join property_type k on k.id = v.property_type_id where k.name = 'power-state'`).Scan(&lost))
+	if lost != 0 {
+		t.Errorf("%d losses of power-state, want none", lost)
+	}
+}
+
 // A second row of the component ends between the sweep's read of what was lost
 // and its stamping of it: the rules of what that one lost run too.
 func TestALossStampedAfterTheSweepReadIsRerun(t *testing.T) {
