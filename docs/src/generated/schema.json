@@ -8878,12 +8878,12 @@
      {
       "name": "owner_id",
       "type": "uuid",
-      "nullable": false
+      "nullable": true
      },
      {
       "name": "related_owner_id",
       "type": "uuid",
-      "nullable": false
+      "nullable": true
      }
     ]
    },
