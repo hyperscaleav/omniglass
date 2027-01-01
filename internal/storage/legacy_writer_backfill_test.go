@@ -73,6 +73,8 @@ const rekeyEmptyInstanceMigration = "20261129014821_observed_values_move_to_the_
 const metricTrendFirstLastFile = "20261204202502_metric_trend_first_last_ts.sql"
 
 // metricSeriesRecordFile gives a metric series the record it is about (#3820).
+const goneValuesFile = "20270101120000_rules_look_again_at_gone_values.sql"
+
 const metricSeriesRecordFile = "20261223183001_metric_series_names_its_record.sql"
 
 // metricSeriesDoubtFile takes back the ones the upgrade could not know (#4186).
@@ -101,7 +103,8 @@ const endedLinksFile = "20261230143001_ended_links_look_again.sql"
 // migrate: metricTrendFile, metricMillisFile, metricDayMigration,
 // metricBlockFile, metricBlockLineageFile, metricTrendDirtyRawOnlyFile,
 // rekeyEmptyInstanceMigration, metricTrendFirstLastFile,
-// metricSeriesRecordFile, metricSeriesDoubtFile and endedLinksFile.
+// metricSeriesRecordFile, metricSeriesDoubtFile, endedLinksFile and
+// goneValuesFile (it adds to a table the record file makes).
 func belowNarrowMetric(t *testing.T, dsn string) {
 	t.Helper()
 	if err := migrate.RollbackBelow(dsn, metricNarrowVersion); err != nil {
@@ -129,7 +132,7 @@ func belowNarrowMetric(t *testing.T, dsn string) {
 		if e.Name() == metricTrendFile || e.Name() == metricMillisFile || e.Name() == metricDayMigration || e.Name() == metricBlockFile ||
 			e.Name() == metricBlockLineageFile || e.Name() == metricTrendDirtyRawOnlyFile || e.Name() == rekeyEmptyInstanceMigration ||
 			e.Name() == metricTrendFirstLastFile || e.Name() == metricSeriesRecordFile || e.Name() == metricSeriesDoubtFile ||
-			e.Name() == endedLinksFile {
+			e.Name() == endedLinksFile || e.Name() == goneValuesFile {
 			continue
 		}
 		// The migrate:up line goes with any options on it, such as transaction:false.
