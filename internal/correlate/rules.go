@@ -58,6 +58,9 @@ type Rule struct {
 	// fits. Nil for a rule that says no more than its fields. One that cannot
 	// answer must say no.
 	When func(event, related Alarm, e Edge) bool
+	// Checks is how many things When reads. Of two rules that fit the same two
+	// alarms, the one that checks more is the one named.
+	Checks int
 	// Since and Until are the versions of the rules this form of the rule is for:
 	// from Since, and up to but not Until, 0 for no end. A rule that was changed
 	// has a form for the alarms open at the time and one for those that opened

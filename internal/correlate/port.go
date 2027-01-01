@@ -76,7 +76,7 @@ func (g *graph) plugged(x Alarm, ri int, tell seen) []offer {
 		if tell != nil {
 			tell(MissRelated, "", e.Dependent, e)
 		}
-		first := hop{r.ID, e.Dependent, e}
+		first := hop{r.ID, e.Dependent, e, r.Checks, r.Shipped}
 		for _, i := range g.byComp[e.Dependent] {
 			a := g.alarms[i]
 			if g.hidden[a.ID] {
@@ -115,6 +115,9 @@ var powers = sync.OnceValue(func() map[string]bool {
 	}
 	return out
 })
+
+// IsPower reports whether a connection protocol feeds a component.
+func IsPower(protocol string) bool { return powers()[protocol] }
 
 // PowerProtocols is powers as a list, for the read that gathers a round: the
 // chooser asks whether anything on the way up a component's feeds is out.

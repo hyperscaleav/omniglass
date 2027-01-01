@@ -232,6 +232,9 @@ type state struct{ component, key, port string }
 type hop struct {
 	rule, via string
 	edge      Edge
+	// What the rule says of itself, for choosing between two that fit.
+	checks  int
+	shipped bool
 }
 
 // offer is an alarm that may be x's cause: the first hop from x on the way to
@@ -335,7 +338,7 @@ func (g *graph) offered(x Alarm, only string, tell seen) []offer {
 					}
 					first := v.first
 					if depth == 0 {
-						first = hop{rule: r.ID, via: e.Upstream, edge: e}
+						first = hop{rule: r.ID, via: e.Upstream, edge: e, checks: r.Checks, shipped: r.Shipped}
 					}
 					asks := v.asks
 					if r.When != nil {
@@ -357,7 +360,7 @@ func (g *graph) offered(x Alarm, only string, tell seen) []offer {
 								miss, over = MissTime, true
 							case x.Since.Add(gap).Before(a.Since) || openedFirst(x, a.rootSince()):
 								miss = MissTime
-							case g.reachesOwn(a, own):
+							case g.reachesOwn(a, own), depth == 0 && g.feeds(x, a, e):
 								miss = MissLoop
 							case !g.holds(asks, x, a):
 								miss = MissWhen
@@ -422,6 +425,19 @@ func pick(found []offer) offer {
 		}
 		return 0
 	}
+	// One under another that is offered too says less of x than that one does.
+	under := func(o offer) int {
+		if o.alarm.Root != "" && slices.ContainsFunc(found, func(b offer) bool { return b.alarm.ID == o.alarm.Root }) {
+			return 1
+		}
+		return 0
+	}
+	own := func(o offer) int {
+		if o.first.shipped {
+			return 1
+		}
+		return 0
+	}
 	port := func(o offer) int {
 		if o.onPort {
 			return 1
@@ -429,12 +445,31 @@ func pick(found []offer) offer {
 		return 0
 	}
 	return slices.MinFunc(found, func(a, b offer) int {
-		return cmp.Or(cmp.Compare(late(a), late(b)), cmp.Compare(port(a), port(b)),
+		return cmp.Or(cmp.Compare(late(a), late(b)), cmp.Compare(port(a), port(b)), cmp.Compare(under(a), under(b)),
 			cmp.Compare(a.alarm.Component, b.alarm.Component), cmp.Compare(a.alarm.Key, b.alarm.Key),
 			cmp.Compare(a.alarm.Instance, b.alarm.Instance), cmp.Compare(a.alarm.EventRule, b.alarm.EventRule), cmp.Compare(a.alarm.ID, b.alarm.ID),
 			cmp.Compare(a.first.edge.Upstream, b.first.edge.Upstream), cmp.Compare(a.first.edge.Protocol, b.first.edge.Protocol),
 			cmp.Compare(a.first.edge.Port, b.first.edge.Port), cmp.Compare(a.first.edge.DependentPort, b.first.edge.DependentPort),
-			cmp.Compare(a.first.rule, b.first.rule))
+			cmp.Compare(b.first.checks, a.first.checks), cmp.Compare(own(a), own(b)), cmp.Compare(a.first.rule, b.first.rule))
+	})
+}
+
+// feeds reports whether x's component is a power feed of a's, by a rule that
+// fits that way round, while e would have x lose its network to a. A switch can't
+// be why the PDU that powers it went out, unless the PDU is shown not to be why
+// the switch did.
+func (g *graph) feeds(x, a Alarm, e Edge) bool {
+	if IsPower(e.Protocol) {
+		return false
+	}
+	return slices.ContainsFunc(g.up[a.Component], func(back Edge) bool {
+		if back.Upstream != x.Component || !IsPower(back.Protocol) {
+			return false
+		}
+		return slices.ContainsFunc(g.byEvent[a.Key], func(ri int) bool {
+			r := g.rules[ri]
+			return !r.Downstream && r.covers(a) && r.along(back) && r.misses(x, back) == "" && (r.When == nil || g.holds([]ask{{ri, back}}, a, x))
+		})
 	})
 }
 
