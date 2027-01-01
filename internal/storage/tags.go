@@ -612,8 +612,8 @@ order by r.key, r.band desc, r.depth asc`
 // ids already filtered to the read scope by the list query (the same contract as
 // the rowActions batch), and this resolver adds no per-id scope check. Each kind
 // resolves the bands that apply to it: a component the full arc (platform, its
-// location tree, its system tree, its component tree); a system platform, its own
-// location tree, and its system tree (a system placed in a location inherits that
+// location tree, its primary system, its component tree); a system platform, its own
+// location tree, and itself (a system placed in a location inherits that
 // location's tags); a location platform and its own location tree. A non-propagating
 // key resolves only from the owner itself. Ids that are not valid uuids are
 // dropped. Owners with no effective tags are simply absent from the map.
