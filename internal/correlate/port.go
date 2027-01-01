@@ -55,17 +55,18 @@ func (g *graph) indexPorts(edges []Edge) {
 
 // aboutPort reports whether a Downstream rule can explain a.
 func (g *graph) aboutPort(a Alarm) bool {
-	return a.Instance != "" && slices.ContainsFunc(g.downstream, func(i int) bool { return g.rules[i].Event == a.Key })
+	return a.Instance != "" && slices.ContainsFunc(g.downstream, func(i int) bool { return g.rules[i].Event == a.Key && g.rules[i].covers(a) })
 }
 
 // plugged is the alarms r offers as the cause of x, an alarm about a port: those
 // of the components plugged into that very port, each only when it has a cause
 // that is not x. It goes no further than those components, so one that is up
 // explains nothing.
-func (g *graph) plugged(x Alarm, r Rule, tell seen) []offer {
+func (g *graph) plugged(x Alarm, ri int, tell seen) []offer {
 	if x.Instance == "" {
 		return nil
 	}
+	r := g.rules[ri]
 	var found []offer
 	self := map[string]bool{x.ID: true}
 	for _, e := range g.onPort[portID{component: x.Component, port: x.Instance}] {
@@ -75,6 +76,7 @@ func (g *graph) plugged(x Alarm, r Rule, tell seen) []offer {
 		if tell != nil {
 			tell(MissRelated, "", e.Dependent, e)
 		}
+		first := hop{r.ID, e.Dependent, e}
 		for _, i := range g.byComp[e.Dependent] {
 			a := g.alarms[i]
 			if g.hidden[a.ID] {
@@ -90,8 +92,10 @@ func (g *graph) plugged(x Alarm, r Rule, tell seen) []offer {
 					miss = MissTime
 				case g.leads(a, self):
 					miss = MissLoop
+				case r.When != nil && !g.holds([]ask{{ri, e}}, x, a):
+					miss = MissWhen
 				default:
-					found = append(found, offer{alarm: a, first: hop{r.ID, e.Dependent, e}})
+					found = append(found, offer{alarm: a, first: first})
 				}
 			}
 			if tell != nil {
@@ -195,7 +199,8 @@ func (g *graph) portsOf(x Alarm) map[string]bool {
 				continue
 			}
 			for _, i := range g.portAlarms[portID{e.Upstream, r.Event, e.Port}] {
-				if id := g.alarms[i].ID; !g.hidden[id] {
+				at := g.alarms[i]
+				if id := at.ID; !g.hidden[id] && r.covers(at) && (r.When == nil || g.holds([]ask{{ri, e}}, at, x)) {
 					if out == nil {
 						out = map[string]bool{}
 					}

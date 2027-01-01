@@ -1381,7 +1381,7 @@ export interface paths {
     };
     delete: {
       path: { "namespace": string; "name": string };
-      query: never;
+      query: NonNullable<Parameters<typeof og.deleteCorrelationRule>[2]>;
       body: never;
       bodyRequired: false;
       data: og.deleteCorrelationRuleResponseSuccess["data"];
@@ -1394,6 +1394,16 @@ export interface paths {
       bodyRequired: true;
       data: og.updateCorrelationRuleResponseSuccess["data"];
       error: og.updateCorrelationRuleResponseError["data"];
+    };
+  };
+  "/correlation-rules:preview": {
+    post: {
+      path: never;
+      query: never;
+      body: NonNullable<Parameters<typeof og.previewCorrelationRule>[0]>;
+      bodyRequired: true;
+      data: og.previewCorrelationRuleResponseSuccess["data"];
+      error: og.previewCorrelationRuleResponseError["data"];
     };
   };
   "/dashboards": {

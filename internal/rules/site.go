@@ -60,6 +60,10 @@ func (s Site) Variant(valueType string) (SiteVariant, bool) {
 	return SiteVariant{}, false
 }
 
+// SiteCorrelation is a correlation rule's when. The keys it reads are part of what
+// it is checked against (CheckCorrelation).
+const SiteCorrelation = "correlation"
+
 // calcVariant is the calc site's environment for an output of one value
 // type, before a rule's inputs are bound: the builtins and budget every calc
 // expression gets (CalcEnv binds the inputs).
@@ -94,6 +98,15 @@ var sites = []Site{{
 		"No key types it, so none is needed.",
 	Variants: []SiteVariant{
 		{ValueType: ValueBool, When: "every action rule", Env: actionEnv},
+	},
+}, {
+	Name: SiteCorrelation,
+	Summary: "A correlation rule's when: true or false for two events the rule's other fields picked. Empty always " +
+		"holds. event and related_event also have value[\"<key>\"] and has[\"<key>\"] for any key in the catalog, or " +
+		"value[\"<key>\"][\"<instance>\"] for one of several parts. A value is typed by its key, and is the one saved " +
+		"when the alarm opened. No key types the rule, so none is needed.",
+	Variants: []SiteVariant{
+		{ValueType: ValueBool, When: "every correlation rule", Env: correlationSiteEnv},
 	},
 }, {
 	Name: "criteria",

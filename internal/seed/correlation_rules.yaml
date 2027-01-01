@@ -21,7 +21,9 @@
 #                  the alarm on the component depended on is about the very port
 #                  the connection comes from (always so with side: downstream)
 #   time_limit     the longest time between the two events
-#   cause          the related event caused the event
+#   when           left out here: an expression that narrows what the fields above
+#                  picked (#4197)
+#   type           caused_by: the related event caused the event
 # host is not a connection's protocol until #3635 moves it.
 correlation_rules:
   - name: source-down
@@ -31,7 +33,7 @@ correlation_rules:
     related_event: { sample_key: endpoint-reachable, alarm_effect: outage }
     relationship: { side: upstream, protocols: [video, audio] }
     time_limit: 10m
-    cause: true
+    type: caused_by
 
   - name: switch-port-down
     label: Switch port down
@@ -40,16 +42,34 @@ correlation_rules:
     related_event: { sample_key: link-state }
     relationship: { side: upstream, protocols: [network], same_port: true }
     time_limit: 10m
-    cause: true
+    type: caused_by
 
-  - name: upstream-down
-    label: Upstream down
-    description: A component stopped answering, so a component that depends on it stopped answering.
+  - name: upstream-power-lost
+    label: Upstream power lost
+    description: A component stopped answering, so a component it gives power to stopped answering.
     event: { sample_key: endpoint-reachable }
     related_event: { sample_key: endpoint-reachable, alarm_effect: outage }
-    relationship: { side: upstream, protocols: [network, ac_power, host] }
+    relationship: { side: upstream, protocols: [ac_power] }
     time_limit: 10m
-    cause: true
+    type: caused_by
+
+  - name: upstream-network-lost
+    label: Upstream network lost
+    description: A component stopped answering, so a component it gives a network to stopped answering.
+    event: { sample_key: endpoint-reachable }
+    related_event: { sample_key: endpoint-reachable, alarm_effect: outage }
+    relationship: { side: upstream, protocols: [network] }
+    time_limit: 10m
+    type: caused_by
+
+  - name: host-down
+    label: Host down
+    description: A component stopped answering, so a component that runs on it stopped answering.
+    event: { sample_key: endpoint-reachable }
+    related_event: { sample_key: endpoint-reachable, alarm_effect: outage }
+    relationship: { side: upstream, protocols: [host] }
+    time_limit: 10m
+    type: caused_by
 
   - name: connected-component-down
     label: Connected component down
@@ -58,4 +78,4 @@ correlation_rules:
     related_event: { sample_key: endpoint-reachable, alarm_effect: outage, caused: true }
     relationship: { side: downstream, protocols: [network], same_port: true }
     time_limit: 10m
-    cause: true
+    type: caused_by

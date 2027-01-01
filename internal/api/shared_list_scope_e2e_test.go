@@ -66,7 +66,7 @@ func sharedListWrites(t *testing.T, gw storage.Gateway) []sharedListWrite {
 // out of a rule's messages. A new one is added here by hand.
 var changesNoList = map[string]bool{
 	"preview-event-rule": true, "preview-system-event-rule": true,
-	"preview-calc-rule": true, "preview-system-calc-rule": true,
+	"preview-calc-rule": true, "preview-system-calc-rule": true, "preview-correlation-rule": true,
 	"preview-notification-type": true, "preview-driver": true, "validate-driver-spec": true,
 	"opt-in-action-rule": true, "opt-out-action-rule": true,
 }

@@ -20,7 +20,7 @@
         "same_port": false
       },
       "time_limit": "10m",
-      "cause": true
+      "type": "caused_by"
     },
     {
       "name": "switch-port-down",
@@ -41,12 +41,12 @@
         "same_port": true
       },
       "time_limit": "10m",
-      "cause": true
+      "type": "caused_by"
     },
     {
-      "name": "upstream-down",
-      "label": "Upstream down",
-      "description": "A component stopped answering, so a component that depends on it stopped answering.",
+      "name": "upstream-power-lost",
+      "label": "Upstream power lost",
+      "description": "A component stopped answering, so a component it gives power to stopped answering.",
       "event": {
         "sample_key": "endpoint-reachable"
       },
@@ -57,14 +57,54 @@
       "relationship": {
         "side": "upstream",
         "protocols": [
-          "network",
-          "ac_power",
+          "ac_power"
+        ],
+        "same_port": false
+      },
+      "time_limit": "10m",
+      "type": "caused_by"
+    },
+    {
+      "name": "upstream-network-lost",
+      "label": "Upstream network lost",
+      "description": "A component stopped answering, so a component it gives a network to stopped answering.",
+      "event": {
+        "sample_key": "endpoint-reachable"
+      },
+      "related_event": {
+        "sample_key": "endpoint-reachable",
+        "alarm_effect": "outage"
+      },
+      "relationship": {
+        "side": "upstream",
+        "protocols": [
+          "network"
+        ],
+        "same_port": false
+      },
+      "time_limit": "10m",
+      "type": "caused_by"
+    },
+    {
+      "name": "host-down",
+      "label": "Host down",
+      "description": "A component stopped answering, so a component that runs on it stopped answering.",
+      "event": {
+        "sample_key": "endpoint-reachable"
+      },
+      "related_event": {
+        "sample_key": "endpoint-reachable",
+        "alarm_effect": "outage"
+      },
+      "relationship": {
+        "side": "upstream",
+        "protocols": [
           "host"
         ],
         "same_port": false
       },
       "time_limit": "10m",
-      "cause": true
+      "type": "caused_by"
     },
     {
       "name": "connected-component-down",
@@ -86,7 +126,7 @@
         "same_port": true
       },
       "time_limit": "10m",
-      "cause": true
+      "type": "caused_by"
     }
   ],
   "notice_gap": "5m"

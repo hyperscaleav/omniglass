@@ -1723,17 +1723,21 @@ type Gateway interface {
 	RevokeLink(ctx context.Context, linkID string, claim time.Time, reason string) (int, error)
 	// The correlation rules (#4174): which alarm can cause which. Reads are open
 	// like a catalog's; a write needs an all-scope grant, and a shipped rule takes
-	// only its enabled switch. UpsertCorrelationRule is the boot seed's.
+	// only its enabled switch. UpsertCorrelationRules is the boot seed's. A change
+	// leaves the open alarms as they are unless include takes them in, after
+	// PreviewCorrelationRule has shown what would happen; the preview writes nothing.
 	// ExplainAlarm reads one alarm of a component and, when it is open and
 	// nothing causes it, what each correlation rule says of it, evaluated from what
 	// read admits alone.
 	ExplainAlarm(ctx context.Context, componentID, alarmID string, read scope.Set) (*Alarm, []CorrelationVerdict, error)
 	ListCorrelationRules(ctx context.Context) ([]CorrelationRule, error)
 	GetCorrelationRule(ctx context.Context, ref string) (*CorrelationRule, error)
-	CreateCorrelationRule(ctx context.Context, actorID string, spec CorrelationRuleSpec, create scope.Set) (*CorrelationRule, error)
-	UpsertCorrelationRule(ctx context.Context, spec CorrelationRuleSpec) error
-	UpdateCorrelationRule(ctx context.Context, actorID, ref string, patch CorrelationRulePatch, action scope.Set) (*CorrelationRule, error)
-	DeleteCorrelationRule(ctx context.Context, actorID, ref string, action scope.Set) error
+	CreateCorrelationRule(ctx context.Context, actorID string, spec CorrelationRuleSpec, create, read scope.Set) (*CorrelationRule, error)
+	UpsertCorrelationRules(ctx context.Context, specs []CorrelationRuleSpec) error
+	UpdateCorrelationRule(ctx context.Context, actorID, ref string, patch CorrelationRulePatch, include CorrelationInclude, action scope.Set) (*CorrelationRule, error)
+	DeleteCorrelationRule(ctx context.Context, actorID, ref string, include CorrelationInclude, action scope.Set) error
+	PreviewCorrelationRule(ctx context.Context, change CorrelationRuleChange, read scope.Set, people *RecipientView) (*CorrelationRulePreview, error)
+	CheckCorrelationWhen(ctx context.Context, when string, fleet bool) (*CorrelationWhenCheck, error)
 	// The action rule (#618): reads catalog-shaped, writes all-scope.
 	ListActionRules(ctx context.Context) ([]ActionRule, error)
 	// UpsertNotificationTarget and UpsertActionRule install the shipped
@@ -1823,6 +1827,11 @@ type PG struct {
 	// the correlationWait default while it is not zero.
 	correlation     atomic.Pointer[ruleSet]
 	correlationWait atomic.Int64
+	// pastRulesLooked is when this server last looked for earlier forms of
+	// correlation rules that no open alarm needs, in unix nanoseconds.
+	pastRulesLooked atomic.Int64
+	// pastRulesSeen is what that look saw (tendPastCorrelationRules).
+	pastRulesSeen atomic.Pointer[pastRulesSeen]
 
 	// evaluationWait, set only by a test, takes the place of the
 	// evaluationWait default while it is not zero. It is atomic since the

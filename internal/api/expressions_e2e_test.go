@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/expression"
@@ -111,6 +113,52 @@ func TestValidateExpression(t *testing.T) {
 		shape.Diagnostics[0].Message != "invalid operation: > (mismatched types component and int)" {
 		t.Fatalf("diagnostic %+v, want it to name the binding component", shape.Diagnostics)
 	}
+
+	// A correlation rule's when needs no key: its bindings are the keys it reads, and it
+	// is refused as saving it would be.
+	when := validate(viewer, map[string]any{"site": "correlation", "source": `event.has["room-temperature"] && event.value["room-temperature"] > 30 && relationship.protocol == "ac_power"`}, http.StatusOK)
+	names := map[string]string{}
+	for _, b := range when.Bindings {
+		names[b.Name] = b.Type
+	}
+	if !when.OK || when.ResultType != "bool" || names["event.value.room-temperature"] != "float64" || names["related_event.product"] != "string" {
+		t.Fatalf("a good when: %+v, want it to compile with the key it reads among the bindings", when)
+	}
+	noKey := validate(viewer, map[string]any{"site": "correlation", "source": `relationship.protocol == "ip" &&
+  event.value["no-such-key"] > 1`}, http.StatusOK)
+	if noKey.OK || len(noKey.Diagnostics) != 1 || noKey.Diagnostics[0].Line != 2 || !strings.Contains(noKey.Diagnostics[0].Message, "no-such-key") {
+		t.Fatalf("a when that reads no known key: %+v, want one diagnostic on line 2 that names it", noKey)
+	}
+	if parts := validate(viewer, map[string]any{"site": "correlation", "source": `event.value["interface-oper-status"] == "down"`}, http.StatusOK); parts.OK {
+		t.Fatalf("a when that names no part of a value that has several: %+v, want a refusal", parts)
+	}
+
+	// A value every component reports by parts is refused as creating the rule is, for who
+	// may read them all. Anyone else is not told what the components report, by either.
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	var comp string
+	if err := conn.QueryRow(ctx, `insert into component (name, product_id) select 'two-packs', id from product order by name limit 1 returning id::text`).Scan(&comp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, `insert into property_type (name, label, data_type) values ('pack-state', 'Pack state', 'string')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, `insert into property_observed (component_id, property_type_id, instance, provenance, observer, observed_at)
+		select $1::uuid, t.id, i, 'observed', i, now() from property_type t, unnest('{one,two}'::text[]) i where t.name = 'pack-state'`, comp); err != nil {
+		t.Fatal(err)
+	}
+	const packs = `event.value["pack-state"] == "ok"`
+	if whole := validate(ownerTok, map[string]any{"site": "correlation", "source": packs}, http.StatusOK); whole.OK {
+		t.Error("a value that comes in parts compiles for a reader of every component, want it refused as the create is")
+	}
+	c.do(ownerTok, http.MethodPost, "/correlation-rules", map[string]any{"name": "packs", "event": map[string]any{"sample_key": "video-signal"}, "related_event": map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"},
+		"relationship": map[string]any{"side": "upstream", "protocols": []string{"ac_power"}}, "time_limit": "10m", "type": "caused_by", "when": packs}, http.StatusUnprocessableEntity)
+	part := userWithGrants(t, ctx, dsn, "expr-part", []grant{{role: "viewer", scopeKind: "component", scopeID: comp}})
+	c.do(part, http.MethodPost, "/expressions:validate", map[string]any{"site": "correlation", "source": packs}, http.StatusOK)
 
 	validate(viewer, map[string]any{"site": "nope", "source": "true", "key": "room-temperature"}, http.StatusUnprocessableEntity)
 	validate(viewer, map[string]any{"site": "criteria", "source": "true", "key": "no-such-key"}, http.StatusUnprocessableEntity)

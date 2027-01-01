@@ -718,13 +718,14 @@ export type AlarmBody = {
 };
 
 /**
- * The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: no such connection joins its component to another on the side the rule names. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. caused: the alarm there has no cause of its own, or its cause is a power feed that failed while another feed of its component shows no outage. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is evaluated again
+ * The first thing that did not fit, checked in this order. off: the rule is switched off. newer: the rule was switched on, or changed, after the alarm opened. event: the alarm is about another event. relationship: no such connection joins its component to another on the side the rule names. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. caused: the alarm there has no cause of its own, or its cause is a power feed that failed while another feed of its component shows no outage. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. when: the rule's expression is not true, reads a value that was not saved, or failed. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is evaluated again
  */
 export type CorrelationVerdictBodyFailed = typeof CorrelationVerdictBodyFailed[keyof typeof CorrelationVerdictBodyFailed];
 
 
 export const CorrelationVerdictBodyFailed = {
   off: 'off',
+  newer: 'newer',
   event: 'event',
   relationship: 'relationship',
   related_event: 'related_event',
@@ -733,12 +734,13 @@ export const CorrelationVerdictBodyFailed = {
   same_port: 'same_port',
   time_limit: 'time_limit',
   loop: 'loop',
+  when: 'when',
 } as const;
 
 export type CorrelationVerdictBody = {
   /** The related alarm the rule found there; absent when it found none */
   alarm_id?: string;
-  /** The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: no such connection joins its component to another on the side the rule names. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. caused: the alarm there has no cause of its own, or its cause is a power feed that failed while another feed of its component shows no outage. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is evaluated again */
+  /** The first thing that did not fit, checked in this order. off: the rule is switched off. newer: the rule was switched on, or changed, after the alarm opened. event: the alarm is about another event. relationship: no such connection joins its component to another on the side the rule names. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. caused: the alarm there has no cause of its own, or its cause is a power feed that failed while another feed of its component shows no outage. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. when: the rule's expression is not true, reads a value that was not saved, or failed. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is evaluated again */
   failed?: CorrelationVerdictBodyFailed;
   /** The relationship the rule came closest along; absent when it found none */
   relationship?: AlarmRelationshipBody;
@@ -2862,6 +2864,87 @@ export type ClaimOutputBody = {
   username: string;
 };
 
+/**
+ * What happens to it. grouped: it stands alone and goes under a root. apart: it is under a root and stands alone. moved: it goes under another root. relinked: it stays under its root, by another cause
+ */
+export type CorrelationMoveBodyChange = typeof CorrelationMoveBodyChange[keyof typeof CorrelationMoveBodyChange];
+
+
+export const CorrelationMoveBodyChange = {
+  grouped: 'grouped',
+  apart: 'apart',
+  moved: 'moved',
+  relinked: 'relinked',
+} as const;
+
+export type CorrelationEndBody = {
+  alarm_id: string;
+  /** The component the alarm is on, by name */
+  component: string;
+  component_id: string;
+};
+
+export type CorrelationToldBody = {
+  /** How it is sent */
+  channel: string;
+  /** Whether it goes to one person */
+  personal: boolean;
+  /** That person; absent when the caller may not see who */
+  recipient?: string;
+  recipient_id?: string;
+  /** The notification target, by name; absent for a person's own rule */
+  target?: string;
+};
+
+export type CorrelationMoveBody = {
+  alarm_id: string;
+  /** Whether somebody has been told of it already */
+  already_told: boolean;
+  /** What happens to it. grouped: it stands alone and goes under a root. apart: it is under a root and stands alone. moved: it goes under another root. relinked: it stays under its root, by another cause */
+  change: CorrelationMoveBodyChange;
+  /** The component the alarm is on, by name */
+  component: string;
+  component_id: string;
+  /** The root it is under now; absent when it stands alone */
+  from?: CorrelationEndBody;
+  message: string;
+  raised_at: string;
+  severity: string;
+  /** The root it goes under; absent when it comes to stand alone */
+  to?: CorrelationEndBody;
+  /**
+     * For an open alarm that is grouped or comes apart: who the notification rules tell of it while it stands alone. Once grouped, those of them who can open the root are not told. Once apart, they are told, except the people who were told before
+     * @nullable
+     */
+  told?: CorrelationToldBody[] | null;
+};
+
+export type ClosedAlarmsStruct = {
+  /**
+     * Those alarms, newest first, at most 200 of them
+     * @nullable
+     */
+  alarms: CorrelationMoveBody[] | null;
+  /** How many are under a root and come to stand alone */
+  apart: number;
+  /** How many alarms were asked */
+  evaluated: number;
+  /** The alarms that cleared since then were asked */
+  from: string;
+  /** How many stand alone and go under a root */
+  grouped: number;
+  /** The rule goes along host links, which keep no history: one removed since is missing here, so an alarm it would have explained reads as standing alone */
+  host_links_partial: boolean;
+  /** How many go under another root */
+  moved: number;
+  /** How many opened before any rule read a value that this rule reads. The rule can't be asked about them, so none of them fits */
+  not_saved: number;
+  /** How many stay under their root, by another cause */
+  relinked: number;
+  /** Whether some cleared alarms were left out: there were more than a preview reads, so only the newest were asked, or they reach further than it follows */
+  truncated: boolean;
+};
+
 export type CollectionSettings = {
   /**
      * Seconds each endpoint's collection telemetry covers: its polls' mean duration and failures, and the pushes its listeners claimed or did not, reported once a window
@@ -3984,6 +4067,26 @@ export type CorrelationEventBody = {
   sample_key?: string;
 };
 
+export type CorrelationOutcomeBody = {
+  /**
+     * Those alarms, newest first, at most 200 of them
+     * @nullable
+     */
+  alarms: CorrelationMoveBody[] | null;
+  /** How many are under a root and come to stand alone */
+  apart: number;
+  /** How many alarms were asked */
+  evaluated: number;
+  /** How many stand alone and go under a root */
+  grouped: number;
+  /** How many go under another root */
+  moved: number;
+  /** How many opened before any rule read a value that this rule reads. The rule can't be asked about them, so none of them fits */
+  not_saved: number;
+  /** How many stay under their root, by another cause */
+  relinked: number;
+};
+
 export type CorrelationRelatedBody = {
   /** What the related event's alarm does to its component: outage or degraded, as its severity level says; absent for either */
   alarm_effect?: string;
@@ -4006,16 +4109,14 @@ export type CorrelationRelationshipBody = {
 };
 
 /**
- * A rule that says one event caused another, by what the two events are, the relationship between their components and the longest time between them.
+ * A rule that says one event caused another, by what the two events are, the relationship between their components and the longest time between them, and when it needs to, by an expression that narrows them.
  */
 export type CorrelationRuleBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** Whether the related event caused the event: the alarms are grouped, and whoever can open the root is told about it alone */
-  cause: boolean;
   created_at: string;
   description?: string;
-  /** Whether the rule is on. Switching it changes no open alarm at once: each is evaluated by the rules there are when it is next evaluated */
+  /** Whether the rule is on. A change to it is for the alarms that open after it, unless its writer chose to include the open ones */
   enabled: boolean;
   /** The event being explained */
   event: CorrelationEventBody;
@@ -4033,7 +4134,11 @@ export type CorrelationRuleBody = {
   relationship: CorrelationRelationshipBody;
   /** The longest time allowed between the two events, such as 10m0s */
   time_limit: string;
+  /** What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone */
+  type: string;
   updated_at: string;
+  /** An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value["battery-charge"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits */
+  when?: string;
 };
 
 export type CreateActionRuleInputBody = {
@@ -4307,11 +4412,9 @@ export type CreateComponentTypeInputBody = {
 export type CreateCorrelationRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** That the related event caused the event. Must be true */
-  cause: boolean;
   /** What it says happened, and why */
   description?: string;
-  /** Whether the rule is on (default false) */
+  /** Leave it out: a new rule starts off, and true is a 422. Preview it, then switch it on with an update */
   enabled?: boolean;
   /** The event being explained */
   event: CorrelationEventBody;
@@ -4336,6 +4439,13 @@ export type CreateCorrelationRuleInputBody = {
      * @minLength 1
      */
   time_limit: string;
+  /**
+     * What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is
+     * @minLength 1
+     */
+  type: string;
+  /** An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value["battery-charge"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits */
+  when?: string;
 };
 
 export type CreateDriverInputBody = {
@@ -11465,6 +11575,54 @@ export type PowerOutputBody = {
   supplies: PowerSupplyBody[] | null;
 };
 
+export type PreviewCorrelationRuleInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** Preview deleting the saved rule */
+  delete?: boolean;
+  /** What it says happened, and why */
+  description?: string;
+  /** Whether the rule is on */
+  enabled?: boolean;
+  /** The event being explained (replaces it) */
+  event?: CorrelationEventBody;
+  /** A human label (empty clears it) */
+  label?: string;
+  /** The saved rule to preview a change to, by name or uuid: its own fields stand in for any the body leaves out, enabled among them. Absent for a new rule, which is previewed as switched on */
+  name?: string;
+  /** The event that explains it (replaces it) */
+  related_event?: CorrelationRelatedBody;
+  /** What joins the two events' components (replaces it) */
+  relationship?: CorrelationRelationshipBody;
+  /** The longest time allowed between the two events, from 1m to 168h, such as 10m */
+  time_limit?: string;
+  /** What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is */
+  type?: string;
+  /** The expression that narrows what the other fields picked (empty clears it) */
+  when?: string;
+};
+
+export type PreviewCorrelationRuleOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** What the change would have done to the alarms that cleared in the last seven days, each asked by the connections and the alarms there were when it happened */
+  closed_alarms: ClosedAlarmsStruct;
+  /** Whether it is on after the change. A rule that is off before and after does nothing */
+  enabled: boolean;
+  /** Whether the rule is on today */
+  enabled_now: boolean;
+  /** Why the rule's when could not be run on some alarm, when it failed. Each such alarm is taken not to fit */
+  failed?: string;
+  /** What the change does to the alarms open now, if they are included */
+  open_alarms: CorrelationOutcomeBody;
+  /** What an update or a delete with include_open_alarms sends to say that this is the change it means. Absent for a new rule, which has to be saved first, and for a caller who may not read every component, who cannot include the open alarms */
+  preview?: string;
+  /** The saved rule previewed, by name; absent for a new rule */
+  rule?: string;
+  /** Whether told is given: the caller may read notifications */
+  tells_people: boolean;
+};
+
 /**
  * The inputs an attach would take (host, port, a secret by name or id); a secret must be one you may bind (secret:bind), since a preview hands it to the target
  */
@@ -14328,22 +14486,28 @@ export type UpdateComponentTypeInputBody = {
 export type UpdateCorrelationRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** That the related event caused the event. Must be true */
-  cause?: boolean;
   /** What it says happened, and why */
   description?: string;
-  /** Whether the rule is on. Switching it changes no open alarm at once */
+  /** Whether the rule is on */
   enabled?: boolean;
   /** The event being explained (replaces it) */
   event?: CorrelationEventBody;
+  /** Apply the change to the alarms already open too, as the preview listed. Left out, they stay exactly as they are, also when they are evaluated again. It needs preview, and the right to read every component */
+  include_open_alarms?: boolean;
   /** A human label (empty clears it) */
   label?: string;
+  /** With include_open_alarms, the preview field of the answer to :preview for this very change. When the open alarms have changed since, the change is refused with a 409: preview it again */
+  preview?: string;
   /** The event that explains it (replaces it) */
   related_event?: CorrelationRelatedBody;
   /** What joins the two events' components (replaces it) */
   relationship?: CorrelationRelationshipBody;
   /** The longest time allowed between the two events, from 1m to 168h, such as 10m */
   time_limit?: string;
+  /** What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is */
+  type?: string;
+  /** The expression that narrows what the other fields picked (empty clears it) */
+  when?: string;
 };
 
 /**
@@ -15039,7 +15203,7 @@ export const ValidateExpressionInputBodyOwnerKind = {
 } as const;
 
 /**
- * Where the expression is written: action, an action rule's when; calc, a calc rule's reduce; criteria, an event rule's fire_criteria or clear_criteria
+ * Where the expression is written: action, an action rule's when; calc, a calc rule's reduce; correlation, a correlation rule's when; criteria, an event rule's fire_criteria or clear_criteria
  */
 export type ValidateExpressionInputBodySite = typeof ValidateExpressionInputBodySite[keyof typeof ValidateExpressionInputBodySite];
 
@@ -15047,6 +15211,7 @@ export type ValidateExpressionInputBodySite = typeof ValidateExpressionInputBody
 export const ValidateExpressionInputBodySite = {
   action: 'action',
   calc: 'calc',
+  correlation: 'correlation',
   criteria: 'criteria',
 } as const;
 
@@ -15069,11 +15234,11 @@ export type ValidateExpressionInputBody = {
      * @nullable
      */
   inputs?: CalcInputBody[] | null;
-  /** The sample key that types the expression (required at both sites). For criteria, the key the rule reads: its lane and data type type the value (a metric is a number; a property is text, or a bool for a bool property). For calc, the rule's output key: its type is the result the reduce must yield */
+  /** The sample key that types the expression (required for criteria and calc). For criteria, the key the rule reads: its lane and data type type the value (a metric is a number; a property is text, or a bool for a bool property). For calc, the rule's output key: its type is the result the reduce must yield */
   key?: string;
   /** Deprecated: the older name of tier, read when tier is absent; a body giving both, differently, is a 422 */
   owner_kind?: ValidateExpressionInputBodyOwnerKind;
-  /** Where the expression is written: action, an action rule's when; calc, a calc rule's reduce; criteria, an event rule's fire_criteria or clear_criteria */
+  /** Where the expression is written: action, an action rule's when; calc, a calc rule's reduce; correlation, a correlation rule's when; criteria, an event rule's fire_criteria or clear_criteria */
   site: ValidateExpressionInputBodySite;
   /** The expression */
   source: string;
@@ -15669,6 +15834,13 @@ export type ListComponentHealthParams = {
    * @nullable
    */
   component: string[] | null;
+};
+
+export type DeleteCorrelationRuleParams = {
+  /** Apply the delete to the alarms already open too, as the preview listed. Left out, those the rule grouped stay grouped. It needs preview, and the right to read every component */
+  include_open_alarms?: boolean;
+  /** With include_open_alarms, the preview field of the answer to :preview for this delete */
+  preview?: string;
 };
 
 export type RunEndpointPollParams = {
@@ -23294,7 +23466,7 @@ export const getCreateCorrelationRuleUrl = () => {
 }
 
 /**
- * Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and whoever can open the root is told about it alone. It is off until enabled. An unknown value or protocol, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install.
+ * Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and whoever can open the root is told about it alone. It starts off: preview it, then switch it on. An unknown value or protocol, a when that does not compile or that reads a value reported by several parts without naming one, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install.
  * @summary Create a correlation rule
  */
 export const createCorrelationRule = async (createCorrelationRuleInputBody: NonReadonly<CreateCorrelationRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createCorrelationRuleResponse> => {
@@ -23328,22 +23500,31 @@ export type deleteCorrelationRuleResponseError = (deleteCorrelationRuleResponseD
 export type deleteCorrelationRuleResponse = (deleteCorrelationRuleResponseSuccess | deleteCorrelationRuleResponseError)
 
 export const getDeleteCorrelationRuleUrl = (namespace: string,
-    name: string,) => {
+    name: string,
+    params?: DeleteCorrelationRuleParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/correlation-rules/${namespace}/${name}`
+  return stringifiedParams.length > 0 ? `/correlation-rules/${namespace}/${name}?${stringifiedParams}` : `/correlation-rules/${namespace}/${name}`
 }
 
 /**
- * Removes a rule. An alarm it linked keeps its cause and no longer names the rule. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete on an all-scope grant. rule:delete counts only from a grant over the whole install. Hard delete: the row is removed.
+ * Removes a rule. An alarm it linked keeps its cause and root, also when it is evaluated again, and no longer names the rule. With include_open_alarms and the preview field of a preview of this delete, the open alarms are evaluated without the rule, exactly as previewed or not at all (a 409 when they have changed since); that needs component:read on every component (a 403). A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete on an all-scope grant. rule:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a correlation rule
  */
 export const deleteCorrelationRule = async (namespace: string,
-    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteCorrelationRuleResponse> => {
+    name: string,
+    params?: DeleteCorrelationRuleParams, options?: Parameters<typeof ogFetch>[1]): Promise<deleteCorrelationRuleResponse> => {
 
-  return ogFetch<deleteCorrelationRuleResponse>(getDeleteCorrelationRuleUrl(namespace,name),
+  return ogFetch<deleteCorrelationRuleResponse>(getDeleteCorrelationRuleUrl(namespace,name,params),
   {
     ...options,
     method: 'DELETE'
@@ -23429,7 +23610,7 @@ export const getUpdateCorrelationRuleUrl = (namespace: string,
 }
 
 /**
- * Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). It moves no open alarm at once: each is evaluated by the rules there are when it is next evaluated. A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant. rule:update counts only from a grant over the whole install.
+ * Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). Every change is for the alarms that open after it: those already open stay as they are, also when they are evaluated again. With include_open_alarms and the preview field of a preview of the same change, it is applied to them too, exactly as previewed or not at all (a 409 when they have changed since); that needs component:read on every component (a 403). A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant. rule:update counts only from a grant over the whole install.
  * @summary Update a correlation rule
  */
 export const updateCorrelationRule = async (namespace: string,
@@ -23440,6 +23621,48 @@ export const updateCorrelationRule = async (namespace: string,
   {
     ...options,
     ...jsonRequestOptions('PATCH', updateCorrelationRuleInputBody, options?.headers)
+  }
+);}
+
+
+
+export type previewCorrelationRuleResponse200 = {
+  data: PreviewCorrelationRuleOutputBody
+  status: 200
+}
+
+export type previewCorrelationRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type previewCorrelationRuleResponseSuccess = (previewCorrelationRuleResponse200) & {
+  headers: Headers;
+};
+export type previewCorrelationRuleResponseError = (previewCorrelationRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type previewCorrelationRuleResponse = (previewCorrelationRuleResponseSuccess | previewCorrelationRuleResponseError)
+
+export const getPreviewCorrelationRuleUrl = () => {
+
+
+
+
+  return `/correlation-rules:preview`
+}
+
+/**
+ * Shows what a change to a correlation rule would do, writing nothing: a saved rule (name) with the fields the body gives standing in for its own (enabled to switch it on or off), or deleted (delete), or a new one, as switched on. For the alarms open now it says which would be grouped, come apart or move, under which root, and who their raise goes to while they stand alone: what an update or delete with include_open_alarms and this answer's preview field then does, or refuses to. For those that cleared in the last seven days it says what would have happened, by the connections there were then. A rule's when reads the values saved as each alarm opened, never those of now. Everything the caller may not read is left out before the rule is asked, so no name and no count tells of it. A change that a write would refuse is refused the same way. Gated by rule:read, and by alarm:read since it lists alarms (a 403).
+ * @summary Preview a change to a correlation rule
+ */
+export const previewCorrelationRule = async (previewCorrelationRuleInputBody: NonReadonly<PreviewCorrelationRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewCorrelationRuleResponse> => {
+
+  return ogFetch<previewCorrelationRuleResponse>(getPreviewCorrelationRuleUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', previewCorrelationRuleInputBody, options?.headers)
   }
 );}
 
@@ -25224,7 +25447,7 @@ export const getValidateExpressionUrl = () => {
 }
 
 /**
- * Compiles an expression against a registered site's environment and answers whether it compiles, with positioned diagnostics, and the site's bindings, admitted builtins and run budget, all generated from the site's declaration. For criteria a sample key is required, and types the value (a metric is a number; a property is text, or a bool for a bool property). For calc the key is the rule's output key, typing the result, and the rule's inputs (and its tier, component by default) give the bindings, each input's alias bound to the list of its key's type (a system also binds members, one record per member); an input that is unknown, or an alias that is not an identifier, is reserved or repeats, is a 422; a name the expression uses that no alias binds is a diagnostic carrying that name (unbound); the answer's value_type so reveals a key's lane and data type to a rule:read holder, as the rule list already does. Compiles without the engine's program cache and stores and runs nothing. An unknown site, a missing or unknown key is a 422. Gated by rule:read.
+ * Compiles an expression against a registered site's environment and answers whether it compiles, with positioned diagnostics, and the site's bindings, admitted builtins and run budget, all generated from the site's declaration. For criteria a sample key is required, and types the value (a metric is a number; a property is text, or a bool for a bool property). A correlation rule's when is checked against the catalog the keys it reads come from, and the bindings then list those keys too. For calc the key is the rule's output key, typing the result, and the rule's inputs (and its tier, component by default) give the bindings, each input's alias bound to the list of its key's type (a system also binds members, one record per member); an input that is unknown, or an alias that is not an identifier, is reserved or repeats, is a 422; a name the expression uses that no alias binds is a diagnostic carrying that name (unbound); the answer's value_type so reveals a key's lane and data type to a rule:read holder, as the rule list already does. Compiles without the engine's program cache and stores and runs nothing. An unknown site, a missing or unknown key is a 422. Gated by rule:read.
  * @summary Validate an expression
  */
 export const validateExpression = async (validateExpressionInputBody: NonReadonly<ValidateExpressionInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<validateExpressionResponse> => {
@@ -27564,7 +27787,7 @@ export const getDeleteMetricTypeUrl = (namespace: string,
 }
 
 /**
- * Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. Gated by metric_type:delete. metric_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
+ * Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. A metric type that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on. After the rule changes, it holds for about twenty minutes more, counted from the change or from when the last open alarm from before it cleared, whichever is later. The answer says which alarms those are. Gated by metric_type:delete. metric_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a metric type
  */
 export const deleteMetricType = async (namespace: string,
@@ -30458,7 +30681,7 @@ export const getDeletePropertyTypeUrl = (namespace: string,
 }
 
 /**
- * Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one relationships use as their record's key is a 409 counting them. Gated by property_type:delete. property_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
+ * Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one relationships use as their record's key is a 409 counting them. A property that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on. After the rule changes, it holds for about twenty minutes more, counted from the change or from when the last open alarm from before it cleared, whichever is later. The answer says which alarms those are. Gated by property_type:delete. property_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a property
  */
 export const deletePropertyType = async (namespace: string,

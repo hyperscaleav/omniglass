@@ -252,7 +252,7 @@ func TestEveryWritePathStoresNullForAnUnsetLabel(t *testing.T) {
 		"correlation_rule": func(t *testing.T) (string, string) {
 			rule := ownRule()
 			rule.Label = blank
-			if _, err := gw.CreateCorrelationRule(ctx, "", rule, all); err != nil {
+			if _, err := gw.CreateCorrelationRule(ctx, "", rule, all, all); err != nil {
 				t.Fatalf("create correlation_rule: %v", err)
 			}
 			return "name", "not-a-shipped-rule"

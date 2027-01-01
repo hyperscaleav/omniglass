@@ -13,8 +13,8 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// The four rules that ship, each with a limit of ten minutes. The chooser's own
-// tests run on the same four
+// The rules that ship, each with a limit of ten minutes. The chooser's own
+// tests run on the same ones
 // (internal/correlate, shipped), so one that changes here changes there.
 func TestTheShippedCorrelationRules(t *testing.T) {
 	t.Parallel()
@@ -23,9 +23,11 @@ func TestTheShippedCorrelationRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]correlate.Rule{
-		"upstream-down":    {Event: correlate.ReachableKey, Related: correlate.ReachableKey, Effect: correlate.EffectOutage, Protocols: []string{"network", "ac_power", "host"}},
-		"switch-port-down": {Event: correlate.ReachableKey, Related: correlate.LinkKey, Protocols: []string{"network"}, SamePort: true},
-		"source-down":      {Event: correlate.SignalKey, Related: correlate.ReachableKey, Effect: correlate.EffectOutage, Protocols: []string{"video", "audio"}},
+		"upstream-power-lost":   {Event: correlate.ReachableKey, Related: correlate.ReachableKey, Effect: correlate.EffectOutage, Protocols: []string{"ac_power"}},
+		"upstream-network-lost": {Event: correlate.ReachableKey, Related: correlate.ReachableKey, Effect: correlate.EffectOutage, Protocols: []string{"network"}},
+		"host-down":             {Event: correlate.ReachableKey, Related: correlate.ReachableKey, Effect: correlate.EffectOutage, Protocols: []string{"host"}},
+		"switch-port-down":      {Event: correlate.ReachableKey, Related: correlate.LinkKey, Protocols: []string{"network"}, SamePort: true},
+		"source-down":           {Event: correlate.SignalKey, Related: correlate.ReachableKey, Effect: correlate.EffectOutage, Protocols: []string{"video", "audio"}},
 		"connected-component-down": {Event: correlate.LinkKey, Related: correlate.ReachableKey, Effect: correlate.EffectOutage, Protocols: []string{"network"},
 			Downstream: true, Caused: true, SamePort: true},
 	}
@@ -51,7 +53,7 @@ func TestTheShippedCorrelationRules(t *testing.T) {
 		}
 		if r.Event != (storage.CorrelationEvent{SampleKey: w.Event}) || r.Related != (storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: w.Related}, AlarmEffect: w.Effect, Caused: caused}) ||
 			r.Relationship.Side != side || !slices.Equal(r.Relationship.Protocols, w.Protocols) || r.Relationship.SamePort != w.SamePort ||
-			r.TimeLimit != 10*time.Minute || !r.Cause || !r.Enabled || r.Label == "" || r.Description == "" {
+			r.TimeLimit != 10*time.Minute || r.Type != "caused_by" || !r.Enabled || r.Label == "" || r.Description == "" {
 			t.Errorf("%s = %+v, want %+v, on, within ten minutes", r.Name, r, w)
 		}
 	}
