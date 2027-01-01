@@ -35,6 +35,9 @@ summary: "Placement (parent, location) leaves the component/system/location PATC
   never recomputed health either, so `MoveLocation` carries the gap forward rather than introducing or
   closing it, per the same "`:move` does not add new recompute calls" ruling. Tracked as
   [#642](https://github.com/hyperscaleav/omniglass/issues/642), not fixed in this task.
+  **Amended (#4569, 2026-12-31):** a system's reparent recomputes health too, because a location counts
+  a system only when no system around it is at that location
+  ([ADR-4569](/developer/architecture/decisions/adr-4569/)).
 - **Decision (the gap this closes):** `UpdateComponent`'s and `UpdateSystem`'s old reparent branches
   guarded a rejected reparent only on the non-empty case (`if patch.ParentName != nil &&
   *patch.ParentName != ""`); an explicit empty string skipped the guard entirely and set `parent_id`

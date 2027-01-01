@@ -19874,7 +19874,7 @@ components:
           readOnly: true
           type: string
         actions:
-          description: The scope-aware actions the caller may perform on this row (create a child, update, delete); a UI hint, the server still enforces.
+          description: The scope-aware actions the caller may perform on this row (create a child, update, delete, and move, which takes system:move); a UI hint, the server still enforces.
           items:
             type: string
           type:

@@ -274,7 +274,8 @@ health commit together or not at all:
 | change a slot's quorum, or one system's override of it | the same staffing crosses a different line |
 | create a system | its opening health starts its history |
 | change the standard a system conforms to | its inherited slot set is swapped, its staffing carried onto the slots that remain |
-| move a system to another location | the contribution moves, so both locations recompute |
+| move a system to another location, or inside another system or out of it | what each location counts can change, so the place it left and the place it is at recompute |
+| add a system to another with no slot, or take it out | a location may start or stop counting the inner one |
 | move a location under another parent | its subtree's contribution moves, so both ancestor chains recompute |
 | delete a system | the location it sat in may have just improved |
 

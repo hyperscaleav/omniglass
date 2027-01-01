@@ -35,6 +35,9 @@ summary: "Placement and classification are mutable after create"
   locations-over-those-systems, so a component's own location and parent, and a system's parent, sit
   outside the chain; only a product swap (capabilities) and a system relocate (which rung it rolls into)
   recompute, both already wired.
+  **Amended (#4569, 2026-12-31):** a system's new parent recomputes health too, because a location counts
+  a system only when no system around it is at that location
+  ([ADR-4569](/developer/architecture/decisions/adr-4569/)).
 - **Storage was already half-built:** `ComponentPatch.ProductName` and `SystemPatch.LocationName` were
   wired but unexposed; this slice adds the two reparent paths and the component relocate, and opens all
   of it on the API. It unblocks the [CRUD form primitive](/contributing/design-system/), whose generated

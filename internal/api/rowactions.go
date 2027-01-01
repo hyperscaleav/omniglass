@@ -19,8 +19,9 @@ var treeActions = []string{"create", "update", "delete"}
 // system takes no commands, so its update says the same.
 const actionLink = "link"
 
-// rowActions computes, for a page of tree-entity rows, which of create/update/
-// delete the caller may perform on each, using the SAME per-action scope the
+// rowActions computes, for a page of tree-entity rows, which of create, update
+// and delete (and move for a system, link for a component) the caller may
+// perform on each, using the SAME per-action scope the
 // gateway enforces. One InScopeIDs query per action answers the whole page, so
 // the console renders exactly the affordances the server would allow, a hint that
 // cannot disagree with enforcement because it shares the resolution. The server
