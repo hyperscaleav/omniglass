@@ -4434,3 +4434,90 @@ func TestQueryCostOfCountingWhatLosesItsNetwork(t *testing.T) {
 		}
 	}
 }
+
+// relatedCost is a fleet of boxes that each had a firmware change, under a
+// related_to rule already caught up, and what lands a button press on each.
+func relatedCost(t testing.TB, db *querycost.DB, items int) (*storage.PG, func()) {
+	ctx, all := context.Background(), scope.Set{All: true}
+	gw := db.Gateway(t)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"firmware-changed", "button-pressed"} {
+		if _, err := gw.CreateEventType(ctx, "", storage.EventTypeSpec{Name: n}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Exec(t, `insert into component (name, product_id) select 'box-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+	if _, err := gw.CreateCorrelationRule(ctx, "", storage.CorrelationRuleSpec{Name: "after-firmware", Type: storage.CorrelationRelatedTo,
+		Event: storage.CorrelationEvent{EventType: "button-pressed"}, Related: storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{EventType: "firmware-changed"}},
+		TimeLimit: 10 * time.Minute}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	if _, err := gw.UpdateCorrelationRule(ctx, "", "after-firmware", storage.CorrelationRulePatch{Enabled: &on}, storage.CorrelationInclude{Read: all}, all); err != nil {
+		t.Fatal(err)
+	}
+	land := func(typ string) {
+		db.Exec(t, `insert into event (owner_kind, component_id, event_type_id, origin, ts, message, provenance)
+			select 'component', c.id, (select id from event_type where name = $1), 'caught', now(), 'x', 'observed' from component c where c.name like 'box-%'`, typ)
+	}
+	land("firmware-changed")
+	if err := gw.LinkRelated(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return gw, func() { land("button-pressed") }
+}
+
+// The pass that links related events takes a new event on every box.
+func TestQueryCostOfLinkingRelatedEvents(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "link a new related event on each of many components",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw, press := relatedCost(t, db, items)
+			press()
+			return func() error { return gw.LinkRelated(context.Background()) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var links int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from correlation_link`).Scan(&links); err != nil {
+				t.Fatal(err)
+			}
+			if links != items {
+				t.Errorf("the pass made %d links, want %d", links, items)
+			}
+		},
+	})
+}
+
+// A read of many events with what each is related to.
+func TestQueryCostOfReadingRelatedEvents(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "read what many events are related to",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw, press := relatedCost(t, db, items)
+			press()
+			if err := gw.LinkRelated(ctx); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := db.Conn.Query(ctx, `select event_id from correlation_link`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+			if err != nil {
+				t.Fatal(err)
+			}
+			return func() error {
+				got, err := gw.ListRelated(ctx, nil, ids, all, all)
+				if err == nil && len(got.Events) != items {
+					err = fmt.Errorf("read %d related events, want %d", len(got.Events), items)
+				}
+				return err
+			}
+		},
+	})
+}

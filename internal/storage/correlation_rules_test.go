@@ -263,7 +263,7 @@ func TestACorrelationRuleSaysOnlyWhatIsRead(t *testing.T) {
 		"downstream, not caused":  {func(s *storage.CorrelationRuleSpec) { portRule(s); s.Related.Caused = nil }, "side downstream needs caused true"},
 		"downstream, any port":    {func(s *storage.CorrelationRuleSpec) { portRule(s); s.Relationship.SamePort = false }, "side downstream needs same_port true"},
 		"downstream, not a port":  {func(s *storage.CorrelationRuleSpec) { portRule(s); s.Event.SampleKey = "endpoint-reachable" }, "same_port needs an event about a port"},
-		"an unknown side":         {func(s *storage.CorrelationRuleSpec) { s.Relationship.Side = "left" }, "is not upstream or downstream"},
+		"an unknown side":         {func(s *storage.CorrelationRuleSpec) { s.Relationship.Side = "left" }, "is not upstream, downstream or same_system"},
 		"no protocol":             {func(s *storage.CorrelationRuleSpec) { s.Relationship.Protocols = nil }, "name at least one protocol"},
 		"an unknown protocol":     {func(s *storage.CorrelationRuleSpec) { s.Relationship.Protocols = []string{"path"} }, "is not one a connection carries"},
 		"no type":                 {func(s *storage.CorrelationRuleSpec) { s.Type = "" }, "type: name one"},

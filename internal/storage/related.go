@@ -194,8 +194,8 @@ func relatedRules(ctx context.Context, q querier) ([]*relatedRule, error) {
 // does to its component. Events of a location or an outpost are never linked.
 func takeCandidates(ctx context.Context, q querier, from, to int64, since time.Time, types, keys []string) ([]int64, error) {
 	rows, err := q.Query(ctx, `insert into related_candidate (event_id, received_at, event_type, sample_key, effect, instance, component_id, system_id, alarm_id)
-		select e.id, e.received_at, et.name, coalesce(r.sample_key, ''), coalesce(l.health_effect, ''), e.instance, e.component_id, e.system_id, a.id
-		from event e join event_type et on et.id = e.event_type_id
+		select e.id, e.received_at, coalesce(et.name, ''), coalesce(r.sample_key, ''), coalesce(l.health_effect, ''), e.instance, e.component_id, e.system_id, a.id
+		from event e left join (select id, name from event_type_in_effect() event_type) et on et.id = e.event_type_id
 		left join alarm a on a.id = e.alarm_id and a.opening_event_id = e.id
 		left join component_event_rule r on r.id = a.raised_by_rule_id and a.component_id is not null
 		left join severity_level l on l.name = a.severity
