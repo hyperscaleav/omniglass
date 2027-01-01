@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Correlation rule with expressions mock</title>
+<meta name="claude:search" content="Clickable mock-up of a correlation rule drawn as a picture in the Omniglass console: upstream on top, downstream below, with one expression between them for any further check, one form with a step-by-step guide, and situations to try on each rule. Sample data only.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:dark light;
+--b1:light-dark(#f4f7fb,#080c16);--b2:light-dark(#fff,#0c1320);--b3:light-dark(#e3e9f1,#17233a);--ink:light-dark(#0e1726,#e7eef6);
+--muted:light-dark(#4a5261,#9aa3ae);--faint:light-dark(#5c6472,#8790a0);--line:light-dark(#d5dde8,#1c2940);
+--pri:#21cab9;--prink:#04201d;--link:light-dark(#08695f,#21cab9);--sel:light-dark(#1f2a3d,#1a2336);--selink:light-dark(#e7eef6,#cbd5e1);
+--err:light-dark(#a8232a,#f0676b);--errh:light-dark(#d6494d,#f0676b);--warn:light-dark(#7a4d0b,#f0b232);--warnh:light-dark(#b9791a,#f0b232);
+--avg:light-dark(#9c4d09,#fb923c);--avgh:light-dark(#d97516,#fb923c);--info:light-dark(#2652b8,#5b8def);--infoh:light-dark(#3567d6,#5b8def);
+--ok:light-dark(#0a6a45,#3ecf8e);--okh:light-dark(#16a06b,#3ecf8e);
+--ui:"IBM Plex Sans",system-ui,sans-serif;--data:"JetBrains Mono",ui-monospace,Menlo,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:var(--b1);color:var(--ink);font:14px/1.45 var(--ui);overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0;text-align:inherit}
+a{color:inherit}
+h1,h2,h3,p,ul,ol,dl,dd{margin:0;padding:0}ul,ol{list-style:none}
+:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+code,.data{font-family:var(--data);font-variant-ligatures:none}
+.data{font-size:12px}.muted{color:var(--muted)}.faint{color:var(--faint)}.sm{font-size:12px}.tnum{font-variant-numeric:tabular-nums}
+.trunc{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+svg.i{flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#stage{position:relative;flex:1;min-height:0;overflow:hidden}
+#app{height:100%;display:grid;grid-template:minmax(0,1fr)/224px minmax(0,1fr)}
+.strip{flex:none;display:flex;align-items:center;gap:8px;padding:5px 12px;background:light-dark(#e4ecfb,#101d38);border-bottom:1px solid var(--infoh);font-size:12px}
+.strip b{background:var(--infoh);color:light-dark(#fff,#061328);border-radius:4px;padding:1px 8px;font-size:11px;letter-spacing:.06em}
+.strip label{display:flex;align-items:center;gap:6px}
+.strip select{height:30px;max-width:230px;border:1px solid var(--line);border-radius:6px;background:var(--b2);padding:0 6px;font-size:13px}
+.strip .sp{flex:1}
+.rail{border-right:1px solid var(--line);background:var(--b2);padding:12px 8px;overflow-y:auto}
+.brand{display:flex;align-items:center;gap:8px;padding:2px 10px 14px;font:700 17px var(--data);letter-spacing:-.02em}.brand em{font-style:normal;color:var(--link)}
+.rail li>button,.sub li>button{display:flex;align-items:center;gap:10px;width:100%;padding:7px 10px;border-radius:6px}
+.rail li>button:hover,.sub li>button:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.rail .on,.sub .on{background:var(--sel)!important;color:var(--selink)}
+.main{display:flex;flex-direction:column;min-height:0}
+.top{display:flex;align-items:center;gap:10px;padding:10px 24px;border-bottom:1px solid var(--line)}
+.top h1{font-size:19px;font-weight:600;line-height:1.25}
+.top .menu{display:none}
+.page{flex:1;min-height:0;overflow-y:auto;padding:18px 24px}
+.cat{display:flex;gap:16px;align-items:flex-start}
+.sub{width:200px;flex:none}.sub .h{padding:10px 10px 3px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+.sub li>button{padding:5px 10px}.sub .n{margin-left:auto;font:12px var(--data);opacity:.75}
+.fold{display:none}
+.pane{flex:1;container:pane/inline-size}
+.card{border:1px solid var(--line);border-radius:10px;background:var(--b2);overflow:hidden}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.bar .find{flex:1 1 170px;display:flex;align-items:center;gap:8px;color:var(--faint)}
+.bar .find input{flex:1;border:0;background:none;outline-offset:4px;height:32px;color:var(--ink)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;padding:2px;background:var(--b1);flex-wrap:wrap}
+.seg button{padding:4px 10px;border-radius:5px;color:var(--muted);font-size:13px}.seg button[aria-pressed=true]{background:var(--b3);color:var(--ink);font-weight:500}
+.seg button:disabled{opacity:.45;cursor:not-allowed}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:34px;padding:0 13px;border-radius:6px;border:1px solid color-mix(in srgb,var(--ink) 20%,transparent);font-weight:600;font-size:13px;white-space:nowrap}
+.btn:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.btn.pri{background:var(--pri);border-color:var(--pri);color:var(--prink)}.btn.pri:hover{filter:brightness(1.07)}
+.btn.warn{color:var(--warn)}.btn.ok{color:var(--ok)}.btn.bad{color:var(--err)}
+.btn:disabled{opacity:.45;cursor:not-allowed;filter:none}.btn.sq{padding:0;width:34px}
+.badge{display:inline-flex;align-items:center;gap:4px;border:1px solid color-mix(in oklch,var(--h,var(--ink)) 42%,transparent);background:color-mix(in oklch,var(--h,var(--ink)) 12%,transparent);color:var(--k,var(--ink));border-radius:4px;padding:0 7px;font-size:12px;line-height:19px;white-space:nowrap}
+.badge svg.i{width:12px;height:12px}
+.high{--h:var(--errh);--k:var(--err)}.warning,.amber{--h:var(--warnh);--k:var(--warn)}.average{--h:var(--avgh);--k:var(--avg)}.good{--h:var(--okh);--k:var(--ok)}.blue{--h:var(--infoh);--k:var(--info)}
+.line{background:none}
+.tbd{border:1px dashed var(--warnh);color:var(--warn);border-radius:4px;padding:0 5px;font:500 12px var(--data)}
+.sw{position:relative;width:38px;height:22px;border-radius:99px;border:1px solid color-mix(in srgb,var(--ink) 28%,transparent);background:var(--b3);flex:none}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:99px;background:var(--muted);transition:transform .15s}
+.sw::before{content:"";position:absolute;inset:-11px -6px}
+.sw[aria-checked=true]{background:var(--pri);border-color:var(--pri)}.sw[aria-checked=true]::after{transform:translateX(16px);background:var(--prink)}
+.sw:disabled{opacity:.4;cursor:not-allowed}
+.rows .hd,.rows .r{display:grid;grid-template-columns:minmax(150px,1.35fr) minmax(112px,1fr) 104px minmax(112px,1fr) minmax(84px,.7fr) 44px 72px 46px;gap:0 12px;align-items:center;padding:0 14px}
+.rows .hd{font-size:12.5px;font-weight:600;color:var(--muted);height:36px;border-bottom:1px solid var(--line)}
+.rows .r{position:relative;padding-block:9px;border-top:1px solid var(--line)}.rows .hd+.r{border-top:0}
+.rows .r:hover{background:color-mix(in srgb,var(--ink) 4%,transparent)}
+.rows .nm::after{content:"";position:absolute;inset:0}
+.rows .nm{font-weight:500;display:block;max-width:100%}
+.rows .up{position:relative}.rows .sw,.rows .up{z-index:1}.rows .off{opacity:.62}
+.ev{display:flex;flex-direction:column;line-height:1.35}
+.foot{padding:8px 14px;border-top:1px solid var(--line);font-size:12px;color:var(--faint);display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+.mini{display:none}
+.empty{padding:44px 20px;text-align:center;display:grid;gap:14px;justify-items:center;color:var(--muted)}
+.note{display:flex;gap:9px;align-items:flex-start;border:1px solid color-mix(in oklch,var(--h) 42%,transparent);background:color-mix(in oklch,var(--h) 10%,transparent);border-radius:8px;padding:9px 12px;font-size:13px}
+.note svg.i{margin-top:2px;color:var(--k)}.note>div{flex:1}
+.tipb{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:99px;color:var(--faint);position:relative;flex:none}.tipb::after{content:"";position:absolute;inset:-7px}.tipb svg.i{width:14px;height:14px}
+#tip{position:fixed;z-index:99;max-width:270px;background:var(--sel);color:light-dark(#fff,#e7eef6);border:1px solid var(--line);border-radius:7px;padding:7px 10px;font-size:12.5px;line-height:1.4;pointer-events:none;box-shadow:0 6px 22px #0006}
+#tip[hidden]{display:none}
+.shade{position:absolute;inset:0;background:#0007;z-index:20}
+.dr{position:absolute;inset:0 0 0 auto;width:min(460px,100%);z-index:21;background:var(--b1);border-left:1px solid var(--line);box-shadow:-14px 0 40px #0005;display:flex;flex-direction:column}
+.dr.wide{width:min(680px,100%)}
+.dr header{display:flex;align-items:center;gap:10px;padding:11px 14px 11px 20px;border-bottom:1px solid var(--line)}
+.dr header h2{flex:1;font-size:15px;font-weight:600;line-height:1.3}
+.dr .body{flex:1;overflow-y:auto;padding:18px 20px 26px;display:flex;flex-direction:column;gap:20px;overscroll-behavior:contain}
+.dr footer{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:11px 20px;border-top:1px solid var(--line);background:var(--b1)}
+.dr footer .sp{flex:1}
+.kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.kv dt,.eye{font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:6px}
+.kv dd{margin-top:3px}.kv .full{grid-column:1/-1}
+.sec{display:flex;flex-direction:column;gap:9px}.sec .eye .right{margin-left:auto;letter-spacing:0;text-transform:none;font-weight:400;font-size:12px}
+.flow{display:flex;flex-direction:column}
+.node{border:1px solid var(--line);border-radius:9px;background:var(--b2);padding:10px 13px}
+.node.me{border-color:color-mix(in srgb,var(--ink) 45%,transparent)}
+.node .t{font-weight:500}.node .t+.sm{margin-top:1px}
+.wire{position:relative;margin-left:22px;padding:9px 0 9px 22px;border-left:2px solid color-mix(in srgb,var(--ink) 38%,transparent);display:flex;flex-wrap:wrap;align-items:center;gap:5px 9px;font-size:13px}
+.wire::after{content:"";position:absolute;left:-6px;bottom:1px;width:8px;height:8px;border:solid color-mix(in srgb,var(--ink) 55%,transparent);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.wire.dash{border-left-style:dashed}.wire.dash::after{display:none}
+.exp{display:block;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:7px;background:var(--b2);padding:9px 11px;font-size:12px;line-height:1.55}
+.fld[hidden]{display:none!important}.fld{display:flex;flex-direction:column;gap:5px}.fld>label,.lab{font-size:13px;font-weight:500;display:flex;align-items:center;gap:6px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.in{width:100%;height:40px;border:1px solid color-mix(in srgb,var(--ink) 24%,transparent);border-radius:6px;background:var(--b2);padding:0 11px}
+select.in{padding-right:4px}textarea.in{height:auto;min-height:74px;padding:9px 11px;font:12.5px/1.55 var(--data);resize:vertical;display:block}
+.in::placeholder{color:var(--faint);opacity:.8}
+.opts{display:grid;gap:6px}.opts button{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;padding:8px 12px;border:1px solid color-mix(in srgb,var(--ink) 24%,transparent);border-radius:7px}.opts b{font-weight:500}.opts button[aria-pressed=true]{background:color-mix(in oklch,var(--pri) 18%,transparent);border-color:var(--link)}
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 11px;border:1px solid color-mix(in srgb,var(--ink) 24%,transparent);border-radius:99px;font-size:13px;color:var(--muted)}
+.chip[aria-pressed=true]{background:color-mix(in oklch,var(--pri) 18%,transparent);border-color:var(--link);color:var(--ink);font-weight:500}
+.chip svg.i{width:13px;height:13px}
+.ck{display:flex;align-items:center;gap:9px;font-size:13.5px;min-height:28px;cursor:pointer}.ck input{width:18px;height:18px;accent-color:var(--pri);flex:none;margin:0}
+.ck.dis{opacity:.6;cursor:default}
+.may{border:1px solid var(--line);border-radius:7px;padding:8px 11px;font-size:12px}.may summary{cursor:pointer;color:var(--muted)}.may code{display:inline-block;margin:4px 12px 0 0}
+.bad{color:var(--err)}.fig{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--line);border-radius:10px;background:var(--b2)}
+.fig>div{padding:11px 13px;border-left:1px solid var(--line)}.fig>div:first-child{border-left:0}
+.fig b{display:flex;align-items:center;gap:7px;font:600 21px/1.2 var(--data);letter-spacing:-.02em}.fig b svg.i{width:17px;height:17px;color:var(--muted)}.fig small{font-weight:400;font-size:13px;color:var(--faint)}
+.fig span{font-size:12px;color:var(--muted)}
+.box{border:1px solid var(--line);border-radius:10px;background:var(--b2);overflow:hidden}
+.box>.top2{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding:9px 13px;border-bottom:1px solid var(--line)}
+.al{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 10px;align-items:center;padding:8px 13px;width:100%}
+.al.c{padding-left:42px}.al.c::before{content:"";position:absolute;left:23px;top:0;height:20px;width:12px;border:solid color-mix(in srgb,var(--ink) 42%,transparent);border-width:0 0 1.5px 1.5px;border-bottom-left-radius:6px}
+.al.c:not(.last)::after{content:"";position:absolute;left:23px;top:0;bottom:0;border-left:1.5px solid color-mix(in srgb,var(--ink) 42%,transparent)}
+.al.flat::before,.al.flat::after{display:none}.al.flat{padding-left:13px}
+.al .on2{grid-column:2;font-size:12px;color:var(--faint)}
+.al .rt{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted);white-space:nowrap}
+button.al:hover{background:color-mix(in srgb,var(--ink) 4%,transparent)}
+.grp+.grp{border-top:1px solid var(--line)}
+.why{display:grid;gap:0;border:1px solid var(--line);border-radius:10px;background:var(--b2)}
+.why li{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;padding:9px 13px}.why li+li{border-top:1px solid var(--line)}
+.lk{text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,currentColor 45%,transparent)}.lk:hover{text-decoration-color:currentColor}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:60;background:var(--sel);color:light-dark(#fff,#e7eef6);border:1px solid var(--line);border-radius:9px;padding:10px 16px;box-shadow:0 8px 26px #0006;max-width:calc(100% - 32px);font-size:13.5px}
+.toast:empty{display:none}
+@container pane (max-width:820px){
+ .rows .hd{display:none}.rows .r{grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;padding-block:11px;border-top:1px solid var(--line)}.rows .r:first-of-type{border-top:0}
+ .rows .r>.w{display:none}.mini{display:flex;flex-wrap:wrap;align-items:center;gap:3px 7px;font-size:12.5px;color:var(--muted);grid-column:1/-1}
+ .rows .r>.swc{grid-column:2;grid-row:1}}
+@media(max-width:1180px){.cat{flex-direction:column;align-items:stretch}.sub{display:none;width:auto}.sub.open{display:block}.fold{display:flex;justify-content:space-between;width:100%}.pane{width:100%;flex:none}}
+@media(max-width:767px){#app{grid-template-columns:minmax(0,1fr)}.rail{display:none}.rail.open{display:block;position:absolute;box-shadow:0 0 0 100vmax #0007;inset:0 auto 0 0;width:260px;z-index:30}
+ .top .menu{display:inline-flex}.top{padding:9px 14px}.page{padding:14px}.strip{flex-wrap:wrap}.strip .sp,.strip .d{display:none}.strip label{flex:1}.strip select{flex:1;max-width:none;height:36px;font-size:16px}
+ .in,textarea.in,.bar .find input{font-size:16px}.dr .body{padding:16px 16px 24px}.dr footer{padding:10px 16px}.btn{min-height:42px}.btn.sq{width:42px}.fig>div{padding:9px 9px}.fig b{font-size:18px}.seg button{padding:7px 11px}.chip{min-height:38px}}
+@media(prefers-reduced-motion:reduce){.sw::after{transition:none}}
+#main{height:100%;display:flex;flex-direction:column}#main .top h1{flex:1}
+[hidden]{display:none!important}
+.shade{z-index:20}.dr{width:min(520px,100%)}
+.dr .body{padding:0;gap:0;display:block;position:relative}
+.dr .bk svg{transform:rotate(180deg)}.dr .bk{margin-left:-8px}
+.fb{padding:18px 20px 30px;display:flex;flex-direction:column;gap:20px}
+.say{position:sticky;top:0;z-index:5;background:var(--b2);border-bottom:1px solid var(--line);padding:12px 20px;font-size:15.5px;line-height:1.5;box-shadow:0 6px 14px -10px #000a}
+.say .tl{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--muted);margin-top:5px}.say .tl svg.i{width:14px;height:14px}
+.say code{font-size:12.5px;overflow-wrap:anywhere}
+.pk{cursor:pointer;font-weight:600;color:var(--link);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;text-align:left}
+.pk.gap{color:var(--faint);font-weight:500;text-decoration-style:dashed}
+.seg2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.seg2 button{display:flex;gap:9px;align-items:flex-start;padding:10px 11px;border:1px solid color-mix(in srgb,var(--ink) 24%,transparent);border-radius:8px;background:var(--b2)}
+.seg2 svg.i{margin-top:2px;color:var(--muted)}.seg2 b{display:block;font-weight:600}.seg2 small{font-size:12.5px;color:var(--muted);display:block;line-height:1.35}
+.seg2 [aria-pressed=true],.way[aria-pressed=true]{background:color-mix(in oklch,var(--pri) 15%,var(--b2));border-color:var(--link)}.seg2 [aria-pressed=true] svg.i{color:var(--link)}
+.chain{display:flex;flex-direction:column}
+.chain .node{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px 8px;padding:12px 13px;border-color:color-mix(in srgb,var(--ink) 26%,transparent)}
+.node>*{grid-column:1/-1}.node .nt{grid-column:1;display:flex;flex-wrap:wrap;gap:0 8px;align-items:baseline}.node .tipb{grid-column:2;grid-row:1}.nt b{font-size:15px}.nt .muted{font-size:13px}
+.un{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}.bad:empty{display:none}
+.eg{display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:12.5px}
+.dvc{border:1px solid var(--line);background:var(--b3);border-radius:5px;padding:1px 7px;font-size:12.5px;white-space:nowrap}
+.wire2{margin-left:20px;padding:13px 0 15px 20px;border-left:2px solid var(--link);position:relative;display:grid;gap:10px}
+.wire2::after{content:"";position:absolute;left:-7px;bottom:2px;width:9px;height:9px;border:solid var(--link);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.wt{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+.ways{display:grid;gap:6px}.way{display:grid;grid-template-columns:16px minmax(0,1fr);gap:9px;padding:9px 11px;border:1px solid color-mix(in srgb,var(--ink) 24%,transparent);border-radius:8px;background:var(--b2);line-height:1.4}.way b{font-weight:600}
+.dot{width:16px;height:16px;border-radius:99px;border:1.5px solid var(--muted);margin-top:2px}.way[aria-pressed=true] .dot{border:5px solid var(--link)}
+.fx{color:var(--ink);font-weight:600;padding:5px 0}
+.win{display:grid;grid-template-columns:auto auto auto minmax(0,1fr);align-items:center;gap:8px 12px;justify-content:start}.win .bad{grid-column:1/-1}.win .row{display:flex;gap:8px}.win input{width:74px}.win select{width:96px}
+.ex .pad{padding:11px 13px}.ex .pad svg.i{width:14px;height:14px;vertical-align:-2px;margin-right:4px}.ex .sep{border-top:1px solid var(--line)}
+.cnt{display:flex;align-items:center;gap:12px;padding:10px 13px;border-bottom:1px solid var(--line)}.cnt b,.big{font:600 20px/1 var(--data)}.cnt .ar{color:var(--faint);display:inline-flex}.good2{color:var(--ok)}
+.tree{padding:5px 0}.tree li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;align-items:center;padding:6px 13px;position:relative}
+.tree .dv{font-weight:500}.tree .an{grid-column:1;font-size:12.5px;color:var(--muted)}.tree .rt{grid-column:2;grid-row:1/3;font-size:12.5px;display:flex}
+.tree .k1{padding-left:38px}.tree .k2{padding-left:62px}.tree .k1::before,.tree .k2::before{content:"";position:absolute;left:20px;top:-6px;height:23px;width:11px;border:solid color-mix(in srgb,var(--ink) 40%,transparent);border-width:0 0 1.5px 1.5px;border-bottom-left-radius:6px}.tree .k2::before{left:44px}.tree .k1+.k1::before{top:-26px;height:43px}
+.snt{display:inline-flex;align-items:center;gap:5px;font-weight:500}.snt svg.i{width:14px;height:14px}
+.more summary{cursor:pointer;font-weight:600;padding:6px 0}.more summary .faint{font-weight:400;font-size:12.5px;margin-left:6px}.mb{display:grid;gap:14px;padding-top:10px}.mb textarea.in{min-height:58px}
+.exs{display:grid;gap:8px}.exc{display:grid;gap:7px;padding:12px 13px;border:1px solid color-mix(in srgb,var(--ink) 20%,transparent);border-radius:9px;background:var(--b2)}.exc:hover,.lr:hover{background:color-mix(in srgb,var(--ink) 5%,var(--b2))}
+.et{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}.et b{font-weight:600}.mc{display:flex;flex-wrap:wrap;gap:5px 8px;align-items:center;font-size:12.5px}.mv{display:inline-flex;align-items:center;gap:4px;color:var(--link)}.mv svg.i{width:13px;height:13px}
+.lst{max-width:900px}.lh{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.lr{display:grid;gap:5px;width:100%;padding:12px 14px}.lr+.lr{border-top:1px solid var(--line)}.lr .sm{font-size:13px;line-height:1.45}.lr b{font-weight:600;color:var(--ink)}
+.fl{animation:fl 1.1s ease-out}@keyframes fl{0%,40%{box-shadow:0 0 0 3px color-mix(in srgb,var(--pri) 65%,transparent)}100%{box-shadow:0 0 0 3px transparent}}
+@media(max-width:767px){.dr .body{padding:0}.fb{padding:16px 16px 28px}.say{padding:10px 16px;font-size:15px;line-height:1.45}.way{padding:11px}.seg2 button{padding:10px}.dr footer{padding-bottom:max(10px,env(safe-area-inset-bottom))}.strip b{display:none}.strip{flex-wrap:nowrap}.strip label{flex:1 1 0}.strip select{width:100%}}
+@media(prefers-reduced-motion:reduce){.fl{animation:none;outline:2px solid var(--pri)}}
+.q{display:flex;flex-direction:column;gap:10px;border-radius:8px}.q h3{display:flex;align-items:center;gap:9px;font-size:16px;font-weight:600}.q h3 i{font:600 12px/22px var(--data);width:22px;height:22px;border-radius:99px;text-align:center;background:var(--b3);flex:none}.q h3 svg.i{width:18px;height:18px;margin:0 2px;color:var(--muted)}
+.q+.q{border-top:1px solid var(--line);border-radius:0;padding-top:18px}
+.evb,.evl button{display:flex;align-items:center;gap:10px;width:100%;min-height:54px;padding:8px 12px;text-align:left}.evb{border:1px solid color-mix(in srgb,var(--ink) 26%,transparent);border-radius:8px;background:var(--b2)}.evb>span:first-child,.evl button>span:first-child{flex:1}.evb b,.evl b{font-weight:600;display:block}.evb small,.evl small,.way small{display:block;font-size:13px;color:var(--muted);line-height:1.35}.evb>svg.i{color:var(--faint)}
+.mk{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;color:var(--muted);white-space:nowrap}.mk svg.i{width:13px;height:13px}
+.egl{display:flex;flex-wrap:wrap;align-items:center;gap:5px 7px;font-size:13px}.strm{margin-left:auto;font-size:12.5px;color:var(--muted);text-decoration:underline dotted;text-underline-offset:3px;padding:4px 0}
+.q2{display:grid;gap:8px}.ql{font-size:13.5px;font-weight:600}.fix{display:flex;gap:9px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--b3)}.fix svg.i{color:var(--muted)}
+.win{grid-template-columns:auto 74px 96px}.way:disabled{cursor:not-allowed;background:none;border-style:dashed}.way:disabled b{color:var(--muted)}.way:disabled .dot{opacity:.4}
+.way b{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 10px}.cn{display:inline-flex;gap:5px;align-items:center;font-weight:500;font-size:13px}.cn svg.i{width:13px;height:13px}
+.fits{border:1px solid var(--line);border-radius:9px;background:var(--b2)}.fits li{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:9px;padding:9px 12px;align-items:start}.fits li+li{border-top:1px solid var(--line)}.fits svg.i{margin-top:2px;color:var(--faint)}.fits .y svg.i{color:var(--ok)}.fits small{display:block;color:var(--muted);font-size:12.5px}.rs{font-size:12.5px;color:var(--muted);white-space:nowrap;padding-top:1px}.y .rs{color:var(--ok)}
+.shade2{position:absolute;inset:0;background:#0008;z-index:30}.sheet{position:absolute;inset:auto 0 0;z-index:31;max-height:86%;background:var(--b1);border-top:1px solid var(--line);border-radius:14px 14px 0 0;display:flex;flex-direction:column;box-shadow:0 -12px 40px #0007}
+.key{padding:11px 20px 0;font-size:13px;color:var(--muted)}.key svg.i{width:13px;height:13px;vertical-align:-2px;margin-right:3px}.key b{font-weight:600;color:var(--ink)}
+.srch{display:flex;align-items:center;gap:8px;margin:11px 20px;padding:0 11px;border:1px solid color-mix(in srgb,var(--ink) 24%,transparent);border-radius:7px;background:var(--b2);color:var(--faint)}.srch input{flex:1;height:40px;border:0;background:none;color:var(--ink);font-size:16px;outline:0}.srch:focus-within{outline:2px solid var(--pri)}
+.evl{overflow-y:auto;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}.evl li+li{border-top:1px solid var(--line)}.evl button{padding:8px 20px}.evl button:hover{background:color-mix(in srgb,var(--ink) 5%,transparent)}.evl [aria-pressed=true]{background:color-mix(in oklch,var(--pri) 15%,transparent)}.evl .pad{padding:16px 20px}
+.exc .mc svg.i{width:14px;height:14px;color:var(--faint)}.exc>.muted{font-size:13.5px}.exc .mc{margin-top:1px}
+.steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:13px 12px 11px;border-bottom:1px solid var(--line);background:var(--b1)}.steps li{position:relative;text-align:center;font-size:12px;color:var(--muted)}.steps li>*{display:grid;justify-items:center;gap:4px;width:100%;position:relative}
+.steps i{font:600 12px/24px var(--data);width:24px;height:24px;border-radius:99px;background:var(--b3);display:grid;place-items:center;position:relative;z-index:1}.steps i svg.i{width:13px;height:13px;stroke-width:3}.steps .on i{background:var(--pri);color:var(--prink)}.steps li+li::before{content:"";position:absolute;right:50%;width:100%;top:11px;height:3px;background:var(--b3)}.steps li.on+li.on::before{background:var(--pri)}.steps [aria-current] span{color:var(--ink);font-weight:600}.steps button{color:var(--muted);text-align:center}
+.evl.in2{border:1px solid var(--line);border-radius:9px;background:var(--b2);overflow:visible;padding:0}.evl.in2 button{padding:8px 13px}#wq .srch{margin:0}.key2{font-size:13px;color:var(--muted)}.key2 svg.i{width:13px;height:13px;vertical-align:-2px;margin-right:3px}.key2 b{color:var(--ink);font-weight:600}
+#wq h3{font-size:18px}#wq h3:focus{outline:0}.sw2{padding:8px 4px;white-space:nowrap}.flip{display:inline-flex;transform:rotate(180deg)}.exc.gd{border-color:var(--link);background:color-mix(in oklch,var(--pri) 12%,var(--b2))}
+.pic{display:grid}.bx{border:1.5px solid color-mix(in srgb,var(--ink) 28%,transparent);border-radius:12px;background:var(--b2);overflow:hidden;transition:opacity .2s}.bx.bxu{border-color:var(--link)}
+.bx header{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--ink) 4%,transparent)}.bx.bxu header{background:color-mix(in oklch,var(--pri) 11%,var(--b2))}
+.ic{display:inline-flex;gap:2px;color:var(--link)}.ic svg.i{width:22px;height:22px}.bxd .ic{color:var(--muted)}.bxd .ic svg.i{width:17px;height:17px}
+.bt{flex:1;display:flex;flex-direction:column;line-height:1.25}.bt b{font-size:15px;font-weight:600}.bt .muted{font-size:13px}
+.any{padding:8px 12px 0;font-size:12.5px;color:var(--muted)}.bx ul{padding:4px 0}
+.er{display:grid;grid-template-columns:10px minmax(0,1fr) auto auto;gap:9px;align-items:center;min-height:42px;padding:3px 6px 3px 12px;transition:background .3s}.er.hot{background:color-mix(in oklch,var(--errh) 20%,transparent)}
+.sd{width:9px;height:9px;border-radius:99px;background:var(--h,var(--muted));flex:none}.sd.nosev{background:none;border:1.5px solid var(--muted)}
+.el{line-height:1.3}.en{font-weight:500;text-decoration:underline dotted color-mix(in srgb,var(--ink) 35%,transparent);text-underline-offset:3px}.en:not([role]){text-decoration:none}.el small{display:block;font-size:12.5px;color:var(--muted)}.amb{color:var(--warn)!important}
+.bl{color:var(--muted);display:inline-flex}.bl svg.i{width:14px;height:14px}.rm{width:40px;height:40px;display:grid;place-items:center;color:var(--faint);border-radius:7px}.rm:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}.rm svg.i{width:14px;height:14px}
+.add{display:flex;align-items:center;gap:8px;width:100%;min-height:42px;padding:6px 12px;color:var(--link);font-weight:600;border-top:1px dashed var(--line)}.add svg.i{width:15px;height:15px}.bx>.bad{display:block;padding:0 12px 8px}.bx>.bad:empty{display:none}
+.cable{display:grid;grid-template-columns:44px minmax(0,1fr);min-height:84px;transition:opacity .2s}.ln{position:relative;justify-self:center;width:6px;background:repeating-linear-gradient(to bottom,var(--link) 0 9px,color-mix(in srgb,var(--link) 30%,transparent) 9px 18px);background-size:6px 18px;animation:fw 1s linear infinite}@keyframes fw{to{background-position:0 18px}}
+.ln i{position:absolute;left:-5px;bottom:-1px;border:8px solid transparent;border-top:10px solid var(--link);border-bottom:0}.rev .ln{animation-direction:reverse}.rev .ln i{bottom:auto;top:-1px;border-top:0;border-bottom:10px solid var(--link)}
+.dead .ln{animation:none;background:var(--errh)}.dead .ln i{border-top-color:var(--errh)}.sys .ln{animation:none;background:none;border-left:2px dashed var(--muted);width:0}.sys .ln i{display:none}
+.cw{display:flex;flex-wrap:wrap;align-content:center;align-items:center;gap:8px 12px;padding:12px 0}.cbtn{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:6px 13px;border:1px solid var(--link);border-radius:99px;background:var(--b2);font-weight:600}.cbtn svg.i{width:14px;height:14px;color:var(--faint)}
+.wi{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:13.5px}.wi input{width:52px;padding:0 9px}.wi select{width:66px;padding:0 4px}
+.dim{opacity:.35;pointer-events:none}.plr{display:flex;align-items:center;gap:12px;min-height:42px;margin-top:-4px}.plr .btn{flex:none}#cap{font-size:14px;line-height:1.35}#cap svg.i{width:14px;height:14px;vertical-align:-2px}
+.pr .pa+.pa{border-top:1px solid var(--line)}.ph{display:flex;align-items:center;gap:8px;padding:9px 12px 3px}.ph b{font-weight:600}.pa ul{padding:0 0 6px 29px}.pa li{display:flex;justify-content:space-between;gap:10px;padding:5px 12px 5px 0;font-size:13.5px}.pa .rs{display:inline-flex;align-items:center;gap:5px;color:var(--muted)}.pa .rs svg.i{width:13px;height:13px}.pa .group .rs{color:var(--ink)}.pa .wait .rs{color:var(--warn)}
+.fits .n svg.i{color:var(--warnh)}.fits .fx{padding:2px 0}.nn{font-size:13px;font-weight:400}.wd{line-height:1.55}.wd b{font-weight:600}
+.cb{width:20px;height:20px;border:1.5px solid color-mix(in srgb,var(--ink) 40%,transparent);border-radius:5px;display:grid;place-items:center;flex:none}[aria-checked=true] .cb{background:var(--pri);border-color:var(--pri);color:var(--prink)}.cb svg.i{width:13px;height:13px;stroke-width:3}.evl button>span.cb{flex:none}.evl button>span:not(.cb):not(.mk){flex:1}.cut{display:-webkit-box!important;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sheet footer{display:flex;align-items:center;gap:8px;padding:10px 20px max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}.sheet .evl{flex:1;min-height:0}
+.mp{display:grid;gap:4px;justify-items:start}.m1{display:flex;flex-wrap:wrap;gap:4px}.m2{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;padding-left:4px}.m2 svg.i{width:13px;height:13px}.flipv{display:inline-flex;transform:rotate(180deg)}
+.gd2 .st{font-size:12.5px;color:var(--muted)}.gd2 h3{font-size:17px;font-weight:600}.gd2 h3:focus{outline:0}.seg2 button:disabled{opacity:.5;cursor:not-allowed}.exc b{font-weight:600}
+@media(prefers-reduced-motion:reduce){.ln{animation:none}}
+.bx.rt{border-color:var(--link)}.bx.bxu:not(.rt){border-color:color-mix(in srgb,var(--ink) 28%,transparent)}.bx.bxu:not(.rt) header{background:color-mix(in srgb,var(--ink) 4%,transparent)}.bx.rt header{background:color-mix(in oklch,var(--pri) 11%,var(--b2))}
+.bt b{font-size:16px}.anyb{font-size:12.5px;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:1px 9px;white-space:nowrap}
+.cc{display:grid;align-content:center;gap:10px;padding:12px 0}.cw{padding:0}.ex{flex-basis:100%;font-size:16px;font-weight:600;color:var(--link);line-height:1.2}.sys .ex{color:var(--muted)}
+.hw{display:grid;gap:7px;justify-items:start}.hl{display:flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600}.hw .seg button{min-height:36px;padding:6px 13px}.hw small{font-size:12.5px;line-height:1.35}.hw .ck{align-items:flex-start;line-height:1.35}.cf{display:flex;gap:7px;font-size:13.5px;line-height:1.35}.cf svg.i{width:14px;height:14px;margin-top:2px;color:var(--link)}
+.sits{display:flex;flex-wrap:wrap;gap:7px}.sits .chip{text-align:left}
+.scene{border:1px solid var(--line);border-radius:10px;background:var(--b2);padding:14px 10px 12px}.r1{display:flex;justify-content:center;gap:12px;position:relative}.r2{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;justify-items:center}
+.tl2{display:grid;justify-items:center;gap:3px;width:74px;padding:8px 4px 6px;border:1.5px solid var(--okh);border-radius:9px;position:relative;text-align:center;background:color-mix(in oklch,var(--okh) 9%,var(--b2))}.tl2 svg.i{width:20px;height:20px}.tl2 small{font-size:11.5px;line-height:1.2;color:var(--muted)}.tl2 i{position:absolute;top:-5px;right:-5px;width:12px;height:12px;border-radius:99px;background:var(--okh);border:2px solid var(--b2)}.r2 .tl2{width:100%;max-width:84px}.r1 .tl2{width:104px}
+.tl2.bad2{border-color:var(--errh);background:color-mix(in oklch,var(--errh) 13%,var(--b2));animation:hit .45s var(--d) backwards}.bad2 i{background:var(--errh);border-radius:2px;transform:rotate(45deg) scale(.85);animation:hit2 .45s var(--d) backwards}@keyframes hit{from{border-color:var(--okh);background:color-mix(in oklch,var(--okh) 9%,var(--b2))}}@keyframes hit2{from{background:var(--okh);border-radius:99px}}
+.wires{display:flex;justify-content:space-around;height:24px;position:relative;margin:0 4px}.wires::before{content:"";position:absolute;left:12.5%;right:12.5%;top:50%;border-top:2px solid var(--w,var(--line))}.wires::after{content:"";position:absolute;left:50%;top:0;height:50%;border-left:2px solid var(--w,var(--line))}.wires b{width:0;border-left:2px solid var(--w,var(--line));margin-top:12px}.wires b:only-child{margin-top:0}.wires:has(b:only-child)::before,.wires:has(b:only-child)::after{display:none}.wires.on{--w:var(--link)}
+.vd{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:var(--b2);animation:vd .35s .85s backwards}@keyframes vd{from{opacity:0}}.vd svg.i{margin-top:2px;color:var(--muted)}.v1{border-color:var(--link)}.v1 svg.i{color:var(--link)}.vd b{font-weight:600}.vd small{display:block;font-size:13px;color:var(--muted);line-height:1.4}.vd .by b{color:var(--ink)}
+.gh{margin:18px 2px 7px}.lst .gh:first-of-type{margin-top:0}.mn{font-size:13.5px;line-height:1.45}.mn b{font-weight:500!important}.mn small{display:block;font-size:12.5px}.prs .pr{margin-top:8px}.prs summary .faint{font-size:13px}
+@media(prefers-reduced-motion:reduce){.tl2,.tl2 i,.vd{animation:none!important}}
+.nmt{font:500 12px/1 "JetBrains Mono",monospace;color:var(--muted);margin-left:auto;padding:4px 0 4px 6px}.bx header{flex-wrap:wrap}
+.hw{justify-items:stretch;min-width:0}.cc{min-width:0}.hw .hl{font-size:16px;color:var(--link)}.sys .hw .hl{color:var(--muted)}
+.xp{font:500 13.5px/1.5 "JetBrains Mono",monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}pre.xp{background:var(--b2);border:1px solid var(--line);border-radius:8px;padding:9px 11px}textarea.xp{width:100%;resize:vertical}@media(max-width:700px){textarea.in{font-size:16px}}
+#xst{display:flex;gap:6px}.okx{display:inline-flex;gap:5px;align-items:center}.okx svg.i{width:13px;height:13px;color:var(--link)}
+.nms summary{cursor:pointer;color:var(--link);font-size:13.5px;min-height:32px;display:flex;align-items:center}.nms>div{border:1px solid var(--line);border-radius:9px;background:var(--b2);padding:10px 4px;max-height:300px;overflow:auto}.nms ul{list-style:none;margin:2px 0 8px;padding:0}.nms .eye,.nms p.sm{margin:0;padding:2px 9px;text-transform:none}.nms li button{display:grid;gap:1px;width:100%;text-align:left;padding:7px 9px;border:0;background:none;color:inherit;border-radius:6px;cursor:pointer;min-height:40px}.nms li button:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.nms code,.came code,.exm code,.lx{font:500 12.5px/1.45 "JetBrains Mono",monospace;overflow-wrap:anywhere}.nms small{font-size:12.5px;color:var(--muted)}.nms small .amb{white-space:nowrap}
+.lx{display:block;color:var(--muted);margin-top:2px}.ds{margin:0;line-height:1.45}
+.came ul{list-style:none;margin:5px 0 0;padding:0;border:1px solid var(--line);border-radius:9px}.came li{display:flex;flex-wrap:wrap;gap:3px 12px;justify-content:space-between;padding:8px 11px}.came li+li{border-top:1px solid var(--line)}.came li code{flex:1 1 190px}.came li span{display:flex;gap:9px;align-items:center;font-size:13px}.came li b{display:inline-flex;align-items:center;gap:4px;font-weight:600}.came b svg.i{width:13px;height:13px}.came .tr{color:var(--link)}.came .fa,.came .un{color:var(--muted)}
+.exm{border-left:3px solid var(--link);padding:2px 0 2px 12px;margin:0 0 14px}.exm .eye{margin:0 0 6px;text-transform:none}.exm dl{margin:0;display:grid;gap:7px}.exm dd{margin:0;color:var(--muted);font-size:13.5px}
+.v3{border-color:var(--warnh,#c98a00)}.v3 svg.i{color:var(--warnh,#c98a00)}.still .vd,.still .tl2,.still .tl2 i{animation:none!important}.grow{flex:1;min-width:0}#nts{display:grid;gap:10px}#nts:empty{display:none}
+.ra{margin-left:auto;display:inline-flex;gap:5px;align-items:center;font-size:13px;color:var(--muted);white-space:nowrap}.ra svg.i{width:13px;height:13px}.rt .ra{color:var(--link);font-weight:600}.gl{text-decoration:underline dotted color-mix(in srgb,currentColor 45%,transparent);text-underline-offset:3px;cursor:help}
+p.anyb{border:0;margin:0;padding:8px 14px 0;font-size:13px}.hw .hl{flex-wrap:wrap}.lc{font-weight:500}.hw small code,.hw code{font:500 12.5px/1.4 "JetBrains Mono",monospace}
+.bx{display:block;padding:0}.bx header{flex-wrap:nowrap}.bt{flex:1;min-width:0}.bx ul{display:block;list-style:none;margin:0}
+</style></head><body>
+<div class="strip"><b>MOCK</b><span class="d">Sample data</span><span class="sp"></span></div>
+<div id="stage"><div id="main"><div class="top"><h1>Correlation rules</h1></div><main class="page" id="page"></main></div>
+<div class="shade" id="shade" hidden></div><div class="dr" id="dr" role="dialog" aria-modal="true" aria-labelledby="dt" hidden></div></div>
+<div id="tip" role="tooltip" hidden></div><div class="toast" id="toast" role="status"></div>
+<script>
+{
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const P={bell:'<path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+belloff:'<path d="M8.7 4A6 6 0 0 1 18 9c0 2.4.5 4 1 5"/><path d="M6.3 7.5A6 6 0 0 0 6 9c0 5-2 6-2 6h12"/><path d="M10 20a2 2 0 0 0 4 0"/><path d="M3 3l18 18"/>',
+info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',x:'<path d="M18 6 6 18M6 6l12 12"/>',plus:'<path d="M12 5v14M5 12h14"/>',
+search:'<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',copy:'<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+edit:'<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',trash:'<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
+eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',arrow:'<path d="M5 12h14M13 6l6 6-6 6"/>',
+clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',warn:'<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>',layers:'<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',
+home:'<path d="M3 9.5 12 3l9 6.5"/><path d="M5 10v10h14V10"/>',compass:'<circle cx="12" cy="12" r="9"/><path d="m15 9-2 6-4 2 2-6z"/>',sliders:'<path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/>',
+gear:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',menu:'<path d="M4 7h16M4 12h16M4 17h16"/>',down:'<path d="m6 9 6 6 6-6"/>',right:'<path d="m9 6 6 6-6 6"/>',
+moon:'<path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8"/>',link:'<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',group:'<rect x="4" y="3" width="16" height="6" rx="1.5"/><path d="M7 9v9h4M7 13h4"/><path d="M14 13h6M14 18h6"/>',split:'<path d="M4 12h5M9 12l6-6h5M9 12l6 6h5"/>',check:'<path d="m5 12 5 5L20 7"/>',help:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.7-.9 1.4M12 16.5h.01"/>',save:'<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/>'};
+const I=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
+
+Object.assign(P,{plug:'<path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0zM12 17v5"/>',net:'<rect x="3" y="8" width="18" height="8" rx="2"/><path d="M7 12h.01M11 12h.01M15 12h3"/>',screen:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',audio:'<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9a4 4 0 0 1 0 6"/>',pc:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h6M9 11h6M12 17h.01"/>',ctl:'<rect x="6" y="3" width="12" height="18" rx="2"/><path d="M10 7h4M10 11h.01M14 11h.01M10 15h.01M14 15h.01"/>',dev:'<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 12h.01M11 12h6"/>',play:'<path d="M7 4v16l13-8z"/>'});
+const tip=(t,l)=>`<button type="button" class="tipb" data-tip="${esc(t)}" aria-label="About ${esc(l)}">${I('info')}</button>`;
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+
+/* ---------- events: n and t are the stored label and description, word for word. sev: its alarm's severity. port: it is about one port
+   of that protocol. none: nothing raises it yet. ---------- */
+const EV={
+'endpoint-reachable':{n:'Reachability lost',t:'An endpoint stopped answering its reachability probe.',sev:'high'},
+'link-state':{n:'Port link down',t:'A switch port that a component is plugged into lost its link.',sev:'average',port:'network'},
+'outlet-state':{n:'Outlet State',t:'Whether one outlet of a power conditioner is switched on or off, as the component reports it. One instance per outlet, named by its number as the component numbers it (outlet 3 is instance 3).',sev:'average',port:'ac_power',none:'No event rule yet'},
+'type:power-surge':{n:'Power surge',t:'',none:'Example, nothing sends it yet'},
+'recording-state':{n:'Recorder failed',t:'A capture appliance reports its recorder failed, so the class it was scheduled to record is not being captured.',sev:'high'},
+'storage-utilization':{n:'Storage full',t:'A component’s own storage is more than 95 percent full, so what it writes next has nowhere to go.',sev:'average',stays:1},
+'battery-charge':{n:'Battery low',t:'A component’s battery has less than a tenth of its charge left, so it dies in use unless it is charged or swapped.',sev:'warning',stays:1},
+'lamp-state':{n:'Lamp out',t:'A component reports its own lamp failed, so what it shows is dark until the lamp is replaced.',sev:'average',stays:1},
+'filter-state':{n:'Filter due',t:'A projector’s air filter has run past its clean interval, so it runs hot until the filter is cleaned.',sev:'warning',stays:1},
+'heartbeat-age':{n:'Agent stale',t:'A component’s management agent has not completed its heartbeat for more than five minutes, so what it reports is stale.',sev:'warning'},
+'listed-by-service':{n:'Not listed by its service',t:'A service that reports on this component has stopped listing it. The alarm’s instance names the service. The component may have been removed there, or its ID there may have changed.',sev:'warning'},
+'signal-state':{n:'Signal State',t:'Whether a component detects a signal on the input it carries or shows (a switcher’s routed input, an extender’s input, a display’s or a projector’s selected input), as it reports it.',sev:'average',none:'No event rule yet'},
+'type:firmware-changed':{n:'firmware-changed',t:''},
+'type:input-changed':{n:'Input Changed',t:'A display or switcher moved to a different source input.'},
+'type:room-issue':{n:'Room Issue',t:'A UCC platform raised or cleared an issue post on a room.'}};
+/* ---------- connections: words that would live in the connection catalog ---------- */
+const C={
+ac_power:{l:'AC power',ic:'plug',up:'A power source',dn:'Components it powers',d1:'a component it powers',w:'outlet'},
+network:{l:'Network',ic:'net',up:'A switch',dn:'Components on its network',d1:'a component on its network',w:'port'},
+poe:{l:'PoE',ic:'plug',up:'A PoE switch',dn:'Components it powers',d1:'a component it powers',w:'port'},
+video:{l:'Video',ic:'screen',up:'A video source',dn:'Components it feeds',d1:'a component it feeds',w:'port'},
+audio:{l:'Audio',ic:'audio',up:'An audio source',dn:'Components it feeds',d1:'a component it feeds',w:'port'},
+host:{l:'Host',ic:'pc',up:'A computer',dn:'Components that run on it',d1:'a component that runs on it',w:''},
+rs232_control:{l:'RS-232 control',ic:'ctl',up:'A controller',dn:'Components it controls',d1:'a component it controls',w:'port'}};
+const two=d=>d.sys?{ic:'dev',up:'One component',dn:'It, or another in its system',d1:'it, or another in its system'}:d.p.length===1?C[d.p[0]]:{ic:'dev',up:'The upstream component',dn:'Components that depend on it',d1:'a component that depends on it'};
+
+/* ---------- the expression. A small reader for the part of the language a correlation rule's when uses.
+   NAMES: words from the product's own list of names. ---------- */
+const LIST=['powers','network_peers'],FN=['all','any','none','one','count','len','lower','upper','trim','abs'];
+const NAMES=[['.powers','what runs on its power alone: none with a second feed or a battery'],['.network_peers','the others on the same switch'],['.type','the component’s type, by name'],['.product','the component’s product, by name'],['.value["<key>"]','a value saved when the alarm opened'],['.has["<key>"]','whether it reported one']];
+const MEM=[['.down','stopped answering'],['.answers','has answered all along']];
+const REL=[['relationship.protocol','what the connection carries'],['relationship.event_port','the port on the downstream component'],['relationship.related_event_port','the port on the upstream component']];
+function parse(src){const T=[],re=/\s*(?:(\d+(?:\.\d+)?)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(&&|\|\||==|!=|<=|>=|[-+*\/<>!()[\]{}.,#])|([A-Za-z_]\w*))/y;let p=0,m;
+ const bad=(m)=>{throw{m}};src=src.replace(/[“”]/g,'"');
+ while(src.slice(p).trim()){re.lastIndex=p;m=re.exec(src);if(!m)bad(`Can’t read “${src.slice(p).trim()[0]}”.`);T.push({k:m[1]?'n':m[2]?'s':m[3]?'o':'i',v:m[0].trim(),a:re.lastIndex-m[0].trim().length,b:re.lastIndex});p=re.lastIndex}
+ let i=0;const is=(...v)=>T[i]&&T[i].k!=='s'&&v.includes(T[i].v),end=()=>T[i-1].b,eat=v=>{if(!is(v))bad(T[i]?`Expected ${v} before “${T[i].v}”.`:`It ends too soon: expected ${v}.`);i++};
+ const bin=(next,ops)=>()=>{const a=T[i]?.a;let l=next();while(is(...ops)){const o=T[i++].v;l={t:'b',o:{and:'&&',or:'||'}[o]||o,l,r:next()};l.a=a;l.b=end()}return l};
+ const un=()=>{const a=T[i]?.a;if(is('!','not')){i++;const x=un();return{t:'!',x,a,b:end()}}if(is('-')){i++;const x=un();return{t:'-',x,a,b:end()}}return post()};
+ const post=()=>{const a=T[i]?.a;let x=prim();for(;;){if(is('.')){i++;const f=T[i++];if(f?.k!=='i')bad('A name is missing after the dot.');x={t:'.',x,f:f.v}}else if(is('[')){i++;const k=or();eat(']');x={t:'[',x,k}}else break;x.a=a;x.b=end()}return x};
+ let inl=0;
+ const prim=()=>{const q=T[i++];if(!q)bad('It ends too soon.');const s={a:q.a,b:q.b};
+  if(q.k==='n')return{t:'v',v:+q.v,...s};if(q.k==='s')return{t:'v',v:q.v.slice(1,-1),...s};
+  if(q.v==='('){const x=or();eat(')');return{...x,a:q.a,b:end()}}
+  if(q.v==='#'){if(!inl)bad('# only works inside all( ) and the like.');return{t:'#',...s}}
+  if(q.v==='.'){if(!inl)bad('A dot needs a name before it.');const f=T[i++];if(f?.k!=='i')bad('A name is missing after the dot.');return{t:'.',x:{t:'#'},f:f.v,a:q.a,b:f.b}}
+  if(q.k!=='i')bad(`“${q.v}” is out of place.`);if(q.v==='true'||q.v==='false')return{t:'v',v:q.v==='true',...s};
+  if(is('(')){if(!FN.includes(q.v))bad(`There is no ${q.v}( ).`);i++;const l=or();let r;if(is(',')){i++;const c=is('{');if(c)i++;inl++;r=or();inl--;if(c)eat('}')}eat(')');const ls=['all','any','none','one','count'].includes(q.v);if(ls&&!r)bad(`${q.v}( ) needs a list and a check, like ${q.v}(related_event.powers, .down).`);return{t:'f',f:q.v,l,r,a:q.a,b:end()}}
+  return{t:'i',n:q.v,...s}};
+ const mul=bin(un,['*','/']),add=bin(mul,['+','-']),cmp=bin(add,['==','!=','<','<=','>','>=']),and=bin(cmp,['&&','and']),or=bin(and,['||','or']);
+ const r=or();if(T[i])bad(`“${T[i].v}” is out of place.`);return r}
+/* every name in it, checked. Gives back the ones that are not built yet */
+function check(n,nb=new Set()){const bad=m=>{throw{m}},sides=['event','related_event'];(function w(x){if(!x||typeof x!=='object'||!x.t)return;
+  if(x.t==='.'){if(x.x.t==='#'){const m=MEM.find(y=>y[0]==='.'+x.f);if(!m)bad(`A component in a list has no .${x.f}.`);if(m[2])nb.add(m[0]);return}
+   if(x.x.t==='i'&&sides.includes(x.x.n)){const m=NAMES.find(y=>y[0].split('[')[0]==='.'+x.f);if(!m)bad(`${x.x.n} has no .${x.f}.`);if(m[2])nb.add(x.x.n+m[0]);return}
+   if(x.x.t==='i'&&x.x.n==='relationship'){const m=REL.find(y=>y[0]==='relationship.'+x.f);if(!m)bad(`relationship has no .${x.f}.`);if(m[2])nb.add(m[0]);return}return w(x.x)}
+  if(x.t==='i')bad(sides.includes(x.n)||x.n==='relationship'?`${x.n} needs a dot and a name after it.`:`There is no name “${x.n}”.`);
+  ['x','l','r','k'].forEach(k=>w(x[k]))})(n);const yes=x=>x.t==='b'?!'+-*/'.includes(x.o):x.t==='!'||x.t==='f'?x.t==='!'||['all','any','none','one'].includes(x.f):x.t==='v'?typeof x.v==='boolean':x.t==='.'?x.x.t==='#':true;if(!yes(n))bad('It has to come out true or false.');return[...nb]}
+const cx={};function look(src){const s=src.trim();if(cx[s])return cx[s];let r;if(!s)r={};else try{const n=parse(src);r={n,nb:check(n),src:src.replace(/[“”]/g,'"')}}catch(e){if(!e.m)throw e;r={err:e.m}}return cx[s]=r}
+function run(n,env,it){const go=x=>run(x,env,it),no=()=>{throw{m:'no sample'}};switch(n.t){case'v':return n.v;case'#':return it;case'!':return!go(n.x);case'-':return-go(n.x);case'i':return env[n.n];
+ case'.':{const o=go(n.x);if(!o||!(n.f in o))no();return o[n.f]}case'[':no();
+ case'b':{const l=go(n.l);if(n.o==='&&')return l&&go(n.r);if(n.o==='||')return l||go(n.r);const r=go(n.r);return{'==':l===r,'!=':l!==r,'<':l<r,'>':l>r,'<=':l<=r,'>=':l>=r,'+':l+r,'-':l-r,'*':l*r,'/':l/r}[n.o]}
+ case'f':{const l=go(n.l);if(!n.r)return n.f==='len'?l.length:n.f==='lower'?l.toLowerCase():n.f==='upper'?l.toUpperCase():n.f==='abs'?Math.abs(l):l;const c=l.filter(m=>run(n.r,env,m)).length;return{all:l.length>0&&c===l.length,any:c>0,none:c===0,one:c===1,count:c}[n.f]}}}
+/* the parts joined by && or ||, each with what it came out as */
+function parts(x,env){const o=[];(function w(n){if(n.t==='b'&&(n.o==='&&'||n.o==='||')){w(n.l);w(n.r);return}let v,c='';try{v=run(n,env);if(n.t==='f'&&n.r){const l=run(n.l,env);c=`${l.filter(m=>run(n.r,env,m)).length} of ${l.length}`}}catch(e){if(!e.m)throw e;v=null}o.push({s:x.src.slice(n.a,n.b),v,c})})(x.n);return o}
+EV['poe-state']={n:'PoE State',t:'Whether a network switch port is set to give power to what is plugged into it over the network cable (Power over Ethernet), as the switch reports it. One instance per port, named by its interface name (port ge3 is instance ge3).',sev:'average',port:'poe',none:'No event rule yet'};
+const key=k=>k.replace('type:',''),al=k=>!!EV[k].sev;
+/* glossary words, with their glossary meaning word for word */
+const GL={Upstream:'The thing a relationship starts from, such as the UCC platform that manages a system.',Downstream:'The thing a relationship points to, such as the system a UCC platform manages.','root alarm':'An alarm that caused others; people are told about it alone.','caused alarm':'An alarm that a root alarm caused, as a correlation rule says. It is kept as its own alarm, grouped under the root, and its notifications are held back while it is one.'};
+const gl=w=>`<span class="gl" role="button" tabindex="0" data-tip="${esc(GL[w])}">${w}</span>`;
+
+/* ---------- rules. when: the expression. d: the stored description. need: what is not built. up: the root is below (one built-in rule) ---------- */
+const OUT='endpoint-reachable',ONE=d=>d.top.filter(k=>EV[k].port);
+const PL='all(related_event.powers, .down) && any(related_event.network_peers, .answers)',UD='none(related_event.powers, .answers)';
+const R=(name,label,g,top,p,bot,when,desc,o)=>({name,label,g,type:'caused_by',top,bot,p,sys:false,n:10,u:'m',when,desc,ships:true,on:true,...o});
+const SHIP=[
+R('outlet-off','Outlet off','Power',['outlet-state'],['ac_power'],[OUT],'','An outlet was switched off, so the component plugged into it stopped answering.',{need:'Needs an event rule for an outlet that is off.'}),
+R('poe-off','PoE off','Power',['poe-state'],['poe'],[OUT],'','A switch port stopped giving power, so the component it powers stopped answering.',{need:'Needs an event rule that fires only if the port was giving power, and a record of which ports power a component.'}),
+R('upstream-power-lost','Upstream power lost','Power',[OUT],['ac_power'],[OUT],PL,'A component lost its power. Everything it powers stopped answering too, and another on its network still answers.'),
+R('upstream-down','Upstream down','Power',[OUT],['ac_power'],[OUT],UD,'A component stopped answering, so a component it gives power to stopped answering. Whether it lost power or its network is not known.'),
+R('upstream-network-lost','Upstream network lost','Network',[OUT],['network'],[OUT],'','A component stopped answering, so a component it gives a network to stopped answering.'),
+R('switch-port-down','Switch port down','Network',['link-state'],['network'],[OUT],'','A switch port lost its link, so the component plugged into it stopped answering.'),
+R('connected-component-down','Connected component down','Network',['link-state'],['network'],[OUT],'','Something else, such as a power strip that lost power, made a component stop answering, so the switch port it is plugged into lost its link.',{up:true}),
+R('video-switcher-down','Video switcher down','Video and computers',[OUT],['video'],['signal-state'],'','A video switcher stopped answering, and everything it feeds lost its signal.',{need:'Needs an event rule for a lost signal, and an expression that can read everything a video source feeds. Today’s can’t.'}),
+R('host-down','Host down','Video and computers',[OUT],['host'],[OUT],'','A component stopped answering, so a component that runs on it stopped answering.')];
+const BLANK=()=>({...R('','','',[],['ac_power'],[],'','',{ships:false,on:false}),auto:true,tried:false});
+const slug=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+let S={v:6,view:'list',d:BLANK(),rules:structuredClone(SHIP),open:'',sheet:'',q:'',g:-1,sc:0,nm:false,saved:''};
+const mn=d=>d.u==='h'?d.n*60:+d.n,lim=d=>`${d.n} ${d.u==='h'?'h':'min'}`;
+const A=(l,w)=>l.length<2?l.join(''):l.slice(0,-1).join(', ')+` ${w} `+l.at(-1),low=s=>s[0].toLowerCase()+s.slice(1);
+const pow=d=>d.p.length===1&&d.p[0]==='ac_power';
+const lost=(d,a)=>EV[a].port&&!d.sys&&!d.p.includes(EV[a].port);
+const pair=(d,a,b)=>EV[a].none||EV[b].none||lost(d,a)?'wait':d.type==='caused_by'&&al(a)&&al(b)?'group':'link';
+const unready=d=>d.top.every(k=>EV[k].none)||d.bot.every(k=>EV[k].none)||!!d.need;
+function words(d){const t=two(d),n=l=>A(l.map(k=>`<b>${esc(EV[k].n)}</b>`),'or');if(!d.top.length||!d.bot.length)return'';
+ const tail=` within ${lim(d)}${d.when.trim()?', only if the expression is true':''}.`;
+ if(d.type!=='caused_by')return`${n(d.top)} on ${low(t.up)} and ${n(d.bot)} on ${t.d1} are shown together,${tail}`;
+ if(d.up)return`${n(d.bot)} on a component caused ${n(d.top)} on the port it is plugged into,${tail}`;
+ return`${n(d.top)} on ${low(t.up)} caused ${n(d.bot)} on ${low(t.dn)},${tail}`}
+function notes(d){const o=[];
+ if(d.type==='caused_by'){const x=[...new Set([...d.top,...d.bot])].filter(k=>!al(k));
+  if(d.top.length&&!d.top.some(al))o.push(['amber','Nothing upstream raises an alarm, so nothing can be grouped.','Use Related to','rel']);
+  else if(x.length)o.push(['blue',`${A(x.map(k=>EV[k].n),'and')} ${x.length>1?'raise':'raises'} no alarm, so ${x.length>1?'they are':'it is'} only shown with the others.`])}
+ for(const k of d.top)if(lost(d,k))o.push(['amber',`${EV[k].n} is about one ${C[EV[k].port].w}, and ${C[EV[k].port].l} is not picked.`,`Add ${C[EV[k].port].l}`,'p:'+EV[k].port]);
+ const x=look(d.when),uses=w=>d.when.includes(w),pt=d.top.find(k=>EV[k].port&&!lost(d,k)),wh=d.top.find(k=>!EV[k].port);
+ if(x.err)o.push(['amber',x.err]);
+ if(!x.err&&d.type==='caused_by'&&!d.up&&!d.sys){if(pt&&wh&&/powers|network_peers/.test(d.when))o.push(['blue',`The expression is asked of ${EV[pt].n} too, and one ${C[EV[pt].port].w} takes down one component. Two rules work better.`]);
+  if(d.p.includes('ac_power')&&d.top.includes(OUT)&&!uses('.powers')&&!uses('network_peers'))o.push(['blue','A power source can stop answering and still give power. Upstream power lost has an expression for that.'])}
+ if(d.bot.includes('link-state')&&!d.up)o.push(['blue','A port that goes dark because its component died is already covered by a built-in rule.']);
+ return o}
+const bad=d=>notes(d).some(n=>n[0]==='amber');
+const errs=d=>{const o={};if(!d.top.length)o.top='Add at least one.';if(!d.bot.length)o.bot='Add at least one.';if(!d.sys&&!d.p.length)o.p='Pick at least one.';const m=mn(d);if(!(m>=1&&m<=10080))o.within='1 min to 168 h.';if(look(d.when).err)o.when='Fix the expression.';if(!d.label.trim())o.label='Name it.';else if(S.rules.some(r=>r.name===d.name))o.label='A rule already has this name.';return o};
+
+/* ---------- the picture ---------- */
+function evRow(k,side,ro,d){const e=EV[k];return`<li class="er"><span class="sd ${e.sev||'nosev'}"></span><span class="el"><span class="en" ${e.t?`role="button" tabindex="0" data-tip="${esc(e.t)}"`:''}>${esc(e.n)}</span>${e.none?`<small class="amb">${e.none}</small>`:''}${e.port&&side==='top'&&!d.sys&&!d.up?`<small>Only the component on that ${C[e.port].w}</small>`:''}</span>${e.sev?`<span class="bl" aria-label="Raises an alarm">${I('bell')}</span>`:''}${ro?'':`<button type="button" class="rm" data-rm="${side}:${k}" aria-label="Remove ${esc(e.n)}">${I('x')}</button>`}</li>`}
+const dimmed=(ro,i)=>S.g>=0&&!ro&&S.g!==i?'dim" inert="':'';
+function box(d,side,ro){const t=two(d),top=side==='top',l=d[side],c=d.type==='caused_by'&&!d.sys,root=d.up?!top:top;
+ const on=d.up?(top?'A switch port':'The component on that port'):top?t.up:t.dn;
+ return`<section class="bx ${top?'bxu':'bxd'} ${root&&c?'rt':''} ${dimmed(ro,top?1:2)}" id="n-${side}"><header><span class="ic">${I(top?t.ic:'dev')}${top||d.up?'':I('dev')+I('dev')}</span><span class="bt"><b>${d.sys?(top?'One event':'The other event'):gl(top?'Upstream':'Downstream')}</b><span class="muted">${on}</span></span>${c&&!(d.up&&root)?`<span class="ra">${I('bell')}${gl(root?'root alarm':'caused alarm')}</span>`:''}</header>
+ ${l.length>1?'<p class="anyb">any of</p>':''}<ul>${l.map(k=>evRow(k,side,ro,d)).join('')}</ul>${ro?'':`<button type="button" class="add" id="add-${side}" data-sheet="${side}">${I('plus')}Add an event</button><span class="sm bad" data-e="${side}"></span>`}</section>`}
+const LC='<span class="badge amber lc">Likely to change</span>',WHO=d=>`<code>related_event</code> is ${d.sys?'the first event':'upstream'}, <code>event</code> is ${d.sys?'the other':'downstream'}.`;
+const fmt=w=>esc(w.trim().replace(/\s+(&&|\|\|)\s+/g,'\n$1 '));
+const xst=d=>{const x=look(d.when);return x.err?`<span class="bad">${esc(x.err)}</span>`:x.n?`<span class="okx">${I('check')}Reads fine</span>`:'Empty: nothing more to check'};
+const nl=(pre,l)=>l.map(([n,t,nb])=>`<li><button type="button" data-ins="${esc(pre+n)}"><code>${esc(pre+n)}</code><small>${esc(t)}</small></button></li>`).join('');
+const names=()=>{const w=S.d.sys?['first event','other event']:['upstream side','downstream side'];return`<details class="nms" id="nms" ${S.nm?'open':''}><summary>Names you can use</summary><div><p class="eye">related_event: the ${w[0]}</p><ul>${nl('related_event',NAMES)}</ul><p class="eye">In a list</p><ul>${nl('',[['all(related_event.powers, .down)','every one of them. Also any, none, one, count']])+nl('',MEM)}</ul><p class="eye">relationship</p><ul>${nl('',REL)}</ul><p class="eye">event: the ${w[1]}</p><p class="sm muted">The same names as related_event.</p></div></details>`};
+function onlyIf(d,ro){if(d.up)return`<div class="hw"><span class="cf">${I('check')}Only if something else took the component down</span></div>`;
+ if(ro)return d.when.trim()?`<div class="hw"><span class="hl">Expression ${LC}</span><pre class="xp">${fmt(d.when)}</pre><small class="muted">${WHO(d)}</small></div>`:`<div class="hw"><span class="cf muted">${d.need&&d.p[0]==='video'?'Needs an expression nobody can write yet':'No expression'}</span></div>`;
+ return`<div class="hw ${dimmed(ro,3)}" id="n-when"><label class="hl" for="f-when">Expression ${tip('It narrows what the rest of the rule picked: the rule fits only where it is true. Asked for each event downstream.','the expression')} ${LC}</label><textarea class="in xp" id="f-when" rows="${Math.max(2,Math.min(6,Math.ceil(d.when.length/30)+(d.when.match(/\n/g)||[]).length))}" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off">${esc(d.when)}</textarea><small class="muted" id="xst">${xst(d)}</small><small class="muted">${WHO(d)}</small>${names()}</div>`}
+function picture(d,ro){const w=d.sys?'Same system':A(d.p.map(k=>C[k].l),'or')||'Pick a connection',c=d.type==='caused_by';
+ return`<div class="pic ${d.sys||!c?'sys':''} ${d.up?'rev':''}">${box(d,'top',ro)}
+ <div class="cable"><span class="ln" aria-hidden="true"><i></i></span><div class="cc"><div class="cw ${dimmed(ro,0)}" id="n-p"><span class="ex">${c?(d.up?'was caused by':'caused'):'related to'}</span>${ro?`<span><b>${w}</b> <span class="muted">within ${lim(d)}</span></span>`:`<button type="button" class="cbtn" id="conn" data-sheet="conn" aria-haspopup="dialog">${w}${I('down')}</button><span class="wi"><label for="f-n">within</label><input class="in data" id="f-n" inputmode="numeric" value="${esc(d.n)}"><select class="in" id="f-u" aria-label="Unit"><option value="m" ${d.u==='m'?'selected':''}>min</option><option value="h" ${d.u==='h'?'selected':''}>h</option></select></span><span class="sm bad" data-e="p"></span><span class="sm bad" data-e="within"></span>`}</div>${onlyIf(d,ro)}</div></div>
+ ${box(d,'bot',ro)}</div>`}
+
+/* ---------- try it: a few situations, each judged by the rule itself. k: which devices below show a symptom. peer: the neighbor answers ---------- */
+const N=4,ALL=[0,1,2,3];
+function sits(d){const o=[],g=d.top.find(k=>!EV[k].none)||d.top[0];if(!d.top.length||!d.bot.length)return o;
+ if(d.up)return[{t:'Its component lost power',e:d.bot[0],k:[0],up:1,ok:1},{t:'Its cable is pulled',e:d.bot[0],k:[0],up:1,ok:0}];
+ if(d.type!=='caused_by')return[{t:`Both within ${lim(d)}`,e:g,k:[0],peer:1},{t:'Too far apart',e:g,k:[0],peer:1,late:1}];
+ const ports=d.top.filter(k=>EV[k].port),wh=d.top.filter(k=>!EV[k].port);
+ for(const e of wh.slice(0,1)){o.push({t:`All ${N} go down`,e,k:ALL,peer:1},{t:'Only 2 do',e,k:[0,1],peer:1});if(pow(d))o.push({t:'The neighbor is down too',e,k:ALL,peer:0})}
+ for(const e of ports.slice(0,2)){const w=C[EV[e].port].w;o.push({t:`${EV[e].n}: its component stops`,e,k:[0],peer:1},{t:'A component on another '+w,e,k:[1],peer:1});if(e==='poe-state')o.push({t:'That component needs no PoE',e,k:[],peer:1})}
+ return o}
+const env=(d,s,i)=>{const sick=j=>s.k.includes(j),dn=d.bot.includes(OUT),m=j=>({down:dn&&sick(j),answers:!(dn&&sick(j))}),nb=d.p.includes('network')||d.sys?[]:[{down:!s.peer,answers:!!s.peer}];
+ return{event:{powers:[],network_peers:d.p.includes('network')?ALL.filter(j=>j!==i).map(m):[]},related_event:{powers:d.p.some(k=>k==='ac_power'||k==='poe')?ALL.map(m):[],network_peers:nb},relationship:{protocol:d.p[0]||'',event_port:'',related_event_port:String(i+1)}}};
+const says=(w,d,s,i)=>{const x=look(w);if(x.err)return null;if(!x.n)return true;try{return!!run(x.n,env(d,s,i))}catch(e){if(!e.m)throw e;return null}};
+function judge(d,s){if(d.up)return s.ok;if(s.late||!s.k.length)return 0;const r=s.k.map(i=>d.type==='caused_by'&&EV[s.e].port&&i?false:says(d.when,d,s,i));return r.includes(null)?null:r.filter(Boolean).length}
+function verdict(d,s){const g=judge(d,s),al1=al(s.e),t=two(d),n=s.k.length,src=low(t.up).replace(/^an? /,'the '),port=EV[s.e].port&&!d.sys,msg=x=>`${x} message${x>1?'s':''}`,wd=port&&C[EV[s.e].port].w;
+ if(d.up)return g?[1,'1 message, about what took the component down','The port only sensed it. The switch is fine.']:[0,'The port gets its own message','Nothing else took the component down, so the port may be the fault.'];
+ if(s.late)return[0,'Not shown together',`More than ${lim(d)} apart.`];
+ if(!n)return[0,'Nothing to explain','No component went down. The event should not even raise an alarm here.'];
+ if(port&&!s.k.includes(0))return[0,msg(1+n),`That component is on another ${wd}.`];
+ if(g===null)return look(d.when).err?[0,'Nothing to try yet','The expression can’t be read.']:[0,'Can’t try this one','The expression reads a value this mock has no sample of.'];
+ if(d.type!=='caused_by')return g?[1,'Shown together','Every alarm is still told.']:[0,'Not shown together','The expression is false.'];
+ if(!al1)return g?[1,`${msg(n)}, each showing ${esc(EV[s.e].n)}`,'It raises no alarm, so nothing is grouped.']:[0,msg(n),'The expression is false.'];
+ const vid=d.need&&d.p[0]==='video';if(vid&&n<N)return[0,msg(1+n),`${N-n} still have a signal, so ${src} is not why. People hear about each.`];
+ const powr=pow(d)&&s.e===OUT&&d.bot.includes(OUT);
+ if(g===n){if(powr&&n<N)return[3,`1 message, about ${src}`,`Careful: ${N-n} components still have power, so it may only have lost its network.`];
+  return[1,`1 message, about ${src}`,powr&&d.when.trim()!==PL&&s.peer&&says(PL,d,s,0)&&d.when.trim()?'“Upstream power lost” also fits. The expression that checks more gives the reason.':powr&&!s.peer?'Whether it lost power or its network isn’t known.':`${n>1?'The others are':'The other is'} grouped under it.`]}
+ if(g)return[2,msg(1+n-g),`${g} of ${n} are grouped. The expression is false for the rest.`];
+ if(powr&&n===N&&d.when.trim()!==UD&&says(UD,d,s,0))return[2,'Not this rule','“Upstream down” groups them instead: 1 message, with no claim about power.'];
+ return[0,msg(1+n),port?'The expression is false here. People hear about each.':n<N?`${N-n} are still fine, so ${src} is not why. People hear about each.`:'The expression is false. People hear about each.']}
+const came=(d,s)=>{const x=look(d.when);if(!x.n||!s.k.length||d.up)return'';const i=s.k[0];if(EV[s.e].port&&i&&d.type==='caused_by')return'';const p=parts(x,env(d,s,i)),v=says(d.when,d,s,i),b=v=>v===null?'<b class="un">no sample</b>':`<b class="${v?'tr':'fa'}">${I(v?'check':'x')}${v}</b>`;return`<div class="came"><div class="eye">Expression</div><ul>${p.map(q=>`<li><code>${esc(q.s)}</code><span>${q.c?`<small class="muted">${q.c}</small>`:''}${b(q.v)}</span></li>`).join('')}</ul></div>`};
+function tryIt(d,still){const l=sits(d);if(!l.length)return'';const i=Math.min(S.sc,l.length-1),s=l[i],t=two(d),v=verdict(d,s),sick=k=>s.k.includes(k),x=d.type!=='caused_by'||d.up,rootN=d.up?'Switch port':t.up.replace(/^An? /,'').replace(/^./,c=>c.toUpperCase());
+ const tile=(c,n,st,dl)=>`<span class="tl2 ${c}" style="--d:${dl}s"><i></i>${I(n)}<small>${st}</small></span>`;
+ return`<section class="q tryit ${still?'still':''}" id="n-try"><h3>Try it</h3><div class="sits" role="group" aria-label="Situation">${l.map((y,k)=>`<button type="button" class="chip" data-sc="${k}" aria-pressed="${k===i}">${esc(y.t)}</button>`).join('')}</div>
+ <div class="scene" data-k="${i}"><div class="r1">${tile('bad2',t.ic,rootN,0)}${pow(d)&&!EV[s.e].port&&!x?tile(s.peer?'ok2':'bad2','dev','Network neighbor',.2):''}</div><div class="wires ${v[0]===1?'on':''}" aria-hidden="true">${x?'<b></b>':'<b></b><b></b><b></b><b></b>'}</div><div class="r2">${(x?[0]:ALL).map((k,j)=>tile(sick(k)?'bad2':'ok2','dev',x?'Component':(d.top.some(z=>z===s.e&&EV[z].port)?`On ${C[EV[s.e].port].w} ${k+1}`:`Component ${k+1}`),.35+j*.12)).join('')}</div></div>
+ ${came(d,s)}<div class="vd v${v[0]}">${I(v[0]===3?'warn':v[0]===1?(d.type==='caused_by'?'bell':'link'):v[0]===2?'right':'x')}<div><b>${v[1]}</b><small>${v[2]}</small>${v[0]===1&&d.type==='caused_by'&&!d.up&&al(s.e)?`<small class="by">On each caused alarm: <b>Caused by</b> ${esc(EV[s.e].n)}</small>`:''}</div></div></section>`}
+const RES={group:['bell','Grouped'],link:['link','Shown together'],wait:['clock','Nothing yet']};
+const catches=d=>`<details class="more prs" id="prs" ${S.prs?'open':''}><summary>Every pair it covers <span class="faint">${d.top.length*d.bot.length}</span></summary><div class="box pr">${d.top.map(a=>`<div class="pa"><div class="ph"><span class="sd ${EV[a].sev||'nosev'}"></span><b>${esc(EV[a].n)}</b></div><ul>${d.bot.map(b=>{const r=pair(d,a,b);return`<li class="${r}"><span>${esc(EV[b].n)}</span><span class="rs">${I(RES[r][0])}${RES[r][1]}</span></li>`}).join('')}</ul></div>`).join('')}</div></details>`;
+
+/* ---------- the one form. The wizard is the same form with one part lit ---------- */
+const G=()=>[['How are they connected?','Trouble runs the way the connection does.'],['What happened upstream?','What explains the rest. Add more than one if any of them would.'],['What happened downstream?','The symptoms: what you would see on the other end.'],['Is that enough?','Leave the expression empty, or write one when one component isn’t proof.'],['What should people hear?','Try each situation and see who gets told.']];
+/* the expression step shows a shipped one, read part by part */
+const EX=d=>['Upstream power lost',[['all(related_event.powers, .down)','everything it powers stopped answering'],['&&','and'],['any(related_event.network_peers, .answers)','something else on its network still answers']]];
+const exH=d=>{const[n,l]=EX(d);return`<div class="exm"><p class="eye">Example, from ${n}</p><dl>${l.map(([c,t])=>`<div><dt><code>${esc(c)}</code></dt><dd>${t}</dd></div>`).join('')}</dl></div>`};
+const okStep=(d,i)=>[(d.sys||d.p.length>0)&&!errs(d).within,d.top.length>0,d.bot.length>0,!look(d.when).err,true][i];
+const typeQ=d=>`<div class="seg2" role="group" aria-label="Type"><button type="button" data-type="caused_by" aria-pressed="${d.type==='caused_by'}" ${d.sys?'disabled':''}>${I('group')}<span><b>Caused by</b><small>${d.sys?'Needs a connection':'Grouped, 1 message'}</small></span></button><button type="button" data-type="related_to" aria-pressed="${d.type==='related_to'}">${I('link')}<span><b>Related to</b><small>Shown together, all told</small></span></button></div>`;
+const noteH=d=>notes(d).map(n=>`<div class="note ${n[0]}">${I(n[0]==='amber'?'warn':'info')}<div>${esc(n[1])}${n[2]?`<br><button type="button" class="lk fx" data-fix="${n[3]}">${n[2]}</button>`:''}</div></div>`).join('');
+function form(){const d=S.d,g=S.g,ready=d.top.length&&d.bot.length,on=i=>g<0||g===i,q=G();
+ return`${g>=0?`<div class="say gd2"><p class="st">${g+1} of 5</p><h3 id="wh" tabindex="-1">${q[g][0]}</h3><p class="muted">${q[g][1]}</p></div>${g===3?exH(d):''}`:''}<div class="fb">
+ ${picture(d)}<div id="nts">${noteH(d)}</div>
+ ${on(4)?`<section class="q" id="n-type"><h3>What should people hear?</h3>${typeQ(d)}</section>`:''}
+ ${ready&&(g<0||g>=3)?tryIt(d):''}
+ ${g<0&&ready?`<p class="wd">${words(d)}</p>${d.top.length*d.bot.length>1?catches(d):''}
+ <section class="fld" id="n-label"><label for="f-label"><b>Name</b></label><input class="in" id="f-label" value="${esc(d.label)}"><span class="data faint" id="slug">${esc(d.name)}</span><span class="sm bad" data-e="label"></span></section>
+ <section class="fld"><label for="f-desc"><b>Description</b></label><textarea class="in" id="f-desc" rows="2">${esc(d.desc)}</textarea></section>`:''}</div>`}
+
+function sheet(){const f=S.sheet,d=S.d,sy=d.sys||d.type!=='caused_by';
+ if(f==='conn')return wrap('How are they connected?',`<ul class="evl">${Object.entries(C).map(([k,c])=>`<li><button type="button" data-p="${k}" role="checkbox" aria-checked="${!d.sys&&d.p.includes(k)}"><span class="cb">${!d.sys&&d.p.includes(k)?I('check'):''}</span>${I(c.ic)}<span><b>${c.l}</b><small>${c.up}, then ${low(c.dn)}</small></span></button></li>`).join('')}<li><button type="button" data-sys="1" role="checkbox" aria-checked="${d.sys}"><span class="cb">${d.sys?I('check'):''}</span>${I('layers')}<span><b>Same system</b><small>Neither depends on the other. Related to only</small></span></button></li></ul><footer><span class="sp"></span><button type="button" class="btn pri" data-act="unsheet">Done</button></footer>`);
+ return wrap(d.sys?(f==='top'?'One event':'The other event'):f==='top'?'Upstream event':'Downstream event',`<p class="key">${I('bell')}<b>Alarm</b>: an event that stays open until it clears. Only these can be grouped.</p><div class="srch">${I('search')}<input id="q" type="search" placeholder="Filter events" aria-label="Filter events" value="${esc(S.q)}"></div><ul class="evl" id="evl">${evList()}</ul><footer><span class="muted sm" id="cnt">${d[f].length} picked</span><span class="sp"></span><button type="button" class="btn pri" data-act="unsheet">Done</button></footer>`)}
+const wrap=(h,b)=>`<div class="shade2" data-act="unsheet"></div><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="st"><header><h2 id="st" tabindex="-1">${h}</h2><button class="btn sq" data-act="unsheet" aria-label="Close">${I('x')}</button></header>${b}</div>`;
+const evList=()=>{const q=S.q.toLowerCase(),l=S.d[S.sheet];return Object.entries(EV).filter(([k,e])=>!q||(e.n+e.t+k).toLowerCase().includes(q)).map(([k,e])=>`<li><button type="button" data-ev="${k}" role="checkbox" aria-checked="${l.includes(k)}"><span class="cb">${l.includes(k)?I('check'):''}</span><span class="grow"><b>${esc(e.n)}</b>${e.t?`<small class="cut">${esc(e.t)}</small>`:''}${e.none?`<small class="amb">${e.none}</small>`:''}</span>${e.sev?`<span class="mk">${I('bell')}Alarm</span>`:''}</button></li>`).join('')||'<li class="pad faint">No event matches.</li>'};
+
+/* ---------- the list and an opened rule ---------- */
+const mini=d=>{const t=l=>A(l.map(k=>esc(EV[k].n)),'or'),a=d.up?d.bot:d.top,b=d.up?d.top:d.bot,c=d.type==='caused_by';return`<span class="mn"><b>${t(a)}</b> <span class="muted">${c?'caused':'related to'}</span> <b>${t(b)}</b><small class="muted">${d.sys?'Same system':A(d.p.map(k=>C[k].l),'or')}${d.up?', cause is downstream':''}</small>${d.when.trim()?`<code class="lx">${esc(d.when.trim())}</code>`:''}</span>`};
+const state=r=>unready(r)?'<span class="badge amber">Not built yet</span>':`<span class="badge ${r.on?'good':''}">${r.on?'On':'Off'}</span>`;
+const list=()=>{const g={};for(const r of S.rules)(g[r.ships?r.g:'Yours']??=[]).push(r);return`<div class="lst"><div class="lh"><span class="muted">${S.rules.length} rules</span><button class="btn pri" data-act="new">${I('plus')}New rule</button></div>${Object.entries(g).sort((a,b)=>(b[0]==='Yours')-(a[0]==='Yours')).map(([h,l])=>`<div class="eye gh">${h}</div><div class="card">${l.map(r=>`<button type="button" class="lr" data-rule="${r.name}"><span class="et"><b>${esc(r.label)}</b>${state(r)}</span>${mini(r)}</button>`).join('')}</div>`).join('')}</div>`};
+const rule=()=>S.rules.find(x=>x.name===S.open);
+const view=()=>{const r=rule();return`<div class="fb"><div class="chips">${state(r)}<span class="badge">${r.ships?'Official':'Custom'}</span><span class="badge">${r.type==='caused_by'?'Caused by':'Related to'}</span></div>${S.saved?`<div class="note blue">${I('info')}<div>${S.saved}</div></div>`:''}${r.need?`<div class="note amber">${I('warn')}<div>${r.need}</div></div>`:''}<p class="ds">${esc(r.desc)}</p>${picture(r,true)}${tryIt(r)}<p class="wd">${words(r)}</p>${r.up?'<p class="sm muted">Built in. The one rule whose cause is downstream.</p>':''}</div>`};
+function render(keep){
+ const o=S.view!=='list',b=$('#dr .body'),y=b?.scrollTop||0,ys=$('.evl')?.scrollTop||0,ae=document.activeElement?.id,r=rule(),gd=S.view==='form'&&S.g>=0;
+ $('#page').innerHTML=list();$('#dr').hidden=$('#shade').hidden=!o;$('#main').inert=o;
+ if(o){$('#dr').innerHTML=`<header><h2 id="dt" tabindex="-1">${esc(S.view==='rule'?r.label:'New correlation rule')}</h2>${S.view==='form'?`<button type="button" class="lk sm sw2" data-act="${gd?'toform':'guide'}">${gd?'Show it all':'Guide me'}</button>`:''}<button class="btn sq" data-act="close" aria-label="Close">${I('x')}</button></header><div class="body">${{form,rule:view}[S.view]()}</div>${gd?`<footer>${S.g?`<button class="btn" data-act="gback"><span class="flip">${I('right')}</span>Back</button>`:''}<span class="sp"></span><button class="btn pri" id="gnext" data-act="gnext" ${okStep(S.d,S.g)?'':'disabled'}>${S.g===4?'Show it all':'Next'}${I('right')}</button></footer>`:S.view==='form'?`<footer><span class="sm muted">Saved off</span><span class="sp"></span><button class="btn pri" data-act="save">${I('plus')}Create rule</button></footer>`:r.up?'':`<footer><span class="sp"></span><button class="btn" data-act="copy">${I('copy')}Copy</button></footer>`}${S.sheet?sheet():''}`;
+  $('#dr .body').scrollTop=keep?y:0;if(keep&&$('.evl'))$('.evl').scrollTop=ys;
+  const f=keep&&ae&&$('#'+ae)||(S.sheet?$('#st'):!keep?(gd?$('#wh'):$('#dt')):null);f?.focus({preventScroll:true})}
+ if(S.view==='form')showErr()}
+function showErr(){const e=errs(S.d);$$('[data-e]').forEach(s=>s.textContent=(S.d.tried||s.dataset.e==='within')&&e[s.dataset.e]||'')}
+
+/* ---------- changes ---------- */
+function named(){const d=S.d;if(!d.auto)return;d.label=d.top.length&&d.bot.length?`${EV[d.top[0]].n} on ${low(two(d).up)}`:'';let n=slug(d.label),i=2;while(n&&S.rules.some(r=>r.name===n))n=slug(d.label)+'-'+i++;d.name=n}
+let tt;const toast=t=>{$('#toast').textContent=t;clearTimeout(tt);tt=setTimeout(()=>$('#toast').textContent='',3200)};
+const load=d=>{Object.assign(S,{d,view:'form',saved:'',sheet:'',g:-1,sc:0});named();render()};
+const jumpTo=f=>{const n=$('#n-'+f);if(!n)return;$('#dr .body').scrollTo?.({top:n.getBoundingClientRect().top-$('#dr .body').getBoundingClientRect().top+$('#dr .body').scrollTop-($('.gd2')?.offsetHeight||0)-14,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});n.classList.remove('fl');void n.offsetWidth;n.classList.add('fl')};
+const PART=['p','top','bot','when','type'];
+const ACT={new:()=>load(BLANK()),close:()=>{Object.assign(S,{view:'list',saved:'',sheet:''});render()},
+ unsheet:()=>{const f=S.sheet;S.sheet='';S.q='';render(1);$(f==='conn'?'#conn':'#add-'+f)?.focus({preventScroll:true})},
+ guide:()=>{S.g=0;render()},toform:()=>{S.g=-1;render()},gback:()=>{S.g--;render();jumpTo(PART[S.g])},
+ gnext:()=>{if(!okStep(S.d,S.g))return;if(S.g===4){S.g=-1;render();toast('The whole rule. Name it and create it.')}else{S.g++;render();jumpTo(PART[S.g])}},
+ copy:()=>{const r=structuredClone(rule());delete r.need;load({...BLANK(),...r,ships:false,on:false,name:r.name+'-copy',label:r.label+' (copy)',auto:false})},
+ save:()=>{const d=S.d;d.tried=true;const k=Object.keys(errs(d))[0];if(k){render(1);jumpTo(k==='within'?'p':k);toast('Fill in what is marked');return}if(bad(d)){toast('Fix what is marked');return}
+  const{auto,tried,...r}=d;S.rules.push({...r,ships:false,on:false});S.open=r.name;S.view='rule';S.saved='Saved, off. Turning it on shows a preview first.';render()}};
+document.addEventListener('click',ev=>{const t=ev.target.closest('[data-tip]');if(t){ev.preventDefault();showTip(t);return}hideTip();
+ if(ev.target.id==='shade'){ACT.close();return}
+ const b=ev.target.closest('button,.shade2');if(!b||b.disabled)return;const q=b.dataset,d=S.d;
+ if(q.act)return ACT[q.act]();if(q.rule){S.open=q.rule;S.view='rule';S.saved='';S.sc=0;return render()}
+ if(q.ins){const a=$('#f-when'),p=a.selectionStart??a.value.length,e=a.selectionEnd??p,t=q.ins.replace('<key>','');a.value=a.value.slice(0,p)+t+a.value.slice(e);d.when=a.value;live();a.focus({preventScroll:true});a.setSelectionRange(p+t.length,p+t.length);return}
+ if(q.sc){S.sc=+q.sc;render(1);$(`[data-sc="${q.sc}"]`)?.focus({preventScroll:true});return}
+ if(q.sheet){S.sheet=q.sheet;S.q='';return render(1)}
+ S.sc=0;
+ if(q.ev){const l=d[S.sheet],i=l.indexOf(q.ev);i<0?l.push(q.ev):l.splice(i,1);named();const y=$('#evl').scrollTop;$('#evl').innerHTML=evList();$('#evl').scrollTop=y;$('#cnt').textContent=l.length+' picked';$(`#evl [data-ev="${q.ev}"]`)?.focus({preventScroll:true});return}
+ if(q.rm){const[s,...k]=q.rm.split(':');d[s]=d[s].filter(x=>x!==k.join(':'))}
+ else if(q.p){d.sys=false;d.p=d.p.includes(q.p)?d.p.filter(x=>x!==q.p):[...d.p,q.p]}
+ else if(q.sys){d.sys=!d.sys;d.p=d.sys?[]:['ac_power'];if(d.sys)d.type='related_to'}
+ else if(q.type)d.type=q.type;else if(q.fix){if(q.fix==='rel')d.type='related_to';else d.p=[...d.p,q.fix.slice(2)]}else return;
+ named();render(1)});
+document.addEventListener('change',ev=>{const i=ev.target.id,v=ev.target.value;if(i==='f-u'){S.d.u=v;render(1)}});
+const live=()=>{const d=S.d;$('#xst').innerHTML=xst(d);$('#nts').innerHTML=noteH(d);if($('#n-try'))$('#n-try').outerHTML=tryIt(d,1);showErr()};
+document.addEventListener('input',ev=>{const i=ev.target.id,v=ev.target.value,d=S.d;
+ if(i==='q'){S.q=v;$('#evl').innerHTML=evList()}else if(i==='f-n')d.n=v.replace(/\D/g,'');else if(i==='f-when'){d.when=v;live()}else if(i==='f-desc')d.desc=v;else if(i==='f-label'){d.label=v;d.auto=!v;d.name=slug(v);$('#slug').textContent=d.name}else return;
+ if($('#dr .wd'))$('#dr .wd').innerHTML=words(d);const g=$('#gnext');if(g)g.disabled=!okStep(d,S.g);showErr()});
+document.addEventListener('toggle',ev=>{if(ev.target.id==='more')S.d.more=ev.target.open;if(ev.target.id==='prs')S.prs=ev.target.open},true);
+document.addEventListener('keydown',ev=>{if((ev.key==='Enter'||ev.key===' ')&&ev.target.getAttribute?.('role')==='button'&&ev.target.dataset.tip){ev.preventDefault();showTip(ev.target)}if(ev.key==='Escape'){if(!$('#tip').hidden)hideTip();else if(S.sheet)ACT.unsheet();else if(S.view!=='list')ACT.close()}});
+const showTip=t=>{const b=$('#tip'),r=t.getBoundingClientRect();b.textContent=t.dataset.tip;b.hidden=false;const w=b.offsetWidth,h=b.offsetHeight;b.style.left=Math.max(8,Math.min(innerWidth-w-8,r.left+r.width/2-w/2))+'px';b.style.top=(r.bottom+h+10>innerHeight?r.top-h-7:r.bottom+7)+'px'},hideTip=()=>{$('#tip').hidden=true};
+document.addEventListener('pointerover',e=>{if(e.pointerType==='touch')return;const t=e.target.closest?.('[data-tip]');t?showTip(t):hideTip()});
+document.addEventListener('scroll',hideTip,true);
+document.addEventListener('toggle',e=>{if(e.target.id==='nms')S.nm=e.target.open},true);
+const go=d=>{if(d?.v===6)S={...S,...d};render()};
+window.claude?.hot?.snapshot?.(()=>S);
+window.claude?.hot?.ready?window.claude.hot.ready(go):go(window.claude?.hot?.data);
+if(location.hostname==='x.test')window.__t={get S(){return S},render,pair,notes,words,catches,picture,tryIt,sits,judge,verdict,errs,EV,C,SHIP,BLANK,load,look,says,PL,UD};
+}
+</script></body></html>
