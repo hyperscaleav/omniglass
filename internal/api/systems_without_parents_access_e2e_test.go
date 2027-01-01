@@ -17,7 +17,7 @@ import (
 
 // systemsWithoutParentsVersion is the migration that turns every system parent
 // into a membership and drops the column (#4588).
-const systemsWithoutParentsVersion = "20270101164927"
+const systemsWithoutParentsVersion = "20270101204506"
 
 // Access to a system another system is in comes from a role on that system, or
 // on a location it is in, and from nothing else (#4588). The fleet is nested

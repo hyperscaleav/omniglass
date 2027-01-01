@@ -53,7 +53,7 @@ var Subsystems = []Cluster{
 		"property_type", "metric_type", "metric", "metric_series", "metric_declared", "metric_trend", "metric_trend_dirty", "metric_trend_mark", "metric_block", "metric_block_mark", "property",
 		// The property time-in-state rollup (#3169), the trend tier's twin.
 		"property_state_trend", "property_state_trend_dirty", "property_state_trend_end", "property_state_trend_mark",
-		"event_type", "event", "log_line", "alarm", "alarm_snooze", "severity_level", "component_event_rule", "component_event_rule_state", "component_event_rule_live", "component_event_due", "evaluation_partition_pass", "health_recompute_due", "location_health_recount_due", "alarm_root_recheck_due", "correlation_rule", "past_correlation_rule", "correlation_rule_version",
+		"event_type", "event", "log_line", "alarm", "alarm_snooze", "severity_level", "component_event_rule", "component_event_rule_state", "component_event_rule_live", "component_event_due", "evaluation_partition_pass", "health_recompute_due", "location_health_recount_due", "alarm_root_recheck_due", "correlation_rule", "past_correlation_rule", "correlation_rule_version", "correlation_link", "related_candidate", "related_state",
 		// Each change to an owner's health, kept for as long as the owner exists
 		// (#4170).
 		"health_transition",

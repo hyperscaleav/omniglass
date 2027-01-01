@@ -4481,7 +4481,7 @@ func generatedCommands() []*cobra.Command {
 					Use:     "create",
 					Short:   "Create a correlation rule",
 					Long:    "Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and whoever can open the root is told about it alone. It starts off: preview it, then switch it on. An unknown value or protocol, a when that does not compile or that reads a value reported by several parts without naming one, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install.",
-					Example: "  omniglass correlation-rule create --event <json> --name name --related-event <json> --relationship <json> --time-limit time_limit --type type",
+					Example: "  omniglass correlation-rule create --event <json> --name name --related-event <json> --time-limit time_limit --type type",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
 						path := fmt.Sprintf("/api/v1/correlation-rules")
@@ -4532,11 +4532,10 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fNamespace, "namespace", "", "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows")
 				cmd.Flags().StringVar(&fRelatedEvent, "related-event", "", "The event that explains it")
 				_ = cmd.MarkFlagRequired("related-event")
-				cmd.Flags().StringVar(&fRelationship, "relationship", "", "What joins the two events' components")
-				_ = cmd.MarkFlagRequired("relationship")
+				cmd.Flags().StringVar(&fRelationship, "relationship", "", "What joins the two events' components. A related_to rule may leave it out, which is side same_system")
 				cmd.Flags().StringVar(&fTimeLimit, "time-limit", "", "The longest time allowed between the two events, from 1m to 168h, such as 10m. An event may also be noticed up to five minutes before its cause, and never more than this")
 				_ = cmd.MarkFlagRequired("time-limit")
-				cmd.Flags().StringVar(&fType, "type", "", "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is")
+				cmd.Flags().StringVar(&fType, "type", "", "What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification")
 				_ = cmd.MarkFlagRequired("type")
 				cmd.Flags().StringVar(&fWhen, "when", "", "An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value[\"battery-charge\"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits")
 				return cmd
@@ -4683,7 +4682,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fRelatedEvent, "related-event", "", "The event that explains it (replaces it)")
 				cmd.Flags().StringVar(&fRelationship, "relationship", "", "What joins the two events' components (replaces it)")
 				cmd.Flags().StringVar(&fTimeLimit, "time-limit", "", "The longest time allowed between the two events, from 1m to 168h, such as 10m")
-				cmd.Flags().StringVar(&fType, "type", "", "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is")
+				cmd.Flags().StringVar(&fType, "type", "", "What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification")
 				cmd.Flags().StringVar(&fWhen, "when", "", "The expression that narrows what the other fields picked (empty clears it)")
 				return cmd
 			}()
@@ -4760,7 +4759,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fRelatedEvent, "related-event", "", "The event that explains it (replaces it)")
 				cmd.Flags().StringVar(&fRelationship, "relationship", "", "What joins the two events' components (replaces it)")
 				cmd.Flags().StringVar(&fTimeLimit, "time-limit", "", "The longest time allowed between the two events, from 1m to 168h, such as 10m")
-				cmd.Flags().StringVar(&fType, "type", "", "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is")
+				cmd.Flags().StringVar(&fType, "type", "", "What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification")
 				cmd.Flags().StringVar(&fWhen, "when", "", "The expression that narrows what the other fields picked (empty clears it)")
 				return cmd
 			}()
@@ -7705,7 +7704,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <name>",
 					Short:   "Delete a metric type",
-					Long:    "Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. A metric type that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on. After the rule changes, it holds for about twenty minutes more, counted from the change or from when the last open alarm from before it cleared, whichever is later. The answer says which alarms those are. Gated by metric_type:delete. metric_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
+					Long:    "Removes a custom metric type by name. Official metric types are read-only. A metric type with stored values is a 409: history is always kept, so only a type that holds none can be deleted. So is one whose open alarm comes from a rule that reads it. A metric type a calc rule writes is a 409 naming the rule. A metric type that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on. After the rule changes, it holds for about twenty minutes more, counted from the change or from when the last open alarm from before it cleared, whichever is later. The answer says which alarms those are. Gated by metric_type:delete. metric_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass metric-type delete <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -9543,7 +9542,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <name>",
 					Short:   "Delete a property",
-					Long:    "Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one relationships use as their record's key is a 409 counting them. A property that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on. After the rule changes, it holds for about twenty minutes more, counted from the change or from when the last open alarm from before it cleared, whichever is later. The answer says which alarms those are. Gated by property_type:delete. property_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
+					Long:    "Removes a custom property by name. Official properties are read-only. A property with stored values is a 409: history is always kept, so only a property that holds none can be deleted. So is one whose open alarm comes from a rule that reads it. A property a calc rule writes is a 409 naming the rule, and one relationships use as their record's key is a 409 counting them. A property that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on. After the rule changes, it holds for about twenty minutes more, counted from the change or from when the last open alarm from before it cleared, whichever is later. The answer says which alarms those are. Gated by property_type:delete. property_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass property-type delete <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {

@@ -8286,6 +8286,11 @@
       "name": "removed",
       "type": "jsonb",
       "nullable": true
+     },
+     {
+      "name": "fed_by",
+      "type": "jsonb",
+      "nullable": true
      }
     ],
     "checks": [
@@ -8806,6 +8811,76 @@
      }
     ]
    },
+   "correlation_link": {
+    "columns": [
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "rule_name",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "event_id",
+      "type": "bigint",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "event.id"
+     },
+     {
+      "name": "related_event_id",
+      "type": "bigint",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "event.id"
+     },
+     {
+      "name": "alarm_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "alarm.id"
+     },
+     {
+      "name": "related_alarm_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "alarm.id"
+     },
+     {
+      "name": "is_after",
+      "type": "boolean",
+      "nullable": false
+     },
+     {
+      "name": "gap",
+      "type": "interval",
+      "nullable": false
+     },
+     {
+      "name": "linked_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "owner_id",
+      "type": "uuid",
+      "nullable": true
+     },
+     {
+      "name": "related_owner_id",
+      "type": "uuid",
+      "nullable": true
+     }
+    ]
+   },
    "correlation_rule": {
     "columns": [
      {
@@ -8934,6 +9009,12 @@
       "type": "text",
       "nullable": false,
       "default": "'caused_by'::text"
+     },
+     {
+      "name": "linked_since",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
      }
     ],
     "checks": [
@@ -8955,7 +9036,7 @@
      },
      {
       "name": "correlation_rule_protocols_check",
-      "expr": "CHECK ((cardinality(protocols) \u003e 0))"
+      "expr": "CHECK (((side = 'same_system'::text) OR (cardinality(protocols) \u003e 0)))"
      },
      {
       "name": "correlation_rule_related_check",
@@ -8963,7 +9044,7 @@
      },
      {
       "name": "correlation_rule_side_check",
-      "expr": "CHECK ((side = ANY (ARRAY['upstream'::text, 'downstream'::text])))"
+      "expr": "CHECK (((side = ANY (ARRAY['upstream'::text, 'downstream'::text])) OR ((side = 'same_system'::text) AND (type = 'related_to'::text))))"
      },
      {
       "name": "correlation_rule_time_limit_check",
@@ -8971,7 +9052,7 @@
      },
      {
       "name": "correlation_rule_type_check",
-      "expr": "CHECK ((type = 'caused_by'::text))"
+      "expr": "CHECK ((type = ANY (ARRAY['caused_by'::text, 'related_to'::text])))"
      }
     ],
     "uniques": [
@@ -9165,6 +9246,12 @@
       "name": "record_id",
       "type": "uuid",
       "nullable": true
+     },
+     {
+      "name": "received_at",
+      "type": "timestamp with time zone",
+      "nullable": true,
+      "default": "now()"
      }
     ],
     "checks": [
@@ -10881,6 +10968,94 @@
      }
     ]
    },
+   "related_candidate": {
+    "columns": [
+     {
+      "name": "event_id",
+      "type": "bigint",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "event.id"
+     },
+     {
+      "name": "received_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     },
+     {
+      "name": "event_type",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "sample_key",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "effect",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "alarm_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "alarm.id"
+     }
+    ]
+   },
+   "related_state": {
+    "columns": [
+     {
+      "name": "only_row",
+      "type": "boolean",
+      "nullable": false,
+      "default": "true",
+      "pk": true
+     },
+     {
+      "name": "rules_version",
+      "type": "bigint",
+      "nullable": false
+     },
+     {
+      "name": "event_id",
+      "type": "bigint",
+      "nullable": false
+     }
+    ],
+    "checks": [
+     {
+      "name": "related_state_one_row",
+      "expr": "CHECK (only_row)"
+     }
+    ]
+   },
    "reserved_key": {
     "columns": [
      {
@@ -11603,6 +11778,11 @@
      },
      {
       "name": "removed",
+      "type": "jsonb",
+      "nullable": true
+     },
+     {
+      "name": "fed_by",
       "type": "jsonb",
       "nullable": true
      }
