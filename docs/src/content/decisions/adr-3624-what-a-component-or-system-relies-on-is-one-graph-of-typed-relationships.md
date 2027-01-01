@@ -114,12 +114,15 @@ refs: [3624, 3756, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875,
      403). Each unmatched record carries the `relationship_type` that would match it, the type its
      service's driver provides for that key: manages, or schedules for a booking service's room.
      Membership widens no grant until system parents come out (decision 10), when it takes over
-     access scope.
+     access scope. **Amended (#4588):** system parents are gone, and membership gives no right
+     ([ADR-4588](/developer/architecture/decisions/adr-4588/)).
   10. **Fields, not relationships.** A field says where or what something is: one value from a
       tree or list the customer keeps. Location is the one tree, from campus to room, with systems
       at its ends. Product, tags and lifecycle are fields. Type parents stay, as true inheritance.
       Instance parents come out: system parents once membership carries access scope, the tag and
       variable cascade and notification batching; component parents once runtime bays are built.
+      **Amended (#4588):** system parents are gone, and access goes by a role on the system or on a
+      location it is in ([ADR-4588](/developer/architecture/decisions/adr-4588/)).
       **Amended (#3781):** the test for fact versus relationship is [ADR-3781](/developer/architecture/decisions/adr-3781/).
   11. **One cycle check.** The relationship engine refuses a cycle in any type that inherits or
       explains, so a system cannot be a member of a system that is a member of it.
@@ -154,7 +157,8 @@ refs: [3624, 3756, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875,
   for an alarm's root still follows parents. (**Amended (#4544, 2026-12-31):** it follows memberships too.
   Inside a system are the systems that fill its slots, which are its members, the systems it is the parent of,
   and theirs, at any depth, so a cause in any of them reads as the system's own. It changes only `own` or `impacted`:
-  a child system in no slot still moves nothing in the outer one's health.) Deleting a component or a system that fills a slot ends its
+  a child system in no slot still moves nothing in the outer one's health.) (**Amended (#4588):** there
+  are no system parents, so inside a system is its members, at any depth.) Deleting a component or a system that fills a slot ends its
   fills in the same step, each audited, where it was refused before
   ([ADR-0051](/developer/architecture/decisions/adr-0051/) is amended to match).
 - **Rejected:**

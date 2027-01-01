@@ -1576,7 +1576,9 @@ func (p *PG) SystemNameTaken(ctx context.Context, name string, memberOfRef, loca
 		locationID = &loc.ID
 	}
 	var exists bool
-	if err := p.pool.QueryRow(ctx, `select exists(select 1 from system where location_id is not distinct from $1::uuid and name = $2)`, locationID, name).Scan(&exists); err != nil {
+	if err := p.pool.QueryRow(ctx, `
+		select exists(select 1 from system where location_id = $1::uuid and name = $2)
+			or ($1::uuid is null and exists(select 1 from system where location_id is null and name = $2))`, locationID, name).Scan(&exists); err != nil {
 		return false, fmt.Errorf("storage: system name taken: %w", err)
 	}
 	return exists, nil

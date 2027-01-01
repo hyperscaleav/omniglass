@@ -825,6 +825,36 @@ describe("the one form, empty", () => {
     expect(within(form).getByRole("button", { name: /create system/i })).toBeTruthy();
   });
 
+  it("offers only updatable systems under Inside system, and creates with member_of", async () => {
+    const asked: Record<string, unknown>[] = [];
+    const outer = uuidFor("ef-outer");
+    const server = await mountCreate("system", undefined, undefined, undefined, {
+      "/systems": {
+        systems: [
+          { id: outer, name: "boardroom", label: "Boardroom", location_id: uuidFor("ef-west"), parent_id: null, actions: ["update"] },
+          { id: uuidFor("ef-shut"), name: "vault", label: "Vault", location_id: uuidFor("ef-west"), parent_id: null, actions: [] },
+        ],
+      },
+      "POST /systems:renderLabel": (req: Req) => {
+        asked.push(req.body as Record<string, unknown>);
+        return { name: "boardroom-collaboration", label: "Boardroom Collaboration", rule: "global" };
+      },
+    });
+    const form = await screen.findByTestId("entity-create-form");
+    const inside = within(form).getByLabelText("Inside system");
+    await pickTree(within(form).getByLabelText("Type"), "Collaboration");
+    await expect(pickTree(inside, "Vault")).rejects.toThrow();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await pickTree(inside, "Boardroom");
+    await waitFor(() => expect(asked.at(-1)).toMatchObject({ member_of: outer }));
+    await server.settle();
+    // Held while the name is still being answered.
+    const submit = within(form).getByRole("button", { name: /create system/i });
+    await waitFor(() => expect(submit).not.toBeDisabled());
+    fireEvent.click(submit);
+    await waitFor(() => expect(vi.mocked(createSystem)).toHaveBeenLastCalledWith(expect.objectContaining({ member_of: outer })));
+  });
+
   it("prefills the placement from `under`, the explorer's create-where-you-stand", async () => {
     await mountCreate("system", uuidFor("ef-west"));
     const form = await screen.findByTestId("entity-create-form");
