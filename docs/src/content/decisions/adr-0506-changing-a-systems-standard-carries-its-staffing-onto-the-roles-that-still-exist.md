@@ -22,7 +22,9 @@ refs: [506, 504, 503]
      mismatch.
   3. **Everything else is released, and released means a member with no role.** (**Amended (#3636):**
      this holds for a component only. A system is a member only while it fills a slot, so a released
-     system stops being a member; see [relationships](/concepts/fleet/relationships/).) A role the new
+     system stops being a member; see [relationships](/concepts/fleet/relationships/).) (**Amended (#4569):** a
+     system can also be a member with no slot, [ADR-4569](/developer/architecture/decisions/adr-4569/). One
+     released here still stops being a member.) A role the new
      standard does not declare, a component that no longer fits, and an occupant past the new
      capacity all lose the assignment and keep the membership, so the component can be unbound,
      restaffed or deleted at once. Clearing the standard (a one-off system) releases every

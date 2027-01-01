@@ -31,6 +31,8 @@ refs: [3888, 4029, 3869, 3886, 861]
      has a location. Someone who may open only the inner system sees the names of the locations above it, by
      rule 2, and learns nothing new about the outer system. The place is worked out as it is read and never
      stored. The answer says `location_inherited`, so a reader can tell it from a location of its own.
+     **Amended (#4569):** this now holds for a component only. A system has only its own location, and with
+     none it is under **Not placed** ([ADR-4569](/developer/architecture/decisions/adr-4569/)).
 - **Context:** the architect, 2026-12-24. Explore put everything whose location you could not read under
   "Placed nowhere you can see", next to things that had no location at all. Someone given one system could
   not say which building it was in, and an owner who sees everything read that a system was out of sight

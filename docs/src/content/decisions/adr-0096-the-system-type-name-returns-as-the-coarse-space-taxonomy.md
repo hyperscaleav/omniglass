@@ -20,7 +20,8 @@ summary: "A nested, universally seeded **`system_type`** registry lands beside `
 
   It does **not** carry `default_tags`, the one column `component_type` has that this does not: a
   product's instances start from its type's tag set, while a system's effective tags come from the
-  platform, its location, and its own system tree, so the column would have no reader.
+  platform, its location, and its own system tree, so the column would have no reader. (**Amended (#4569):**
+  the system itself, not its tree, [ADR-4569](/developer/architecture/decisions/adr-4569/).)
 
   `standard` is untouched. The two answer different questions and both stay: the **type** is what a
   system **is**, the **standard** is the blueprint it is **built to**.

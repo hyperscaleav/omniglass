@@ -225,7 +225,7 @@ Lobby Display can't fill Table microphone, which takes a Video Bar
 
 Changing a system's standard carries each occupant onto the new standard's slot of the same name
 when it still fits, and releases the rest in one audited transaction. A released component keeps its
-membership; a released system stops being a member, since a system is a member only while it fills a slot.
+membership; a released system stops being a member, since the slot is what made it one.
 `EffectiveSlots(system)` is the one read: the standard's slots and the system's own, each with its
 guard, quorum, fillers and how many more it needs.
 
@@ -244,7 +244,7 @@ A component doing a job in a system is a **member** of it, written as a
 [membership relationship](/concepts/fleet/relationships/#membership-a-component-or-system-is-a-member-of-a-system),
 and a slot is what that membership does. Membership is many-valued: a rack DSP feeding three systems is a
 member of all three. Filling a slot creates the membership, for all but a service; giving the slot up does not end it, and a
-member with no slot is ordinary. A system is a member of another only while it fills one of its slots. `is_primary` marks the one membership that seeds the
+member with no slot is ordinary. A system can also be a member of another with no slot, and giving up a slot ends its membership. `is_primary` marks the one membership that seeds the
 [cascade](/concepts/values/cascade/#structural-multi-membership-a-component-in-n-systems) for a caller
 with no system in hand; the first membership takes it, and a partial unique index forbids a second.
 

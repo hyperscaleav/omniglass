@@ -17,11 +17,10 @@ import (
 // closest wins (#4172). The answer is worked out on every read from the
 // service_hours rows; nothing is stored on the location or system.
 //
-// For a system the order is: the system itself, the systems it sits inside
-// (nearest first), the location it is placed at and that location's parents
-// (nearest first), then the platform. A system inside another with no location
-// of its own is placed where its outer system is. A system placed nowhere
-// reaches no location and falls to the platform. A component has no assignment
+// For a system the order is: the system itself, its own location and that
+// location's parents (nearest first), then the platform. Nothing comes from a
+// system it is inside (#4569). A system with no location of its own reaches no
+// location and falls to the platform. A component has no assignment
 // of its own: it follows its primary system, else the location it is placed
 // at.
 //
