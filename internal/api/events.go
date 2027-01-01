@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -23,6 +24,8 @@ const (
 )
 
 type eventBody struct {
+	ID              string           `json:"id,omitempty" doc:"The event's id, as a link from another event names it"`
+	Related         []relatedBody    `json:"related,omitempty" doc:"What a related_to correlation rule linked this event to, newest first, at most 50, each with the rule that linked them. Only what the caller may open is listed, with no count of the rest"`
 	TS              time.Time        `json:"ts" doc:"When the occurrence happened"`
 	Key             string           `json:"key" doc:"The event_type name of the occurrence (e.g. call-started)"`
 	EventTypeID     string           `json:"event_type_id" doc:"The event_type's uuid, the stable form of key"`
@@ -100,11 +103,16 @@ func registerEventRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err := a.redactOrigins(ctx, gw, eventOriginPtrs(rows)); err != nil {
 			return nil, huma.Error500InternalServerError("read value origins")
 		}
+		related, err := a.relatedEvents(ctx, gw, rows)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("read related events")
+		}
 		out := &eventsOutput{}
 		out.Body.Component = comp.Name
 		out.Body.Events = make([]eventBody, 0, len(rows))
 		for _, e := range rows {
 			out.Body.Events = append(out.Body.Events, eventBody{
+				ID: strconv.FormatInt(e.ID, 10), Related: toRelatedBodies(related[e.ID]),
 				TS:  e.TS,
 				Key: e.Key, EventTypeID: e.EventTypeID,
 				Origin:        e.Origin,
@@ -127,6 +135,8 @@ func registerEventRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 // not flatten an embedded struct, so the embed would serve flattened JSON
 // while the published schema hid the fields, which is drift by construction.
 type systemEventBody struct {
+	ID              string           `json:"id,omitempty" doc:"The event's id, as a link from another event names it"`
+	Related         []relatedBody    `json:"related,omitempty" doc:"What a related_to correlation rule linked this event to, newest first, at most 50, each with the rule that linked them. Only what the caller may open is listed, with no count of the rest"`
 	TS              time.Time        `json:"ts" doc:"When the occurrence happened"`
 	Key             string           `json:"key" doc:"The event_type name of the occurrence (e.g. call-started)"`
 	EventTypeID     string           `json:"event_type_id" doc:"The event_type's uuid, the stable form of key"`
@@ -176,11 +186,16 @@ func registerSystemEventRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 		if err := a.redactOrigins(ctx, gw, eventOriginPtrs(rows)); err != nil {
 			return nil, huma.Error500InternalServerError("read value origins")
 		}
+		related, err := a.relatedEvents(ctx, gw, rows)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("read related events")
+		}
 		out := &systemEventsOutput{}
 		out.Body.System = sys.Name
 		out.Body.Events = make([]systemEventBody, 0, len(rows))
 		for _, e := range rows {
 			out.Body.Events = append(out.Body.Events, systemEventBody{
+				ID: strconv.FormatInt(e.ID, 10), Related: toRelatedBodies(related[e.ID]),
 				TS: e.TS, Key: e.Key, EventTypeID: e.EventTypeID, Origin: e.Origin, Instance: e.Instance,
 				Message: e.Message, Attributes: e.Attributes, Provenance: e.Provenance, Source: e.Source,
 				OwnerKind: e.OwnerKind, Owner: e.Owner, OwnerID: e.OwnerID, DerivedByRule: e.DerivedByRule, DerivedByRuleID: derefOr(e.DerivedByRuleID), AlarmID: derefOr(e.AlarmID),

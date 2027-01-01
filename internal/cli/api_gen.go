@@ -4482,7 +4482,7 @@ func generatedCommands() []*cobra.Command {
 					Use:     "create",
 					Short:   "Create a correlation rule",
 					Long:    "Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and whoever can open the root is told about it alone. It starts off: preview it, then switch it on. An unknown value or protocol, a when that does not compile or that reads a value reported by several parts without naming one, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install.",
-					Example: "  omniglass correlation-rule create --event <json> --name name --related-event <json> --relationship <json> --time-limit time_limit --type type",
+					Example: "  omniglass correlation-rule create --event <json> --name name --related-event <json> --time-limit time_limit --type type",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
 						path := fmt.Sprintf("/api/v1/correlation-rules")
@@ -4537,11 +4537,10 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fNamespace, "namespace", "", "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows")
 				cmd.Flags().StringVar(&fRelatedEvent, "related-event", "", "The event that explains it")
 				_ = cmd.MarkFlagRequired("related-event")
-				cmd.Flags().StringVar(&fRelationship, "relationship", "", "What joins the two events' components")
-				_ = cmd.MarkFlagRequired("relationship")
+				cmd.Flags().StringVar(&fRelationship, "relationship", "", "What joins the two events' components. A related_to rule may leave it out, which is side same_system")
 				cmd.Flags().StringVar(&fTimeLimit, "time-limit", "", "The longest time allowed between the two events, from 1m to 168h, such as 10m. An event may also be noticed up to five minutes before its cause, and never more than this")
 				_ = cmd.MarkFlagRequired("time-limit")
-				cmd.Flags().StringVar(&fType, "type", "", "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is")
+				cmd.Flags().StringVar(&fType, "type", "", "What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification")
 				_ = cmd.MarkFlagRequired("type")
 				cmd.Flags().StringVar(&fWhen, "when", "", "An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value[\"battery-charge\"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits")
 				return cmd
@@ -4698,7 +4697,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fRelationship, "relationship", "", "What joins the two events' components (replaces it)")
 				cmd.Flags().StringVar(&fTimeLimit, "time-limit", "", "The longest time allowed between the two events, from 1m to 168h, such as 10m")
 				cmd.Flags().BoolVar(&fTurnOffOriginal, "turn-off-original", false, "Also switch off the shipped rule this one was copied from (copy_of), in the same write, so that both are never on or off by a failure between two. It goes with a change that leaves this rule on, on a rule that is a copy (a 422 otherwise)")
-				cmd.Flags().StringVar(&fType, "type", "", "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is")
+				cmd.Flags().StringVar(&fType, "type", "", "What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification")
 				cmd.Flags().StringVar(&fWhen, "when", "", "The expression that narrows what the other fields picked (empty clears it)")
 				return cmd
 			}()
@@ -4780,7 +4779,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fRelationship, "relationship", "", "What joins the two events' components (replaces it)")
 				cmd.Flags().StringVar(&fTimeLimit, "time-limit", "", "The longest time allowed between the two events, from 1m to 168h, such as 10m")
 				cmd.Flags().BoolVar(&fTurnOffOriginal, "turn-off-original", false, "Also switch off the shipped rule this one was copied from (copy_of), in the same write, so that both are never on or off by a failure between two. It goes with a change that leaves this rule on, on a rule that is a copy (a 422 otherwise)")
-				cmd.Flags().StringVar(&fType, "type", "", "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is")
+				cmd.Flags().StringVar(&fType, "type", "", "What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification")
 				cmd.Flags().StringVar(&fWhen, "when", "", "The expression that narrows what the other fields picked (empty clears it)")
 				return cmd
 			}()

@@ -49,6 +49,8 @@ refs: [4197, 4174, 4229, 3638, 3759]
       keeps no history, so the preview says when a rule goes along one.
   11. **A rule has a `type` in place of the `cause` switch.** The architect ruled it on 2026-12-30. `caused_by` is the only
       one so far, and any other is refused by name. No release had the switch, so nothing reads the old key.
+      **Amended (#4198):** `related_to` is now a second type
+      ([ADR-4198](/developer/architecture/decisions/adr-4198/)).
 - **Context:** a rule is one list for the whole platform, so one bad rule can silence many alarms at once. The architect
   ruled on 2026-12-30 that both ways of changing a rule, on and off, leave the open alarms alone.
 - **Rejected:** a row for every version of a rule, with each alarm naming its version, since most changes happen while a

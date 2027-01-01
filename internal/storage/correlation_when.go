@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -44,7 +45,56 @@ type correlationWhens struct {
 }
 
 // any reports whether a rule has a when, so that the statements read for them.
-func (w *correlationWhens) any() bool { return w != nil && len(w.of) > 0 }
+func (w *correlationWhens) any() bool { return w != nil && (len(w.of) > 0 || len(w.saves) > 0) }
+
+// savedKeys is the keys whose alarms have values saved as they open.
+func (w *correlationWhens) savedKeys() []string {
+	if w == nil {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(w.saves))
+}
+
+// withRelatedSaves adds the values the whens of the related_to rules read of an
+// alarm, so that they are saved as it opens, like any other. Those rules are not
+// the chooser's: nothing else of them is kept here.
+func withRelatedSaves(ctx context.Context, q querier, w *correlationWhens) (*correlationWhens, error) {
+	rows, err := q.Query(ctx, `select event_sample_key, related_sample_key, "when" from correlation_rule where enabled and type = 'related_to' and "when" <> ''`)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read the related_to rules with a when: %w", err)
+	}
+	var event, related, text string
+	var all [][3]string
+	if _, err := pgx.ForEachRow(rows, []any{&event, &related, &text}, func() error { all = append(all, [3]string{event, related, text}); return nil }); err != nil {
+		return nil, fmt.Errorf("storage: read the related_to rules with a when: %w", err)
+	}
+	for _, r := range all {
+		compiled, err := compiledWhen(ctx, q, r[2])
+		if err != nil {
+			continue // the matching pass says which rule it is
+		}
+		for _, read := range compiled.Reads() {
+			key := r[0]
+			if read.Side == rules.SideRelatedEvent {
+				key = r[1]
+			}
+			if key == "" {
+				continue
+			}
+			if w == nil {
+				w = &correlationWhens{}
+			}
+			if w.saves == nil {
+				w.saves = map[string][]rules.CorrelationRead{}
+			}
+			read.Side = ""
+			if !slices.Contains(w.saves[key], read) {
+				w.saves[key] = append(w.saves[key], read)
+			}
+		}
+	}
+	return w, nil
+}
 
 // newCorrelationWhens compiles the whens in texts, those of the forms of rs. One
 // that no longer compiles, since a value it names was removed, never holds.

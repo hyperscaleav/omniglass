@@ -84,6 +84,8 @@ type Store interface {
 	RecordListedExecution(ctx context.Context, name string, commandID int64, execErr, reply string, unanswered bool) error
 	OpenCommandRuns(ctx context.Context, name string) ([]storage.CommandRun, error)
 	SweepCommandSettlements(ctx context.Context) error
+	// LinkRelated makes the links of the related_to correlation rules (#4198).
+	LinkRelated(ctx context.Context) error
 	// SweepEventRules acts on event rule streaks held for their sustain.
 	SweepEventRules(ctx context.Context, now time.Time) error
 	// ReconcileEventRules heals rule state that disagrees with a series'

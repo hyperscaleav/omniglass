@@ -143,7 +143,7 @@ func (s *ruleSet) with(ctx context.Context, q querier, before, after *Correlatio
 			delete(texts, formOf(r))
 		}
 	}
-	if after != nil && after.Enabled {
+	if after.groups() {
 		r := chooserRule(after)
 		out = append(out, r)
 		if after.When != "" {

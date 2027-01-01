@@ -110,7 +110,7 @@ Shows what a change to a correlation rule would do, writing nothing: a saved rul
 | `relationship` | object | no |  |
 | `time_limit` | string | no | The longest time allowed between the two events, from 1m to 168h, such as 10m |
 | `turn_off_original` | boolean | no | Also switch off the shipped rule this one was copied from (copy_of), in the same write, so that both are never on or off by a failure between two. It goes with a change that leaves this rule on, on a rule that is a copy (a 422 otherwise) |
-| `type` | string | no | What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is |
+| `type` | string | no | What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification |
 | `when` | string | no | The expression that narrows what the other fields picked (empty clears it) |
 
 ## `list-event-type`
