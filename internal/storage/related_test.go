@@ -466,8 +466,10 @@ func TestWhatEachTypeOfRuleMayName(t *testing.T) {
 		change func(*storage.CorrelationRuleSpec)
 		says   string
 	}{
-		"an event type in caused_by":  {func(s *storage.CorrelationRuleSpec) { s.Related.CorrelationEvent = firmwareEvent }, "Use type related_to"},
-		"same_system in caused_by":    {func(s *storage.CorrelationRuleSpec) { s.Relationship = storage.CorrelationRelationship{Side: "same_system"} }, "takes a connection"},
+		"an event type in caused_by": {func(s *storage.CorrelationRuleSpec) { s.Related.CorrelationEvent = firmwareEvent }, "Use type related_to"},
+		"same_system in caused_by": {func(s *storage.CorrelationRuleSpec) {
+			s.Relationship = storage.CorrelationRelationship{Side: "same_system"}
+		}, "takes a connection"},
 		"no relationship in caused_by": {func(s *storage.CorrelationRuleSpec) { s.Relationship = storage.CorrelationRelationship{} }, "side"},
 		"both names": {func(s *storage.CorrelationRuleSpec) {
 			s.Type, s.Event = storage.CorrelationRelatedTo, storage.CorrelationEvent{SampleKey: correlate.SignalKey, EventType: "button-pressed"}

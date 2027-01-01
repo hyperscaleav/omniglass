@@ -8806,6 +8806,66 @@
      }
     ]
    },
+   "correlation_link": {
+    "columns": [
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "rule_name",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "event_id",
+      "type": "bigint",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "event.id"
+     },
+     {
+      "name": "related_event_id",
+      "type": "bigint",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "event.id"
+     },
+     {
+      "name": "alarm_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "alarm.id"
+     },
+     {
+      "name": "related_alarm_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "alarm.id"
+     },
+     {
+      "name": "is_after",
+      "type": "boolean",
+      "nullable": false
+     },
+     {
+      "name": "gap",
+      "type": "interval",
+      "nullable": false
+     },
+     {
+      "name": "linked_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ]
+   },
    "correlation_rule": {
     "columns": [
      {
@@ -10883,6 +10943,94 @@
      }
     ]
    },
+   "related_candidate": {
+    "columns": [
+     {
+      "name": "event_id",
+      "type": "bigint",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "event.id"
+     },
+     {
+      "name": "received_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     },
+     {
+      "name": "event_type",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "sample_key",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "effect",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "alarm_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "alarm.id"
+     }
+    ]
+   },
+   "related_state": {
+    "columns": [
+     {
+      "name": "only_row",
+      "type": "boolean",
+      "nullable": false,
+      "default": "true",
+      "pk": true
+     },
+     {
+      "name": "rules_version",
+      "type": "bigint",
+      "nullable": false
+     },
+     {
+      "name": "event_id",
+      "type": "bigint",
+      "nullable": false
+     }
+    ],
+    "checks": [
+     {
+      "name": "related_state_one_row",
+      "expr": "CHECK (only_row)"
+     }
+    ]
+   },
    "reserved_key": {
     "columns": [
      {
@@ -12325,156 +12473,6 @@
      {
       "name": "value_lost_type_arc_check",
       "expr": "CHECK ((num_nonnulls(metric_type_id, property_type_id) = 1))"
-     }
-    ]
-   }
-  },
-  "unclustered": {
-   "correlation_link": {
-    "columns": [
-     {
-      "name": "rule_id",
-      "type": "uuid",
-      "nullable": false,
-      "pk": true
-     },
-     {
-      "name": "rule_name",
-      "type": "text",
-      "nullable": false
-     },
-     {
-      "name": "event_id",
-      "type": "bigint",
-      "nullable": false,
-      "pk": true,
-      "fk": true,
-      "fk_target": "event.id"
-     },
-     {
-      "name": "related_event_id",
-      "type": "bigint",
-      "nullable": false,
-      "fk": true,
-      "fk_target": "event.id"
-     },
-     {
-      "name": "alarm_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "alarm.id"
-     },
-     {
-      "name": "related_alarm_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "alarm.id"
-     },
-     {
-      "name": "is_after",
-      "type": "boolean",
-      "nullable": false
-     },
-     {
-      "name": "gap",
-      "type": "interval",
-      "nullable": false
-     },
-     {
-      "name": "linked_at",
-      "type": "timestamp with time zone",
-      "nullable": false,
-      "default": "now()"
-     }
-    ]
-   },
-   "related_candidate": {
-    "columns": [
-     {
-      "name": "event_id",
-      "type": "bigint",
-      "nullable": false,
-      "pk": true,
-      "fk": true,
-      "fk_target": "event.id"
-     },
-     {
-      "name": "received_at",
-      "type": "timestamp with time zone",
-      "nullable": false
-     },
-     {
-      "name": "event_type",
-      "type": "text",
-      "nullable": false
-     },
-     {
-      "name": "sample_key",
-      "type": "text",
-      "nullable": false,
-      "default": "''::text"
-     },
-     {
-      "name": "effect",
-      "type": "text",
-      "nullable": false,
-      "default": "''::text"
-     },
-     {
-      "name": "instance",
-      "type": "text",
-      "nullable": false,
-      "default": "''::text"
-     },
-     {
-      "name": "component_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "component.id"
-     },
-     {
-      "name": "system_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "system.id"
-     },
-     {
-      "name": "alarm_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "alarm.id"
-     }
-    ]
-   },
-   "related_state": {
-    "columns": [
-     {
-      "name": "only_row",
-      "type": "boolean",
-      "nullable": false,
-      "default": "true",
-      "pk": true
-     },
-     {
-      "name": "rules_version",
-      "type": "bigint",
-      "nullable": false
-     },
-     {
-      "name": "event_id",
-      "type": "bigint",
-      "nullable": false
-     }
-    ],
-    "checks": [
-     {
-      "name": "related_state_one_row",
-      "expr": "CHECK (only_row)"
      }
     ]
    }
