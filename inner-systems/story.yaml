@@ -1,0 +1,16 @@
+title: Put a system in another with no slot
+steps:
+  - goto: /systems/hq-auditorium-1?tab=configure&edit=1
+    caption: Open the auditorium system's Configure tab
+  - type: { target: '[aria-label="System to add"]', text: Signage }
+    caption: Search for the signage system
+  - click: '[role="option"] >> nth=0'
+    caption: Pick it
+  - click: { role: button, name: Add system }
+    caption: Add it with no slot
+  - wait: { selector: '[data-testid="no-slot-systems"] a' }
+    caption: Signage is listed, and does not affect the hall's health
+  - click: { role: button, name: Move to... }
+    caption: Now start moving the hall
+  - wait: { text: "Systems inside it stay where they are: Signage." }
+    caption: Signage stays put unless you tick Move them too
