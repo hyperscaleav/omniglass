@@ -68,22 +68,6 @@ BEGIN
 END
 $$;
 
--- The audit history of a rule reads in the shape a rule has now.
-CREATE OR REPLACE FUNCTION pg_temp.listed_rule(image jsonb) RETURNS jsonb LANGUAGE sql AS $f$
-  SELECT CASE WHEN jsonb_typeof(image->'event') = 'object' AND jsonb_typeof(image->'related_event') = 'object' THEN
-    image || jsonb_build_object(
-      'event', jsonb_build_array((image->'event') || CASE WHEN image->'relationship'->>'side' = 'downstream' AND (image->'relationship'->>'same_port')::boolean
-        THEN '{"same_port": true}'::jsonb ELSE '{}'::jsonb END),
-      'related_event', jsonb_build_array((image->'related_event') || CASE WHEN image->'relationship'->>'side' IS DISTINCT FROM 'downstream' AND (image->'relationship'->>'same_port')::boolean
-        THEN '{"same_port": true}'::jsonb ELSE '{}'::jsonb END),
-      'relationship', (image->'relationship') - 'same_port')
-    ELSE image END
-$f$;
-UPDATE public.audit_log SET old = pg_temp.listed_rule(old), new = pg_temp.listed_rule(new)
-  WHERE resource = 'correlation_rule'
-    AND (jsonb_typeof(old->'event') = 'object' OR jsonb_typeof(new->'event') = 'object');
-DROP FUNCTION pg_temp.listed_rule(jsonb);
-
 ALTER TABLE public.correlation_rule
     ALTER COLUMN events SET NOT NULL,
     ALTER COLUMN related_events SET NOT NULL,

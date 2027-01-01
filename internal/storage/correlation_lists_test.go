@@ -205,8 +205,8 @@ func TestARelatedRuleReadsEveryEntry(t *testing.T) {
 
 const listsVersion = "20270101194402"
 
-// Saved rules, their earlier forms, the alarms they grouped and their audit
-// history are carried into the lists.
+// Saved rules, their earlier forms and the alarms they grouped are carried into
+// the lists.
 func TestTheUpgradeCarriesRulesIntoLists(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -275,5 +275,6 @@ func TestTheUpgradeCarriesRulesIntoLists(t *testing.T) {
 		`[{"sample_key": "signal-state"}] [{"same_port": true, "sample_key": "link-state"}]`)
 	same(t, "alarms", textRows(t, conn, `select message || ' ' || coalesce(cause_event_key || ' ' || cause_related_key, 'no pair') from alarm where cause_alarm_id is not null order by message`),
 		"changed no pair", "current endpoint-reachable link-state", "earlier signal-state link-state", "moved no pair")
-	same(t, "audit history", textRows(t, conn, `select (new = '{"event": [{"sample_key": "link-state", "same_port": true}], "related_event": [{"sample_key": "endpoint-reachable", "caused": true}], "relationship": {"side": "downstream", "protocols": ["network"]}}')::text from audit_log where resource = 'correlation_rule'`), "true")
+	// The audit history is a record of what was written: the upgrade leaves it.
+	same(t, "audit history", textRows(t, conn, `select (new = '{"event": {"sample_key": "link-state"}, "related_event": {"sample_key": "endpoint-reachable", "caused": true}, "relationship": {"side": "downstream", "protocols": ["network"], "same_port": true}}')::text from audit_log where resource = 'correlation_rule'`), "true")
 }
