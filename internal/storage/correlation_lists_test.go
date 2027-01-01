@@ -9,6 +9,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/correlate"
 	"github.com/hyperscaleav/omniglass/internal/migrate"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
@@ -219,6 +220,11 @@ func TestTheUpgradeCarriesRulesIntoLists(t *testing.T) {
 	}
 	t.Cleanup(gw.Close)
 	if err := seed.Run(t.Context(), gw); err != nil {
+		t.Fatal(err)
+	}
+	// No shipped alarm rule reads a signal.
+	if _, err := gw.CreateEventRule(t.Context(), "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "no-signal", SampleKey: correlate.SignalKey,
+		Fire: criteria("eq", "absent"), Clear: ptrCriteria(criteria("eq", "present")), Severity: "high"}, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrate.RollbackBelow(dsn, listsVersion); err != nil {
