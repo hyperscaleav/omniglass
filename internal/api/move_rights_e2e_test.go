@@ -66,7 +66,7 @@ func (r *moveRights) location(name, kind, parent string) {
 
 func (r *moveRights) system(name, location, parent string) {
 	r.c.t.Helper()
-	r.make("/systems", name, map[string]any{"location": location, "parent": parent})
+	r.make("/systems", name, map[string]any{"location": location, "member_of": parent})
 }
 
 func (r *moveRights) component(name, location, parent, system string) {
@@ -152,18 +152,15 @@ func TestMovingASystemNeedsTheRightsHeldInItsNewPlace(t *testing.T) {
 	r.system("room", "", "")
 	r.system("suite", "", "")
 	under := r.user("under", r.at("deploy", "system", "room"), r.at("admin", "system", "suite"))
-	r.refused(under, http.MethodPost, "/systems/room:move", to("parent", "suite"), "/systems/room")
 	r.c.do(under, http.MethodDelete, "/systems/room", nil, http.StatusForbidden)
 
-	// To a location: what counts is what comes along, here a component with no
-	// location of its own in a system inside the one that moves.
+	// To a location: a role held there that says more than the one held on the
+	// system is a right the move would hand over.
 	r.system("wing", "", "")
-	r.system("closet", "", "wing")
-	r.component("amp", "", "", "closet")
-	for _, role := range []string{"viewer", "deploy", "operator", "admin"} {
+	r.component("amp", "", "", "wing")
+	for _, role := range []string{"operator", "admin"} {
 		tok := r.user("to-"+role, r.at("deploy", "system", "wing"), r.at(role, "location", "there"))
 		r.refused(tok, http.MethodPost, "/systems/wing:move", to("location", "there-b"), "/systems/wing")
-		r.c.do(tok, http.MethodGet, "/components/amp", nil, http.StatusNotFound)
 	}
 }
 
@@ -266,7 +263,7 @@ func TestAMoveThatAddsNoRightIsAllowed(t *testing.T) {
 	move(tech, "/systems/room", "location", "here-b")
 	// The same role at both ends.
 	both := r.user("both", r.at("deploy", "system", "room"), r.at("deploy", "system", "suite"), r.at("deploy", "location", "here"))
-	move(both, "/systems/room", "parent", "suite")
+	move(both, "/systems/room", "location", "here-c")
 	// More rights at the end it leaves.
 	down := r.user("down", r.at("admin", "component", "amp"), r.at("admin", "component", "rack"), r.at("admin", "system", "room"), r.at("viewer", "location", "there"))
 	move(down, "/components/amp", "location", "there-b")
