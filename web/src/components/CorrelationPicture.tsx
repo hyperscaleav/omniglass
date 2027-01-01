@@ -32,7 +32,7 @@ export const TERMS = {
   upstream: "The thing a relationship starts from, which the other end depends on, such as the PDU that feeds a display.",
   downstream: "The thing a relationship points to, which depends on where it starts, such as the display a PDU feeds.",
   component: "One managed piece of equipment or service, an instance of a product, placed at a location and usually a member of a system.",
-  connection: "A relationship type for one cable or link between two components, such as a power cord from a PDU's outlet or a network link from a switch's port, and what it carries.",
+  relationship: "How two things in the fleet are joined, such as a UCC platform that manages a system.",
   "root alarm": "An alarm that caused others; people are told about it alone.",
   "caused alarm": "An alarm that a root alarm caused, as a correlation rule says. It is kept as its own alarm, grouped under the root, and its notifications are held back while it is one.",
 } as const;
@@ -40,7 +40,7 @@ export const TERMS = {
 export const PICTURE_HINTS = {
   root: "Which box holds the cause. Downstream is for a port: it only notices that the component plugged into it has died.",
   within: "The longest time between the two events, from 1 minute to 168 hours.",
-  connection: `${TERMS.connection} Any one of those picked will do.`,
+  relationship: `${TERMS.relationship} A connection is one kind of relationship. Any one of those picked will do.`,
   port: "Fits only when the event is about the very outlet or port the connection comes from.",
   outage: "Fits only when the event's alarm is an outage, not when it only degrades its component.",
   caused: "With the root alarm downstream, it must itself have a cause of its own.",
@@ -266,8 +266,8 @@ function Wire(p: Shared): JSX.Element {
       >
         <fieldset class="flex flex-col gap-1.5">
           <legend class="mb-1.5 flex items-center gap-1.5 text-[12px] font-medium text-base-content/70">
-            Connection
-            <InfoTip label="connection" text={PICTURE_HINTS.connection} />
+            Relationship
+            <InfoTip label="relationship" text={PICTURE_HINTS.relationship} />
           </legend>
           <div class="flex flex-wrap gap-1.5">
             <For each={held()}>

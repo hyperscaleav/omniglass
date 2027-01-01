@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
+import { PICTURE_HINTS } from "../components/CorrelationPicture";
 import { screen, waitFor, fireEvent, within, renderRoutes } from "../testing/render";
 import CorrelationRules from "./CorrelationRules";
 import { uuidFor } from "../lib/testids";
@@ -284,6 +285,14 @@ describe("the new rule form", () => {
     const picture = within(form).getByTestId("correlation-picture");
     // The type stands above the picture.
     expect(within(form).getByRole("radio", { name: "Caused by" }).compareDocumentPosition(picture) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("calls what joins the boxes the relationship, and says a connection is one kind", async () => {
+    const { form } = await open();
+    const group = within(form).getByRole("group", { name: /^Relationship/ });
+    expect(within(group).getByRole("checkbox", { name: "Host" })).toBeTruthy();
+    expect(within(group).queryByRole("checkbox", { name: "Same system" })).toBeNull();
+    expect(PICTURE_HINTS.relationship).toContain("A connection is one kind of relationship.");
   });
 
   it("shows nothing of Caused by on a Related to rule", async () => {
