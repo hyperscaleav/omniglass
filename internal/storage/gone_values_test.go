@@ -330,3 +330,46 @@ func TestOneHeldComponentDoesNotStopTheOthers(t *testing.T) {
 	r.settled()
 	r.wantOpen("free again", 0)
 }
+
+// A table row the latest read did not list is missing, not gone: a driver edit
+// that takes something else away leaves its alarm as it is.
+func TestAMissingTableRowIsNotGone(t *testing.T) {
+	t.Parallel()
+	r := newTableRig(t)
+	r.read(t, map[string]float64{"f1": 100, "f2": 1500}, "f1", "f2")
+	_, err := r.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "trouble", DataType: "float"})
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(err)
+	_, err = r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{ComponentRead: all, Name: "trouble", OwnerKind: rules.OwnerComponent,
+		Inputs: []rules.CalcInput{{Alias: "n", Key: "fan-speed", Instance: "f2"}}, Reduce: rules.CalcReduce{Expr: "max(n) > 50 ? 1.0 : 0.0"}, OutputKey: "trouble"}, all)
+	must(err)
+	_, err = r.gw.BindCalcRuleUnfit(r.ctx, "component", "trouble", storage.CalcRulePoint{Component: "rack-t"}, storage.CalcRuleOverrides{})
+	must(err)
+	_, err = r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "in-trouble", SampleKey: "trouble", Fire: exprCriteria("value > 0"), Severity: "high", FireEventType: "rule-fired"}, all)
+	must(err)
+	bindComponents(t, r.gw, "in-trouble", "rack-t")
+	wantOpen := func(when string) {
+		t.Helper()
+		for range 3 {
+			must(r.gw.SettleRecordValues(r.ctx))
+			_, err := r.gw.CalcTick(r.ctx)
+			must(err)
+		}
+		if got := r.count(t, `select count(*) from alarm where cleared_at is null and component_id = $1::uuid`); got != 1 {
+			t.Errorf("%s: %d open alarms, want 1", when, got)
+		}
+	}
+	wantOpen("read")
+	r.read(t, map[string]float64{"f1": 100}, "f1")
+	wantOpen("the row is missing")
+	_, err = r.gw.UpdateDriver(r.ctx, "", r.drv.ID, storage.DriverPatch{Spec: []byte(`{"version":1,"transport":"http","inputs":[{"name":"host","kind":"string","required":true}],
+		"polls":[{"name":"fans","schedule":{"every":"30s"},"request":{"path":"/fans"},"records":"fans","row":"fan","instance":{"jsonpath":"id"},"emits":[{"name":"fan-speed","extract":{"jsonpath":"rpm"}}]},
+		{"name":"other","schedule":{"every":"30s"},"request":{"path":"/o"},"emits":[{"name":"participant-count","extract":{"jsonpath":"n"}}]}]}`)})
+	must(err)
+	wantOpen("the driver reads one more value")
+}

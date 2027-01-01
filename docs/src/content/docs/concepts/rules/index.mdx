@@ -51,8 +51,9 @@ in, is evaluated again the moment the link is made.
 - **A calculated value or a system alarm can stay when its last input is gone**, such as a port or an outlet
   that is removed ([#4548](https://github.com/hyperscaleav/omniglass/issues/4548)) or the only component behind a
   system alarm ([#4546](https://github.com/hyperscaleav/omniglass/issues/4546)).
-- **A calculated value can still use a deleted endpoint's reading** when another source has an older one for the
-  same value ([#4583](https://github.com/hyperscaleav/omniglass/issues/4583)).
+- **Some values from a deleted endpoint are still counted**: a system's own value that a service reported, and,
+  in a calculated value, a reading newer than another source's
+  ([#4583](https://github.com/hyperscaleav/omniglass/issues/4583)).
 - **Only some rules notice a property that a person sets by hand**
   ([#4549](https://github.com/hyperscaleav/omniglass/issues/4549)).
 - **Deleting a metric type cuts off its stored history and leaves its alarms open**
