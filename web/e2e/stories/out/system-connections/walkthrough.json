@@ -1,0 +1,92 @@
+{
+  "id": "system-connections",
+  "title": "Wire one system differently from its standard",
+  "description": "A system changes a port, drops a connection, and goes back to its standard.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "This system got two power cords from its standard",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "wait",
+      "caption": "Both read From the standard",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "click",
+      "caption": "Here the display is on another outlet",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "click",
+      "caption": "The standard says outlet 2",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "press",
+      "caption": "Clear it",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "type",
+      "caption": "Type the outlet it really uses",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "click",
+      "caption": "The cord moves to outlet 3",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "wait",
+      "caption": "It reads Changed here, with what the standard says",
+      "still": "step-08.png"
+    },
+    {
+      "n": 9,
+      "kind": "click",
+      "caption": "And the codec has no cord from this PDU",
+      "still": "step-09.png"
+    },
+    {
+      "n": 10,
+      "kind": "click",
+      "caption": "Confirm it",
+      "still": "step-10.png"
+    },
+    {
+      "n": 11,
+      "kind": "wait",
+      "caption": "The line stays listed as Not wired here",
+      "still": "step-11.png"
+    },
+    {
+      "n": 12,
+      "kind": "click",
+      "caption": "Changed our mind, so use the standard",
+      "still": "step-12.png"
+    },
+    {
+      "n": 13,
+      "kind": "wait",
+      "caption": "The cord is back, from the standard",
+      "still": "step-13.png"
+    }
+  ],
+  "poster": "step-13.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 60.3,
+    "bytes": 559914,
+    "previewBytes": 532414
+  }
+}
