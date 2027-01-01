@@ -67,6 +67,26 @@ Full text:
 [labels and the board](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/labels.md),
 [release and CI](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/release-ci.md).
 
+## Security findings
+
+A security hole found while working on Omniglass follows one rule, for people and agents alike. The
+rule covers a hole in `main` or in a released version. A hole that exists only in a pull request that
+has not merged is a review finding: the review explains it in full, so its author can fix it.
+
+1. **Report:** file it in the project's private security tracker if a maintainer gave you its address.
+   Otherwise use the
+   [private report form](https://github.com/hyperscaleav/omniglass/security/advisories/new).
+   Never put its details in a public issue, pull request, commit or chat. Elsewhere, say at most that
+   a finding exists.
+2. **Fix:** use a small pull request of its own, with wording that does not reveal the hole.
+3. **Advisory:** publish one only when a released version is affected and someone outside the
+   project is running it.
+
+If you can reach neither, say only that a finding exists, and ask a maintainer for a private way to
+pass it on. A review comment, a pull request body and a CI log are all public. Someone who is not
+working on the project uses the report form, as the
+[security policy](https://github.com/hyperscaleav/omniglass/blob/main/SECURITY.md) says.
+
 ## Your environment
 
 - [The lab](/developer/contributing/lab/): a working Omniglass with a simulated fleet, on Docker.
