@@ -22,7 +22,10 @@ refs: [4578, 4174, 4197]
      point 6. That point keeps a value from changing what a rule said of an alarm. Here what other components show is
      the thing being asked, and it arrives after the alarm opens. They are read once for a whole check, only when a rule
      that reads a list can apply, and never for an alarm that has closed: a preview of those counts them as not saved.
-  6. **A caller is told no rule** when the reason was read off a component they may not open.
+  6. **A component is not put down to lost network on one it powers.** A switch on a PDU that carries the PDU's
+     network is not why the PDU stopped: the PDU is the root, whichever opens first, while a rule about power fits
+     the switch. This narrows ADR-4174 point 8, which gives a loop to the alarm that opened first.
+  7. **A caller is told no rule** when the reason was read off a component they may not open.
 - **Context:** a PDU that lost power and a PDU that lost its network both stop answering, and so does what they power. The
   one rule that spoke of power claimed it whenever the PDU and the display were both down.
 - **Rejected:** each scenario of #4578 was run, in every order the alarms can open, against other forms.

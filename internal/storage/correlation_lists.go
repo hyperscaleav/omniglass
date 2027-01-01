@@ -2,7 +2,6 @@ package storage
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -262,9 +261,6 @@ func (p *PG) sharpenReasons(ctx context.Context, now time.Time) error {
 		return err
 	}
 	round, _, err := p.readRound(ctx, tx, due, false, retryWait)
-	if errors.Is(err, errNotCorrelated) {
-		return err
-	}
 	if err != nil {
 		return err
 	}

@@ -35,8 +35,10 @@ func TestNobodyIsToldTwiceOfAnIncludedAlarmThatComesApart(t *testing.T) {
 		return p
 	}
 
-	if _, err := f.gw.UpdateCorrelationRule(f.ctx, "", "upstream-power-lost", storage.CorrelationRulePatch{Enabled: new(false)}, storage.CorrelationInclude{}, f.all); err != nil {
-		t.Fatal(err)
+	for _, rule := range []string{"upstream-power-lost", "upstream-down"} {
+		if _, err := f.gw.UpdateCorrelationRule(f.ctx, "", rule, storage.CorrelationRulePatch{Enabled: new(false)}, storage.CorrelationInclude{}, f.all); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	// display-1 opens on its own and is taken in by the rule, display-2 opens under it.

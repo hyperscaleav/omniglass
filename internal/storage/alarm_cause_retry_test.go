@@ -355,18 +355,16 @@ func TestChecksRunAgainAreJudgedInTheOrderTheAlarmsOpened(t *testing.T) {
 	t.Parallel()
 	for _, switchOpenedFirst := range []bool{true, false} {
 		r := newCauseRig(t)
-		// The switch is powered by a strip whose network port is on the switch.
+		// A loop of a host link and a network link: which is the root is told by
+		// the order they opened in alone. (A loop through a power cord is not
+		// such a one: the component that gives the power is the root, ADR-4578.)
 		pdu, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "pdu-1"}, r.all, r.all, r.all, r.all, r.all)
 		if err != nil {
 			t.Fatal(err)
 		}
 		r.comps["pdu-1"] = pdu.ID
-		for _, l := range []struct{ dep, up, kind string }{{"switch-1", "pdu-1", connection.KindPowerCord}, {"pdu-1", "switch-1", connection.KindNetworkLink}} {
-			port := ""
-			if l.kind == connection.KindPowerCord {
-				port = "1"
-			}
-			if _, err := storagetest.Connect(r.ctx, r.gw, "", l.dep, storagetest.Link{Upstream: l.up, Kind: l.kind, Port: port}, r.all); err != nil {
+		for _, l := range []struct{ dep, up, kind string }{{"switch-1", "pdu-1", storage.DependencyHost}, {"pdu-1", "switch-1", connection.KindNetworkLink}} {
+			if _, err := storagetest.Connect(r.ctx, r.gw, "", l.dep, storagetest.Link{Upstream: l.up, Kind: l.kind}, r.all); err != nil {
 				t.Fatal(err)
 			}
 		}

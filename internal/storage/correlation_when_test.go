@@ -54,6 +54,7 @@ func (r *causeRig) cameras(t *testing.T, charge map[string]float64) {
 		}
 	}
 	r.enable(t, "upstream-power-lost", false)
+	r.enable(t, "upstream-down", false)
 }
 
 func (r *causeRig) charge(t *testing.T, comp, instance string, c float64) {
@@ -361,7 +362,7 @@ func TestAPreviewListsWhatHappens(t *testing.T) {
 		rule := powerRule(onBattery)
 		rule.Name = pre + "rule"
 		rule.Relationship.Protocols = []string{"ac_power", "network"}
-		for _, shipped := range []string{"upstream-power-lost", "upstream-network-lost"} {
+		for _, shipped := range []string{"upstream-power-lost", "upstream-down", "upstream-network-lost"} {
 			r.enable(t, shipped, seed%2 == 0)
 		}
 		r.own(t, rule)

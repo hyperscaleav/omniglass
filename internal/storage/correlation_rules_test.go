@@ -83,9 +83,9 @@ func TestATimeLimitSaysHowLongAfterItsCauseAnAlarmMayCome(t *testing.T) {
 			if got.Caused() != c.caused || told == c.caused {
 				t.Fatalf("the display's alarm: caused %v, people told %v, want caused %v and told %v", got.Caused(), told, c.caused, !c.caused)
 			}
-			if c.caused && (got.Cause == nil || got.Cause.AlarmID != pdu.ID || got.Cause.ComponentName != "pdu-1" || got.Cause.RuleName != "upstream-power-lost" ||
+			if c.caused && (got.Cause == nil || got.Cause.AlarmID != pdu.ID || got.Cause.ComponentName != "pdu-1" || got.Cause.RuleName != "upstream-down" ||
 				got.Cause.ViaName != "pdu-1" || got.Cause.Protocol != "ac_power" || got.Cause.Port != "1") {
-				t.Errorf("its cause = %+v, want pdu-1's alarm by upstream-power-lost over ac_power from port 1", got.Cause)
+				t.Errorf("its cause = %+v, want pdu-1's alarm by upstream-down over ac_power from port 1", got.Cause)
 			}
 			if !c.caused && got.Cause != nil {
 				t.Errorf("an alarm that stands alone names the cause %+v", got.Cause)
@@ -197,7 +197,7 @@ func TestAShippedRuleSwitchedOffStaysOff(t *testing.T) {
 func TestWithNoRuleOnEveryAlarmStandsAlone(t *testing.T) {
 	t.Parallel()
 	r := newCauseRig(t)
-	for _, n := range []string{"upstream-power-lost", "upstream-network-lost", "host-down", "switch-port-down", "source-down"} {
+	for _, n := range []string{"upstream-power-lost", "upstream-down", "upstream-network-lost", "host-down", "switch-port-down", "source-down"} {
 		r.enable(t, n, false)
 	}
 	r.down(t, "display-1")
@@ -500,7 +500,7 @@ func TestAnAlarmSaysWhyNoRuleLinksIt(t *testing.T) {
 	}
 	display := r.down(t, "display-1")
 	_, vs := ask("display-1", display.ID, r.all)
-	failed("nothing above is down", vs, map[string]correlate.Miss{"upstream-power-lost": correlate.MissRelated, "upstream-network-lost": correlate.MissRelated, "host-down": correlate.MissRelationship, "switch-port-down": correlate.MissRelated, "source-down": correlate.MissOff})
+	failed("nothing above is down", vs, map[string]correlate.Miss{"upstream-power-lost": correlate.MissRelated, "upstream-down": correlate.MissRelated, "upstream-network-lost": correlate.MissRelated, "host-down": correlate.MissRelationship, "switch-port-down": correlate.MissRelated, "source-down": correlate.MissOff})
 
 	pdu := r.down(t, "pdu-1")
 	if a, vs := ask("display-1", display.ID, r.all); !a.Caused() || a.Cause == nil || a.Cause.AlarmID != pdu.ID || len(vs) != 0 {
@@ -601,7 +601,7 @@ func TestEveryShippedCorrelationRuleNamesShippedValues(t *testing.T) {
 			}
 		}
 	}
-	if want := []string{"connected-component-down", "host-down", "source-down", "switch-port-down", "upstream-network-lost", "upstream-power-lost"}; !slices.Equal(names, want) {
+	if want := []string{"connected-component-down", "host-down", "source-down", "switch-port-down", "upstream-down", "upstream-network-lost", "upstream-power-lost"}; !slices.Equal(names, want) {
 		t.Errorf("shipped rules = %v, want %v", names, want)
 	}
 }
