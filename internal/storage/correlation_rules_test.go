@@ -253,8 +253,8 @@ func TestACorrelationRuleSaysOnlyWhatIsRead(t *testing.T) {
 		change func(*storage.CorrelationRuleSpec)
 		says   string
 	}{
-		"an event type":           {func(s *storage.CorrelationRuleSpec) { s.Event = storage.CorrelationEvent{EventType: "rule-fired"} }, "event_type is not read yet"},
-		"a related event type":    {func(s *storage.CorrelationRuleSpec) { s.Related.EventType = "rule-fired" }, "event_type is not read yet"},
+		"an event type":           {func(s *storage.CorrelationRuleSpec) { s.Event = storage.CorrelationEvent{EventType: "rule-fired"} }, "Use type related_to"},
+		"a related event type":    {func(s *storage.CorrelationRuleSpec) { s.Related.EventType = "rule-fired" }, "Use type related_to"},
 		"no event":                {func(s *storage.CorrelationRuleSpec) { s.Event.SampleKey = "" }, "event: name the sample_key"},
 		"no related event":        {func(s *storage.CorrelationRuleSpec) { s.Related.SampleKey = "" }, "related_event: name the sample_key"},
 		"caused":                  {func(s *storage.CorrelationRuleSpec) { s.Related.Caused = new(true) }, "caused is read with side downstream alone"},
@@ -267,7 +267,7 @@ func TestACorrelationRuleSaysOnlyWhatIsRead(t *testing.T) {
 		"no protocol":             {func(s *storage.CorrelationRuleSpec) { s.Relationship.Protocols = nil }, "name at least one protocol"},
 		"an unknown protocol":     {func(s *storage.CorrelationRuleSpec) { s.Relationship.Protocols = []string{"path"} }, "is not one a connection carries"},
 		"no type":                 {func(s *storage.CorrelationRuleSpec) { s.Type = "" }, "type: name one"},
-		"related to":              {func(s *storage.CorrelationRuleSpec) { s.Type = "related_to" }, `type: "related_to" is not read yet`},
+		"same system":             {func(s *storage.CorrelationRuleSpec) { s.Relationship.Side = "same_system" }, "related_to"},
 		"another type":            {func(s *storage.CorrelationRuleSpec) { s.Type = "prevents" }, `type: "prevents" is not a type`},
 		"no time limit":           {func(s *storage.CorrelationRuleSpec) { s.TimeLimit = 0 }, "time_limit: name one from"},
 		"too long a time limit":   {func(s *storage.CorrelationRuleSpec) { s.TimeLimit = 8 * 24 * time.Hour }, "time_limit: name one from"},

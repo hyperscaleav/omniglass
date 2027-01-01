@@ -39,8 +39,11 @@ CREATE TABLE IF NOT EXISTS public.related_candidate (
     alarm_id uuid REFERENCES public.alarm(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS related_candidate_received_idx ON public.related_candidate (received_at);
-CREATE INDEX IF NOT EXISTS related_candidate_component_idx ON public.related_candidate (component_id, received_at) WHERE component_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS related_candidate_system_idx ON public.related_candidate (system_id, received_at) WHERE system_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS related_candidate_type_idx ON public.related_candidate (event_type, received_at);
+CREATE INDEX IF NOT EXISTS related_candidate_key_idx ON public.related_candidate (sample_key, received_at);
+CREATE INDEX IF NOT EXISTS related_candidate_component_type_idx ON public.related_candidate (component_id, event_type, received_at);
+CREATE INDEX IF NOT EXISTS related_candidate_component_key_idx ON public.related_candidate (component_id, sample_key, received_at);
+CREATE INDEX IF NOT EXISTS related_candidate_system_idx ON public.related_candidate (system_id, event_type, received_at);
 CREATE INDEX IF NOT EXISTS related_candidate_alarm_idx ON public.related_candidate (alarm_id) WHERE alarm_id IS NOT NULL;
 
 -- related_state is how far the matching pass has read: the version of the rules

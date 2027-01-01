@@ -76,7 +76,7 @@ the builtins it admits, and its run budget. The table below is generated from th
   over two events and the connection between their components. `event` and `related_event` each carry the
   component's `type` and `product`, `value["<key>"]` (or `value["<key>"]["<instance>"]` for one of several parts) and
   `has["<key>"]`, whether the component reported it. `relationship` carries `protocol`, `event_port` and
-  `related_event_port`. The values are those saved as each alarm opened. Reading one that is not there fails the
+  `related_event_port`. The values are those saved as each alarm opened; an event that opened no alarm has none. Reading one that is not there fails the
   expression, so the rule does not fit, unless `has` turned it away first. The keys come from the catalog, so the
   table lists only what every `when` can read.
 - **action**: an [action rule's](/concepts/health-and-alarms/alarms-actions/#the-action_rule-when-a-message-is-sent)

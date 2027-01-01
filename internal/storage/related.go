@@ -265,58 +265,91 @@ func linkRule(ctx context.Context, tx pgx.Tx, r *relatedRule, fresh []int64, run
 		}
 		return alias + ".event_type = " + arg(e.EventType)
 	}
-	match := side("e", r.Event) + " and " + side("x", r.Related.CorrelationEvent)
+	eventSide, relatedSide := side("e", r.Event), side("x", r.Related.CorrelationEvent)
 	if r.Related.AlarmEffect != "" {
-		match += " and x.effect = " + arg(r.Related.AlarmEffect)
+		relatedSide += " and x.effect = " + arg(r.Related.AlarmEffect)
 	}
-	// join is how the two must be related, as rows of what the connection
-	// carries and its ports.
-	var join string
+	// peers is where e's related events can be: a component or a system, with
+	// what the connection carries and its ports. Each is then one short index
+	// read for the nearest, however busy the rest of the install is.
+	var peers, samePort string
 	if r.Relationship.Side == CorrelationSameSystem {
-		join = `(select '' as protocol, '' as provider_port, '' as dependent_port where
-			e.component_id = x.component_id or e.system_id = x.system_id
-			or exists (select 1 from membership_relationship m join membership_relationship n on n.downstream_system_id = m.downstream_system_id
-				where m.upstream_component_id = e.component_id and n.upstream_component_id = x.component_id)
-			or exists (select 1 from membership_relationship m where m.downstream_system_id = e.system_id and m.upstream_component_id = x.component_id)
-			or exists (select 1 from membership_relationship m where m.downstream_system_id = x.system_id and m.upstream_component_id = e.component_id))`
+		peers = `(select c.component_id, c.system_id, '' as protocol, '' as provider_port, '' as dependent_port from (
+			select e.component_id, e.system_id
+			union select n.upstream_component_id, null from membership_relationship m
+				join membership_relationship n on n.downstream_system_id = m.downstream_system_id where m.upstream_component_id = e.component_id
+			union select null, m.downstream_system_id from membership_relationship m where m.upstream_component_id = e.component_id
+			union select m.upstream_component_id, null from membership_relationship m where m.downstream_system_id = e.system_id) c)`
 	} else {
-		dependent, provider, port := "e", "x", "x.instance"
+		mine, theirs := "dependent_component_id", "provider_component_id"
 		if r.Relationship.Side == "downstream" {
-			dependent, provider, port = "x", "e", "e.instance"
+			mine, theirs = theirs, mine
 		}
-		join = `(select c.protocol, coalesce(c.provider_port, '') as provider_port, coalesce(c.dependent_port, '') as dependent_port from connection_edge c
-			where c.dependent_component_id = ` + dependent + `.component_id and c.provider_component_id = ` + provider + `.component_id and c.protocol = any(` + arg(r.Relationship.Protocols) + `::text[])`
+		peers = `(select c.` + theirs + ` as component_id, null::uuid as system_id, c.protocol,
+			coalesce(c.provider_port, '') as provider_port, coalesce(c.dependent_port, '') as dependent_port from connection_edge c
+			where c.` + mine + ` = e.component_id and c.protocol = any(` + arg(r.Relationship.Protocols) + `::text[])`
 		if r.Relationship.SamePort {
-			join += ` and c.provider_port = ` + port
+			// The port is the one the event about the dependent component names.
+			if r.Relationship.Side == "downstream" {
+				peers += ` and c.provider_port = e.instance`
+			} else {
+				samePort = ` and x.instance = d.provider_port`
+			}
 		}
-		join += ` order by c.protocol, c.provider_port, c.dependent_port)`
+		peers += `)`
 	}
-	facts := func(alias string) string {
+	most := 1
+	if r.when != nil {
+		most = relatedWhenTries
+	}
+	limit := arg(most)
+	// nearest is the related events at one peer nearest to e, before it and after.
+	nearest := func(column string) string {
+		one := func(window, direction string) string {
+			return `(select x.event_id, x.alarm_id, x.received_at, x.component_id from related_candidate x
+				where x.` + column + ` = d.` + column + ` and ` + relatedSide + samePort + ` and ` + window + `
+					and x.event_id <> e.event_id and (e.alarm_id is null or x.alarm_id is distinct from e.alarm_id)
+				order by x.received_at ` + direction + `, x.event_id limit ` + limit + `)`
+		}
+		return one(`x.received_at <= e.received_at and x.received_at >= e.received_at - $3::interval`, "desc") + ` union all ` +
+			one(`x.received_at > e.received_at and x.received_at <= e.received_at + $4::interval`, "asc")
+	}
+	facts := func(alarm, component string) string {
 		if r.when == nil {
 			return "''"
 		}
-		return `coalesce((select ` + factsSQL + ` from alarm a where a.id = ` + alias + `.alarm_id),
-			(select json_build_object('type', t.name, 'product', p.name)::text from component c
-				left join product p on p.id = c.product_id left join component_type t on t.id = p.component_type_id where c.id = ` + alias + `.component_id), '{}')`
+		return `coalesce((select ` + factsSQL + ` from alarm a where a.id = p.` + alarm + `),
+			(select json_build_object('type', t.name, 'product', n.name)::text from component c
+				left join product n on n.id = c.product_id left join component_type t on t.id = n.component_type_id where c.id = p.` + component + `), '{}')`
 	}
-	distinct, order := "distinct on (event_id)", "event_id, is_after, gap, related_event_id"
+	distinct := "distinct on (event_id)"
 	if r.when != nil {
 		distinct = ""
 	}
-	one := func(which string) string {
-		return `select e.event_id, x.event_id as related_event_id, e.alarm_id::text as alarm_id, x.alarm_id::text as related_alarm_id,
+	id := arg(r.ID)
+	// The events to choose for: the fresh ones, and those a fresh related event
+	// could now be the best choice of. One already linked to an event before it
+	// can only be bettered by one received nearer before it, never by a later one.
+	query := `with span as (select min(x.received_at) as lo, max(x.received_at) as hi from related_candidate x
+			where x.event_id = any($1::bigint[]) and ` + relatedSide + `),
+		ask as (
+			select e.* from related_candidate e where e.event_id = any($1::bigint[]) and e.received_at >= $2 and ` + eventSide + `
+			union
+			select e.* from related_candidate e, span
+			where span.lo is not null and e.received_at >= greatest($2, span.lo - $4::interval) and e.received_at <= span.hi + $3::interval and ` + eventSide + `
+				and not (e.received_at < span.lo and exists (select 1 from correlation_link l where l.rule_id = ` + id + `::uuid and l.event_id = e.event_id and not l.is_after))),
+		pair as (
+			select e.event_id, x.event_id as related_event_id, e.alarm_id::text as alarm_id, x.alarm_id::text as related_alarm_id,
 				x.received_at > e.received_at as is_after, greatest(x.received_at - e.received_at, e.received_at - x.received_at) as gap,
-				d.protocol, d.provider_port, d.dependent_port, ` + facts("e") + ` as event_facts, ` + facts("x") + ` as related_facts
-			from related_candidate e
-			join related_candidate x on x.received_at >= e.received_at - $3::interval and x.received_at <= e.received_at + $4::interval
-				and x.event_id <> e.event_id and (e.alarm_id is null or x.alarm_id is distinct from e.alarm_id)
-			join lateral ` + join + ` d on true
-			where ` + which + ` = any($1::bigint[]) and e.received_at >= $2 and ` + match
-	}
-	query := `with pair as (` + one("e.event_id") + ` union ` + one("x.event_id") + `),
-		ranked as (select *, row_number() over (partition by event_id order by is_after, gap, related_event_id) as place from pair)
-		select ` + distinct + ` event_id, related_event_id, alarm_id, related_alarm_id, is_after, gap, protocol, provider_port, dependent_port, event_facts, related_facts
-		from ranked where place <= ` + arg(relatedWhenTries) + ` order by ` + order
+				d.protocol, d.provider_port, d.dependent_port, e.component_id as event_component, e.alarm_id as event_alarm,
+				x.component_id as related_component, x.alarm_id as other_alarm
+			from ask e
+			join lateral ` + peers + ` d on true
+			join lateral (` + nearest("component_id") + ` union all ` + nearest("system_id") + `) x on true),
+		ranked as (select *, row_number() over (partition by event_id order by is_after, gap, related_event_id, protocol, provider_port, dependent_port) as place from pair)
+		select ` + distinct + ` event_id, related_event_id, alarm_id, related_alarm_id, is_after, gap, protocol, provider_port, dependent_port,
+			` + facts("event_alarm", "event_component") + ` as event_facts, ` + facts("other_alarm", "related_component") + ` as related_facts
+		from ranked p where place <= ` + arg(relatedWhenTries) + ` order by event_id, place`
 	rows, err := tx.Query(ctx, query, args...)
 	if err != nil {
 		return fmt.Errorf("storage: match rule %s: %w", r.Name, err)
