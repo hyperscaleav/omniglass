@@ -61,6 +61,9 @@ export default function ExpressionField(p: {
   starters?: { label: string; text: string; cursor: number; title: string }[];
   // Bind a name the expression uses that nothing binds.
   onBind?: (name: string) => void;
+  // Offer what can be added in the field itself, as it is clicked into or
+  // tabbed into empty, and list nothing under it (#3759, #4590).
+  offer?: boolean;
 }): JSX.Element {
   const [check, setCheck] = createSignal<ExpressionCheck | null>(null);
   const [failed, setFailed] = createSignal<string | null>(null);
@@ -206,6 +209,7 @@ export default function ExpressionField(p: {
             if (text !== p.value) p.onInput(text);
           },
           bindingCard,
+          offers: () => !!p.offer,
         }),
       );
       label?.addEventListener("click", focusEditor);
@@ -221,6 +225,8 @@ export default function ExpressionField(p: {
   createEffect(() => [editor(), p.value] as const, ([ed, value]) => { ed?.setDoc(value); });
   createEffect(() => [editor(), aria()] as const, ([ed, label]) => { ed?.setAria(label); });
   createEffect(() => p.placeholder ?? "", (ph) => { editor()?.setPlaceholder(ph); }, { defer: true });
+  // The words may land after the field already has the focus.
+  createEffect(() => [editor(), vocab()] as const, ([ed, v]) => { if (v) ed?.offer(); });
   // Each answer's faults underlined in the source it answered.
   createEffect(() => [editor(), diagnostics()] as const, ([ed, ds]) => {
     ed?.setDiagnostics(checked, ds, p.onBind);
@@ -310,7 +316,7 @@ export default function ExpressionField(p: {
           <span class="text-[11px] text-success" data-testid="expression-ok">Compiles; yields {check()!.result_type}.</span>
         </Show>
       </div>
-      <Show when={vocab()}>
+      <Show when={!p.offer && vocab()}>
         {(c) => (
           <div class="flex flex-col gap-1.5 rounded border border-base-300 px-2 py-1.5">
             <Eyebrow

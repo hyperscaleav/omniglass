@@ -3,6 +3,7 @@ import type { JSX } from "@solidjs/web";
 import InfoTip from "./InfoTip";
 import ListProblems, { type Listed } from "./ListProblems";
 import ProvenanceDot from "./ProvenanceDot";
+import { CircleHelp } from "./icons";
 import { IDENTITY_LABELS, type IdentityBinding } from "../lib/entities";
 import { FieldLabelProvider } from "../lib/fieldlabel";
 
@@ -19,6 +20,8 @@ type FieldRowBase = {
   info?: string;
   // "Docs" link target inside the tooltip (optional; pairs with info).
   docHref?: string;
+  // A help page for the field, opened from an icon beside the label.
+  help?: string;
   // A hint rendered under the control (optional; distinct from the tooltip).
   hint?: string;
   // The lists the control offers choices from. One that could not load is
@@ -136,6 +139,13 @@ export default function FieldRow(p: FieldRowProps): JSX.Element {
         */}
         <Show when={p.provenance}>
           {(from) => <ProvenanceDot label={label()} from={from()} />}
+        </Show>
+        <Show when={p.help}>
+          {(href) => (
+            <a class="og-tap flex-none text-faint hover:text-base-content" href={href()} target="_blank" rel="noreferrer" aria-label={`Help for ${label()}`}>
+              <CircleHelp size={13} />
+            </a>
+          )}
         </Show>
         <Show when={p.info}><InfoTip text={p.info!} label={label()} href={p.docHref} hrefText="Docs" /></Show>
       </span>

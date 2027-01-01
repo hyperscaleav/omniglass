@@ -1,7 +1,7 @@
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, hoverTooltip, keymap, placeholder as placeholderText, tooltips } from "@codemirror/view";
 import { HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
-import { autocompletion, completionKeymap, startCompletion } from "@codemirror/autocomplete";
+import { autocompletion, closeCompletion, completionKeymap, completionStatus, startCompletion } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { lintKeymap, setDiagnostics } from "@codemirror/lint";
 import { Transaction } from "@codemirror/state";
@@ -34,6 +34,9 @@ export type ExpressionEditor = {
   // Apply a diagnostic's quick fix, given for `source`, as an edit of the
   // author's own (undoable); nothing when the text has moved on since.
   applyFix(source: string, fix: ExpressionFix): void;
+  // Offer what can be added, where the field offers it and stands empty and
+  // focused: called as the site's words arrive.
+  offer(): void;
   destroy(): void;
 };
 
@@ -46,6 +49,9 @@ export function mountExpressionEditor(
     vocab: () => Vocabulary | null;
     onInput: (text: string) => void;
     bindingCard: (b: ExpressionBinding) => HTMLElement;
+    // Open the completion list on an empty field that is clicked, tapped or
+    // tabbed into, so nobody needs to know a name or a chord to begin.
+    offers: () => boolean;
   },
 ): ExpressionEditor {
   const aria = new Compartment();
@@ -56,6 +62,13 @@ export function mountExpressionEditor(
       "aria-describedby": a.describedBy,
       ...(a.invalid ? { "aria-invalid": "true" } : {}),
     });
+  // A tick later, so the click or focus that asked has placed the caret.
+  const offer = (v: EditorView) => {
+    if (!o.offers()) return;
+    setTimeout(() => {
+      if (v.dom.isConnected && v.hasFocus && v.state.doc.length === 0 && completionStatus(v.state) === null) startCompletion(v);
+    });
+  };
   const view = new EditorView({
     parent: host,
     state: EditorState.create({
@@ -64,6 +77,34 @@ export function mountExpressionEditor(
         history(),
         // lintKeymap: F8 moves to the next diagnostic, Mod-Shift-m opens the
         // list of them with each one's actions as buttons.
+        // Escape closes the list and stops there, so the drawer the field
+        // sits in does not take it as a close of its own.
+        EditorView.domEventHandlers({
+          keydown(e, v) {
+            if (!o.offers()) return false;
+            if (e.key === "Escape" && completionStatus(v.state) !== null) {
+              e.preventDefault();
+              e.stopPropagation();
+              closeCompletion(v);
+              return true;
+            }
+            // The way back to the list once it is closed.
+            if (e.key === "ArrowDown" && v.state.doc.length === 0 && completionStatus(v.state) === null) {
+              e.preventDefault();
+              startCompletion(v);
+              return true;
+            }
+            return false;
+          },
+          focus(_e, v) {
+            offer(v);
+            return false;
+          },
+          click(_e, v) {
+            offer(v);
+            return false;
+          },
+        }),
         keymap.of([...completionKeymap, ...defaultKeymap, ...historyKeymap, ...lintKeymap]),
         StreamLanguage.define(exprTokens),
         syntaxHighlighting(exprHighlight),
@@ -101,6 +142,7 @@ export function mountExpressionEditor(
         hint.of(placeholderText(o.placeholder)),
         aria.of(ariaAttrs(o.aria)),
         editorTheme,
+        o.offers() ? narrowOffer : [],
         EditorView.updateListener.of((u) => {
           if (u.docChanged) o.onInput(u.state.doc.toString());
         }),
@@ -144,10 +186,15 @@ export function mountExpressionEditor(
       view.dispatch({ changes: { from: r.from, to: r.to, insert: fix.replacement }, userEvent: "input.fix" });
       view.focus();
     },
+    offer: () => offer(view),
     focus: () => view.focus(),
     destroy: () => view.destroy(),
   };
 }
+
+// A phone has no room beside the list, so the box saying what the selected
+// word is would sit on top of the other words.
+const narrowOffer = EditorView.theme({ "@media (max-width: 640px)": { ".cm-completionInfo": { display: "none" } } });
 
 // The theme's colors, by token kind. Every color is a daisyUI theme variable,
 // so the editor follows the console's light and dark themes with no copy of

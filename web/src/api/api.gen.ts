@@ -2940,6 +2940,15 @@ export type CorrelationEndBody = {
   component_id: string;
 };
 
+export type CorrelationThroughBody = {
+  /** The alarm that rule has as the direct cause */
+  cause: CorrelationEndBody;
+  /** The other rule, by name */
+  rule: string;
+  /** Its label */
+  rule_label?: string;
+};
+
 export type CorrelationToldBody = {
   /** How it is sent */
   channel: string;
@@ -2970,6 +2979,8 @@ export type CorrelationMoveBody = {
   pair?: CorrelationPairBody;
   raised_at: string;
   severity: string;
+  /** The other rule that links it, when the one previewed does not: a change can move an alarm it never names, by giving a cause to one another rule reads */
+  through?: CorrelationThroughBody;
   /** The root it goes under; absent when it comes to stand alone */
   to?: CorrelationEndBody;
   /**

@@ -83,6 +83,14 @@ function Move(p: { m: CorrelationMoveBody }): JSX.Element {
         <span class="min-w-0 truncate text-[12px] text-muted">{p.m.message}<AlarmInstance instance={p.m.instance} /></span>
         <span class={`${PILL_NEUTRAL} flex-none`}>{CHANGE_WORDS[p.m.change]}</span>
       </span>
+      {/* Another rule's doing: the one previewed never names this alarm. */}
+      <Show when={p.m.through}>
+        {(t) => (
+          <span class="text-[12px] text-muted" data-testid="correlation-through">
+            Caused by <a class="link" href={withBase(`/components/${t().cause.component_id}`)}>{t().cause.component}</a>, through {t().rule_label || t().rule}
+          </span>
+        )}
+      </Show>
       <span class="flex flex-wrap gap-x-3 text-[12px] text-faint">
         {/* A new cause under the same component names it once. */}
         <Show when={p.m.from?.component_id !== p.m.to?.component_id && p.m.from}>{(e) => <End word="from" end={e()} />}</Show>

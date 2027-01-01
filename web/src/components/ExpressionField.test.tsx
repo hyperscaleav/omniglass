@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, waitFor, screen, flush } from "../testing/render";
+import { render, waitFor, screen, flush, fireEvent } from "../testing/render";
 import { createSignal } from "solid-js";
 import { EditorView } from "@codemirror/view";
 import { currentCompletions, startCompletion } from "@codemirror/autocomplete";
@@ -372,5 +372,36 @@ describe("ExpressionField's verdict", () => {
     const link = await screen.findByRole("link", { name: "sum-of-bools" });
     expect(link.getAttribute("href")).toBe("https://docs.omniglass.hyperscaleav.com/concepts/rules/expressions/#diagnostic-sum-of-bools");
     expect(link.getAttribute("target")).toBe("_blank");
+  });
+
+  describe("offering what can be added", () => {
+    const editor = () => screen.findByRole("textbox", { name: "Fires when" });
+    const offered = (ed: HTMLElement) => currentCompletions(EditorView.findFromDOM(ed)!.state).map((c) => c.label);
+
+    it("lists nothing under the field", async () => {
+      const { calls } = mount("value > 40", "temperature-c", false, { offer: true });
+      await waitFor(() => expect(calls.length).toBeGreaterThan(1));
+      await screen.findByTestId("expression-ok");
+      expect(screen.queryByTestId("expression-bindings")).toBeNull();
+      expect(screen.queryByTestId("expression-builtins")).toBeNull();
+    });
+
+    it("offers the names on a click or a focus in the empty field", async () => {
+      mount("", "temperature-c", false, { offer: true });
+      const ed = await editor();
+      ed.focus();
+      fireEvent.click(ed);
+      await waitFor(() => expect(offered(ed)).toContain("component.name"));
+      expect(offered(ed)).toContain("len");
+    });
+
+    it("offers nothing unasked on a field already written, nor where it isn't switched on", async () => {
+      mount("value > 40", "temperature-c", false, { offer: true });
+      const ed = await editor();
+      ed.focus();
+      fireEvent.click(ed);
+      await new Promise((r) => setTimeout(r, 150));
+      expect(offered(ed)).toEqual([]);
+    });
   });
 });

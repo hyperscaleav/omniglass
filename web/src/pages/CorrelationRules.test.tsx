@@ -251,7 +251,7 @@ describe("the new rule form", () => {
   });
 
   const levels = { severity_levels: [{ name: "high", health_effect: "outage" }] };
-  const open = async (over: Table = {}) => {
+  const open = async (over: Table = {}, type: "Caused by" | "Related to" | null = "Caused by") => {
     const server = await mount(admin, {
       "/severity-levels": levels,
       "/event-types": { event_types: [{ name: "firmware-changed", label: "Firmware changed" }] },
@@ -261,6 +261,8 @@ describe("the new rule form", () => {
     fireEvent.click(screen.getByRole("button", { name: "New correlation rule" }));
     await server.settle();
     const form = screen.getByRole("dialog");
+    if (type) fireEvent.click(within(form).getByRole("radio", { name: type }));
+    await server.settle();
     const add = async (box: "upstream" | "downstream", event: string) => {
       const field = within(form).getByRole("combobox", { name: `Add an event to the ${box} box` });
       fireEvent.input(field, { target: { value: event } });
@@ -269,6 +271,31 @@ describe("the new rule form", () => {
     };
     return { server, form, add };
   };
+
+  it("asks for the type first, and shows the rest once it is picked", async () => {
+    const { server, form } = await open({}, null);
+    for (const name of ["Caused by", "Related to"]) expect(within(form).getByRole("radio", { name })).not.toHaveProperty("checked", true);
+    expect(within(form).queryByTestId("correlation-picture")).toBeNull();
+    fireEvent.click(within(form).getByRole("button", { name: "Create rule" }));
+    await server.settle();
+    expect(form.textContent).toContain("Pick the type first.");
+    fireEvent.click(within(form).getByRole("radio", { name: "Caused by" }));
+    expect(within(form).getByRole("link", { name: "Help for Expression" }).getAttribute("href")).toContain("/concepts/rules/expressions/");
+    const picture = within(form).getByTestId("correlation-picture");
+    // The type stands above the picture.
+    expect(within(form).getByRole("radio", { name: "Caused by" }).compareDocumentPosition(picture) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows nothing of Caused by on a Related to rule", async () => {
+    const { form, add } = await open({}, "Related to");
+    await add("upstream", "Power off");
+    await add("downstream", "UPS on battery");
+    fireEvent.click(within(form).getByRole("checkbox", { name: "AC power" }));
+    const picture = within(form).getByTestId("correlation-picture");
+    const said = picture.textContent + within(form).getByTestId("correlation-sentence").textContent!;
+    expect(said).not.toMatch(/root alarm|caused|causes|grouped|Outage only/i);
+    expect(within(form).queryByRole("radiogroup", { name: "Root alarm" })).toBeNull();
+  });
 
   it("empties the picker after a pick, keeps the focus on it, and draws each line's remove button", async () => {
     const { form, add } = await open();
@@ -351,6 +378,21 @@ describe("the new rule form", () => {
     await server.settle();
     expect(server.callsTo("POST", "/correlation-rules:preview").length).toBe(1);
     expect(form.textContent).not.toContain("Name it");
+  });
+
+  it("says which other rule moves an alarm the rule previewed doesn't name", async () => {
+    const move = {
+      alarm_id: "a-port", component: "sw-1", component_id: "c-sw", severity: "high", message: "Port link down", raised_at: at, change: "grouped",
+      to: { alarm_id: "a-pdu", component: "pdu-1", component_id: "c-pdu" }, already_told: false,
+      through: { rule: "connected-component-down", rule_label: "Connected component down", cause: { alarm_id: "a-bar", component: "video-bar-1", component_id: "c-bar" } },
+    };
+    const { server, form, add } = await open({ "POST /correlation-rules:preview": () => answer({ open_alarms: outcome({ grouped: 1, alarms: [move] as never }) }) });
+    await add("upstream", "Power off");
+    await add("downstream", "UPS on battery");
+    fireEvent.click(within(form).getByRole("checkbox", { name: "AC power" }));
+    fireEvent.click(within(form).getByRole("button", { name: "Preview on your alarms" }));
+    await server.settle();
+    expect(within(form).getByTestId("correlation-through").textContent).toBe("Caused by video-bar-1, through Connected component down");
   });
 
   it("draws a shipped rule as the same two boxes, with nothing to press", async () => {

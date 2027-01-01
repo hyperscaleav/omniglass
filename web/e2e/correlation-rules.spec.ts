@@ -66,8 +66,15 @@ test.describe("correlation rules @simulator", () => {
         await form.getByRole("combobox", { name: `Add an event to the ${box} box` }).fill(event);
         await page.getByRole("option", { name: new RegExp(`^${event}`) }).click();
       };
-      const form = page.getByRole("dialog").filter({ hasText: "Saved switched off" });
+      const form = page.getByRole("dialog").filter({ hasText: "Related to" });
       await page.getByRole("button", { name: "New correlation rule" }).click();
+      // The type comes first, and the expression field offers its words on a click.
+      await form.getByRole("radio", { name: "Caused by" }).check();
+      await form.getByRole("textbox", { name: "Expression" }).click();
+      await expect(page.getByRole("option", { name: /^related_event\.product/ })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("listbox")).toBeHidden();
+      await expect(form).toBeVisible();
       await add("upstream");
       await add("upstream", "Lamp out");
       await add("downstream");

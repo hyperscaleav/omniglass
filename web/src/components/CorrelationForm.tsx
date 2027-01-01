@@ -6,6 +6,7 @@ import KVStacked from "./KVStacked";
 import Eyebrow from "./Eyebrow";
 import InfoTip from "./InfoTip";
 import ExpressionField from "./ExpressionField";
+import { EXPRESSION_HELP } from "../lib/expressionEditor";
 import Button from "./Button";
 import CorrelationPicture from "./CorrelationPicture";
 import { Counts, PreviewResult } from "./CorrelationChange";
@@ -44,10 +45,10 @@ export const CORRELATION_HINTS = {
   joined: "What the connection between the two components carries. Any one of them will do.",
   samePort: "The event is about the very outlet or port the connection comes from.",
   within: "The longest time between the two events, from 1m to 168h.",
-  when: "Anything else the rule needs to be true, such as that every component a switch connects is down. It reads the values saved as each alarm opened.",
   type: "Caused by groups the alarm under its cause, and whoever can open the cause is told about the cause alone. Related to only shows the two on each other: nothing is grouped or held back.",
   enabled: "On or off. A change is for new alarms; you see what it would do first.",
   copyOf: "The shipped rule this one was copied from. Switching this on offers to switch that one off.",
+  when: "Anything else the rule needs to be true, such as that every component a switch connects is down. It reads the values saved as each alarm opened.",
 } as const;
 
 // What each type is, said by who is told.
@@ -76,6 +77,8 @@ export default function CorrelationForm(p: {
   const [d, setD] = createSignal<CorrelationDraft>(start);
   const [whenOk, setWhenOk] = createSignal<boolean | undefined>(undefined);
   const [touched, setTouched] = createSignal(false);
+  // A new rule's type is chosen before anything else; a saved or copied one has it.
+  const [picked, setPicked] = createSignal(editing || !!p.start);
   // A preview needs no name, so only a save asks for one.
   const [saving, setSaving] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
@@ -137,7 +140,7 @@ export default function CorrelationForm(p: {
   async function submit() {
     setTouched(true);
     setSaving(true);
-    if (!valid()) return;
+    if (!picked() || !valid()) return;
     setFormErr(null);
     if (opened) {
       const patch = updateCorrelationBody(draft(), opened);
@@ -162,8 +165,6 @@ export default function CorrelationForm(p: {
         <div role="alert" class="alert alert-error alert-soft text-sm" data-testid="correlation-form-error"><span>{formErr()}</span></div>
       </Show>
 
-      <CorrelationPicture draft={d()} known={known()} change={change} error={shown} read={[["event rules", eventRules], ["event types", eventTypes]]} />
-
       <fieldset class="flex flex-col gap-2">
         <legend class="mb-2 flex items-center gap-1.5">
           <Eyebrow label="Type" hint={CORRELATION_HINTS.type} />
@@ -171,7 +172,7 @@ export default function CorrelationForm(p: {
         <For each={TYPE_CARDS}>
           {(card) => (
             <label class="flex cursor-pointer items-start gap-2.5 rounded-box border border-base-content/20 px-3 py-2 text-sm has-checked:border-primary has-checked:bg-primary/10">
-              <input type="radio" class="radio radio-sm mt-0.5" name="correlation-type" aria-label={card.label} checked={d().type === card.type} onChange={() => change((was) => setType(was, card.type))} />
+              <input type="radio" class="radio radio-sm mt-0.5" name="correlation-type" aria-label={card.label} checked={picked() && d().type === card.type} onChange={() => { setPicked(true); change((was) => setType(was, card.type)); }} />
               <span class="flex min-w-0 flex-col">
                 <span class="font-medium">{card.label}</span>
                 <span class="text-[12px] text-muted">{card.means}</span>
@@ -179,85 +180,93 @@ export default function CorrelationForm(p: {
             </label>
           )}
         </For>
+        <Show when={touched() && !picked()}><span class="text-[11px] text-error">Pick the type first.</span></Show>
       </fieldset>
 
-      <div class="flex flex-col gap-1.5">
-        <span class="text-[12px] text-muted" data-testid="correlation-names">
-          <code class="font-data text-base-content">related_event</code> is the {boxName(d(), d().sameSystem ? "upper" : d().root)} box,{" "}
-          <code class="font-data text-base-content">event</code> the {boxName(d(), d().sameSystem || d().root === "upper" ? "lower" : "upper")} box.
-        </span>
-        <FieldRow label="Expression" info={CORRELATION_HINTS.when}>
-          <ExpressionField site="correlation" keyless sampleKey="" label="Expression" placeholder="event.product == related_event.product" value={d().when} onInput={(when) => change((was) => ({ ...was, when }))} onCheck={setWhenOk} />
-        </FieldRow>
-      </div>
+      {/* The rest of the form follows from the type. */}
+      <Show when={picked()}>
+        <div class="flex flex-col gap-5">
+          <CorrelationPicture draft={d()} known={known()} change={change} error={shown} read={[["event rules", eventRules], ["event types", eventTypes]]} />
 
-      <Show when={sentence(d(), events()).length > 0}>
-        <p class="rounded-box border border-base-300 bg-base-200 px-3 py-2 text-sm leading-relaxed" data-testid="correlation-sentence" aria-live="polite">
-          <Show when={!neverMatches(d(), known())} fallback={<span class="font-semibold text-warning">This rule would never match.</span>}>
-            <For each={sentence(d(), events())} keyed={false}>
-              {(part) => <span class={{ "font-semibold": !!part().event }}>{part().text}</span>}
-            </For>
-          </Show>
-        </p>
-      </Show>
-
-      <Show when={twin()}>
-        {(r) => (
-          <div role="status" class="alert alert-info alert-soft text-sm" data-testid="correlation-twin">
-            <span><strong>{entityLabel(r())}</strong> already does this{r().enabled ? " and is on" : ", and is off"}.</span>
-          </div>
-        )}
-      </Show>
-
-      {/* A change is previewed as it is applied, so only a new rule asks here. */}
-      <Show when={!editing}>
-        <section class="flex flex-col gap-3" aria-label="Preview">
-          <Eyebrow label="Preview" hint={PREVIEW_HINT} />
-          <Show when={d().type === "caused_by"} fallback={<p class="text-sm text-muted">Related to links are not previewed.</p>}>
-            <div><Button reads intent="quiet" loading={previewing()} onClick={() => void ask()}>Preview on your alarms</Button></div>
-            <Show when={answer()}>
-              {(x) => (
-                <>
-                  <PreviewResult preview={x().answer} />
-                  <Show when={x().without}>
-                    {(w) => (
-                      <section class="flex flex-col gap-2" aria-label="Without the expression" data-testid="correlation-without">
-                        <Eyebrow label="Without the expression" />
-                        <span class="text-[12px] text-muted">Open alarms</span>
-                        <Counts o={w().open_alarms} stopping={false} />
-                        <span class="text-[12px] text-muted">Last 7 days</span>
-                        <Counts o={w().closed_alarms} stopping={false} past />
-                      </section>
-                    )}
-                  </Show>
-                </>
-              )}
-            </Show>
-          </Show>
-        </section>
-      </Show>
-
-      <div class="grid gap-3 sm:grid-cols-2">
-        <FieldRow bind="label" info="A friendly name for this rule; optional.">
-          <input class="input input-bordered w-full" value={ident.display()} onInput={(e) => ident.setDisplay(e.currentTarget.value)} />
-        </FieldRow>
-        <Show when={!editing} fallback={<KVStacked bind="name" mono value={opened!.name} hint="How the API and CLI address this rule; it cannot be changed." />}>
-          <div class="flex flex-col gap-1">
-            <FieldRow bind="name" info="How the API and CLI address this rule: lowercase letters, digits and hyphens.">
-              <input class="input input-bordered w-full font-data" value={ident.name()} onInput={(e) => ident.setName(e.currentTarget.value)} aria-required="true" />
+          <div class="flex flex-col gap-1.5">
+            <span class="text-[12px] text-muted" data-testid="correlation-names">
+              <code class="font-data text-base-content">related_event</code> is the {boxName(d(), d().sameSystem ? "upper" : d().root)} box,{" "}
+              <code class="font-data text-base-content">event</code> the {boxName(d(), d().sameSystem || d().root === "upper" ? "lower" : "upper")} box.
+            </span>
+            <FieldRow label="Expression" help={EXPRESSION_HELP}>
+              <ExpressionField offer site="correlation" keyless sampleKey="" label="Expression" placeholder="event.product == related_event.product" value={d().when} onInput={(when) => change((was) => ({ ...was, when }))} onCheck={setWhenOk} />
             </FieldRow>
-            {shown("name")}
           </div>
-        </Show>
-      </div>
-      <FieldRow label="Description">
-        <input class="input input-bordered w-full" value={d().description} onInput={(e) => change((was) => ({ ...was, description: e.currentTarget.value }))} />
-      </FieldRow>
-      <Show when={!editing}>
-        <p class="flex items-center gap-1.5 text-[12px] text-muted">
-          Saved switched off.
-          <InfoTip label="switched off" text={CORRELATION_HINTS.enabled} />
-        </p>
+
+          <Show when={sentence(d(), events()).length > 0}>
+            <p class="rounded-box border border-base-300 bg-base-200 px-3 py-2 text-sm leading-relaxed" data-testid="correlation-sentence" aria-live="polite">
+              <Show when={!neverMatches(d(), known())} fallback={<span class="font-semibold text-warning">This rule would never match.</span>}>
+                <For each={sentence(d(), events())} keyed={false}>
+                  {(part) => <span class={{ "font-semibold": !!part().event }}>{part().text}</span>}
+                </For>
+              </Show>
+            </p>
+          </Show>
+
+          <Show when={twin()}>
+            {(r) => (
+              <div role="status" class="alert alert-info alert-soft text-sm" data-testid="correlation-twin">
+                <span><strong>{entityLabel(r())}</strong> already does this{r().enabled ? " and is on" : ", and is off"}.</span>
+              </div>
+            )}
+          </Show>
+
+          {/* A change is previewed as it is applied, so only a new rule asks here. */}
+          <Show when={!editing}>
+            <section class="flex flex-col gap-3" aria-label="Preview">
+              <Eyebrow label="Preview" hint={PREVIEW_HINT} />
+              <Show when={d().type === "caused_by"} fallback={<p class="text-sm text-muted">Related to links are not previewed.</p>}>
+                <div><Button reads intent="quiet" loading={previewing()} onClick={() => void ask()}>Preview on your alarms</Button></div>
+                <Show when={answer()}>
+                  {(x) => (
+                    <>
+                      <PreviewResult preview={x().answer} />
+                      <Show when={x().without}>
+                        {(w) => (
+                          <section class="flex flex-col gap-2" aria-label="Without the expression" data-testid="correlation-without">
+                            <Eyebrow label="Without the expression" />
+                            <span class="text-[12px] text-muted">Open alarms</span>
+                            <Counts o={w().open_alarms} stopping={false} />
+                            <span class="text-[12px] text-muted">Last 7 days</span>
+                            <Counts o={w().closed_alarms} stopping={false} past />
+                          </section>
+                        )}
+                      </Show>
+                    </>
+                  )}
+                </Show>
+              </Show>
+            </section>
+          </Show>
+
+          <div class="grid gap-3 sm:grid-cols-2">
+            <FieldRow bind="label" info="A friendly name for this rule; optional.">
+              <input class="input input-bordered w-full" value={ident.display()} onInput={(e) => ident.setDisplay(e.currentTarget.value)} />
+            </FieldRow>
+            <Show when={!editing} fallback={<KVStacked bind="name" mono value={opened!.name} hint="How the API and CLI address this rule; it cannot be changed." />}>
+              <div class="flex flex-col gap-1">
+                <FieldRow bind="name" info="How the API and CLI address this rule: lowercase letters, digits and hyphens.">
+                  <input class="input input-bordered w-full font-data" value={ident.name()} onInput={(e) => ident.setName(e.currentTarget.value)} aria-required="true" />
+                </FieldRow>
+                {shown("name")}
+              </div>
+            </Show>
+          </div>
+          <FieldRow label="Description">
+            <input class="input input-bordered w-full" value={d().description} onInput={(e) => change((was) => ({ ...was, description: e.currentTarget.value }))} />
+          </FieldRow>
+          <Show when={!editing}>
+            <p class="flex items-center gap-1.5 text-[12px] text-muted">
+              Saved switched off.
+              <InfoTip label="switched off" text={CORRELATION_HINTS.enabled} />
+            </p>
+          </Show>
+        </div>
       </Show>
     </form>
   );

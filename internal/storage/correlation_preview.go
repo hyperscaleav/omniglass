@@ -51,6 +51,12 @@ type CorrelationRuleChange struct {
 // CorrelationEnd is an alarm another is grouped under, and its component.
 type CorrelationEnd struct{ AlarmID, ComponentID, ComponentName, ComponentLabel string }
 
+// CorrelationThrough is how a rule other than the one previewed links an alarm.
+type CorrelationThrough struct {
+	RuleName, RuleLabel string
+	Cause               CorrelationEnd
+}
+
 // CorrelationTold is one place an alarm's raise goes: a target, or a person when
 // Personal. A person the reader may not see is not named.
 type CorrelationTold struct {
@@ -79,8 +85,11 @@ type CorrelationMove struct {
 	// EventKey and RelatedKey are the pair a rule would link it by, "" when it
 	// comes to stand alone.
 	EventKey, RelatedKey string
-	Told                 []CorrelationTold
-	AlreadyTold          bool
+	// Through is the other rule that links it, and the alarm that rule has as its
+	// direct cause; nil where the rule previewed does, or it comes to stand alone.
+	Through     *CorrelationThrough
+	Told        []CorrelationTold
+	AlreadyTold bool
 }
 
 // CorrelationOutcome is what a change does to one set of alarms. Evaluated is how
@@ -451,7 +460,7 @@ func (p *PG) PreviewCorrelationRule(ctx context.Context, change CorrelationRuleC
 		from[a.ID] = a.Root
 	}
 	out.Open = CorrelationOutcome{Evaluated: len(o.round.Raised), NotSaved: len(o.run.unsaved[id])}
-	if err := p.describeMoves(ctx, tx, &out.Open, from, o.move, people); err != nil {
+	if err := p.describeMoves(ctx, tx, &out.Open, from, o.move, people, id); err != nil {
 		return nil, err
 	}
 	closed := newWhenRun()
@@ -467,7 +476,7 @@ func (p *PG) PreviewCorrelationRule(ctx context.Context, change CorrelationRuleC
 // describeMoves counts the moves and reads what a person needs to know of the
 // first of them. from is the root each alarm is under today. With people it says
 // who is told of each when it stands alone.
-func (p *PG) describeMoves(ctx context.Context, tx pgx.Tx, out *CorrelationOutcome, from map[string]string, move map[string]correlate.Rooting, people *RecipientView) error {
+func (p *PG) describeMoves(ctx context.Context, tx pgx.Tx, out *CorrelationOutcome, from map[string]string, move map[string]correlate.Rooting, people *RecipientView, previewed string) error {
 	out.Total, out.By = len(move), map[string]int{}
 	what := func(id string) string {
 		switch was, to := from[id], move[id].Root; {
@@ -481,10 +490,14 @@ func (p *PG) describeMoves(ctx context.Context, tx pgx.Tx, out *CorrelationOutco
 		return CorrelationMoved
 	}
 	ids := slices.Sorted(maps.Keys(move))
-	var roots []string
+	var roots, others []string
 	for _, id := range ids {
 		out.By[what(id)]++
 		roots = append(roots, from[id], move[id].Root)
+		if by := move[id].Rule; by != "" && by != previewed {
+			others = append(others, by)
+			roots = append(roots, move[id].Alarm)
+		}
 	}
 	if len(ids) == 0 {
 		return nil
@@ -517,11 +530,30 @@ func (p *PG) describeMoves(ctx context.Context, tx pgx.Tx, out *CorrelationOutco
 	}); err != nil {
 		return fmt.Errorf("storage: read the roots a change names: %w", err)
 	}
+	through := map[string]CorrelationThrough{}
+	rows, err = tx.Query(ctx, `select id::text, name, coalesce(label, '') from correlation_rule where id = any($1::uuid[])`, distinctIDs(others))
+	if err != nil {
+		return fmt.Errorf("storage: read the rules a change goes through: %w", err)
+	}
+	var ruleID string
+	var t CorrelationThrough
+	if _, err := pgx.ForEachRow(rows, []any{&ruleID, &t.RuleName, &t.RuleLabel}, func() error {
+		through[ruleID] = t
+		return nil
+	}); err != nil {
+		return fmt.Errorf("storage: read the rules a change goes through: %w", err)
+	}
 	var asks []notifyAsk
 	for i := range out.Moves {
 		x := &out.Moves[i]
 		x.Change, x.From, x.To = what(x.AlarmID), ends[from[x.AlarmID]], ends[move[x.AlarmID].Root]
 		x.EventKey, x.RelatedKey = move[x.AlarmID].Event, move[x.AlarmID].Related
+		if by, ok := through[move[x.AlarmID].Rule]; ok {
+			if cause := ends[move[x.AlarmID].Alarm]; cause != nil {
+				by.Cause = *cause
+				x.Through = &by
+			}
+		}
 		if people == nil {
 			x.AlreadyTold = false
 		} else if x.Change == CorrelationGrouped || x.Change == CorrelationApart {
@@ -719,7 +751,7 @@ func (p *PG) closedOutcome(ctx context.Context, tx pgx.Tx, out *CorrelationRuleP
 			out.Closed.NotSaved++
 		}
 	}
-	return p.describeMoves(ctx, tx, &out.Closed, from, move, nil)
+	return p.describeMoves(ctx, tx, &out.Closed, from, move, nil, id)
 }
 
 // pastEdges is the connections there were at some moment since from, and the host
