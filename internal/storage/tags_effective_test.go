@@ -75,7 +75,7 @@ func TestEffectiveTagsComponent(t *testing.T) {
 }
 
 // TestEffectiveTagsSystem covers the design decision that a system inherits its
-// own location's tags: platform + its location tree + its system tree.
+// own location's tags: platform + its location tree + the system itself (#4569).
 func TestEffectiveTagsSystem(t *testing.T) {
 	t.Parallel()
 	gw := tagGateway(t)

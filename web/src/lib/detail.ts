@@ -102,7 +102,7 @@ export function memberModel(body: SystemBody, ctx: MemberContext): { rows: Membe
     kind: "system", id, name: c.name, slot, product: "", icon: "",
     ...(ctx.system?.(id, c.name) ?? { label: c.name, health: null }),
     alarm: ctx.alarm(id),
-    also: [], noSlot: false,
+    also: [], noSlot: c.noSlot && c.slots.length === 0,
   });
   const rows = body.cards.map((c) => row(c, c.slots.map((r) => (r.position ? `${r.label} (${r.position})` : r.label)).join(", ")));
   const groups = body.groups.map((g) => {

@@ -20,7 +20,7 @@ component over its containment path, least specific first, and the most specific
 ```text
 band 0  platform         the install-wide binding
 band 1  location tree    campus -> building -> floor -> room      (deepest wins)
-band 2  system tree      hall -> room subsystem                   (deepest wins)
+band 2  system           the one system resolved against
 band 3  component tree   chassis -> card                          (deepest wins, the leaf)
 ```
 
@@ -34,6 +34,8 @@ band 3  component tree   chassis -> card                          (deepest wins,
 - **Secrets have no system band.** A credential authenticates a session with the device itself, and
   the system a shared component serves is the wrong owner for it.
 
+- **The system band is one system.** A system inside another takes no variable or tag from the
+  outer one, and neither do its components. Each system keeps its own ([ADR-4569](/developer/architecture/decisions/adr-4569/)).
 - **Placement has no system band either.** A system is a set of parts, and each part is collected
   where it is, so no outpost binding is owned by a system.
 
@@ -141,6 +143,6 @@ so the rule is inspectable.
 ## Service hours are a cascaded value
 
 The schedule a location or a system is in service by resolves the same way: the closest service hours win, a
-system before the locations above it, and the platform last. It has its own walk, because a system
-inside another system with no location of its own follows the system around it. The
+system before the locations above it, and the platform last. A system inside another takes nothing from
+the outer one. The
 [schedules page](/admin-guide/catalog/schedules/#service-hours) has the order.
