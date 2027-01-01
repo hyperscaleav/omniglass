@@ -2,8 +2,10 @@ title: Put a system in another with no slot
 steps:
   - goto: /systems/hq-auditorium-1?tab=configure&edit=1
     caption: Open the auditorium system's Configure tab
-  - select: { target: '[aria-label="System to add"]', value: Signage }
-    caption: Pick the signage system
+  - type: { target: '[aria-label="System to add"]', text: Signage }
+    caption: Search for the signage system
+  - click: '[role="option"] >> nth=0'
+    caption: Pick it
   - click: { role: button, name: Add system }
     caption: Add it with no slot
   - wait: { selector: '[data-testid="no-slot-systems"] a' }
