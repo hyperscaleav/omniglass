@@ -752,7 +752,7 @@ tries either is refused, because grouping on a looser match could hide a real fa
 `when` works here too. For a side named by `event_type` it can read the component's type and product, not values.
 
 An alarm's side panel lists **Related events**, apart from its cause. So does an event on the **Timeline** of a
-component or a system, once you click its mark. Both show only what you may open. Each names the rule that linked the two, with a link to it. The CLI reads the
+component or a system, once you click its mark. Each names the rule that linked the two, with a link to it. An end you may not open shows as the name of its component or system, with no link. The CLI reads the
 same:
 
 ```bash
@@ -760,8 +760,9 @@ omniglass component alarm list display-1
 omniglass component event list display-1
 ```
 
-Each lists `related`, with the rule, the other event and, if it opened one, the other alarm. A list holds the 50
-newest that you may open.
+Each lists `related`, with the rule, the other event and, if it opened one, the other alarm. A list holds at most
+50 entries: the newest that you may open, then the names of components and systems you may not
+([what you see of them](/concepts/health-and-alarms/alarms-actions/#two-events-that-are-related)).
 
 ### Narrow a rule with an expression
 

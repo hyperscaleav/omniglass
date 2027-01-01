@@ -8863,6 +8863,16 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "owner_id",
+      "type": "uuid",
+      "nullable": false
+     },
+     {
+      "name": "related_owner_id",
+      "type": "uuid",
+      "nullable": false
      }
     ]
    },

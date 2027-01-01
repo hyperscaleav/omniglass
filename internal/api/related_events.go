@@ -9,26 +9,27 @@ import (
 )
 
 // What an alarm or an event is related to (#4198, ADR-4198): the other end of
-// each link a related_to correlation rule made. It is apart from the cause. The
-// gateway reads only what the caller may open (relatedSeen), so an end they may
-// not is not there at all: no name, no id, no count.
+// each link a related_to rule made. It is apart from the cause. The gateway
+// decides what the caller may open (relatedSeen): an end they may not is the
+// name and label of its component or system and nothing else.
 
 type relatedBody struct {
-	Rule           string    `json:"rule" doc:"The correlation rule that linked the two, by name, as it was named then"`
-	RuleID         string    `json:"rule_id" doc:"The rule's uuid; the rule may since have been changed or deleted"`
-	RuleLabel      string    `json:"rule_label,omitempty" doc:"The rule's label as it is now, its name when it has none; absent once the rule is deleted"`
-	EventID        string    `json:"event_id" doc:"The other event's id, as an event read gives it"`
-	EventType      string    `json:"event_type" doc:"The other event's type, by name"`
-	ReceivedAt     time.Time `json:"received_at" doc:"When the server received the other event, which is what the rule compared"`
-	Message        string    `json:"message" doc:"The other event's message"`
-	AlarmID        string    `json:"alarm_id,omitempty" doc:"The alarm the other event opened; absent when it opened none"`
-	Severity       string    `json:"severity,omitempty" doc:"That alarm's severity level"`
-	Component      string    `json:"component,omitempty" doc:"The component the other event is on, by name; absent for a system's"`
-	ComponentID    string    `json:"component_id,omitempty" doc:"That component's uuid"`
-	ComponentLabel string    `json:"component_label,omitempty" doc:"That component's label"`
-	System         string    `json:"system,omitempty" doc:"The system the other event is on, by name; absent for a component's"`
-	SystemID       string    `json:"system_id,omitempty" doc:"That system's uuid"`
-	SystemLabel    string    `json:"system_label,omitempty" doc:"That system's label"`
+	Rule           string     `json:"rule,omitempty" doc:"The correlation rule that linked the two, by name, as it was named then"`
+	RuleID         string     `json:"rule_id,omitempty" doc:"The rule's uuid; the rule may since have been changed or deleted"`
+	RuleLabel      string     `json:"rule_label,omitempty" doc:"The rule's label as it is now, its name when it has none; absent once the rule is deleted"`
+	EventID        string     `json:"event_id,omitempty" doc:"The other event's id, as an event read gives it"`
+	EventType      string     `json:"event_type,omitempty" doc:"The other event's type, by name"`
+	ReceivedAt     *time.Time `json:"received_at,omitempty" doc:"When the server received the other event, which is what the rule compared"`
+	Message        string     `json:"message,omitempty" doc:"The other event's message"`
+	AlarmID        string     `json:"alarm_id,omitempty" doc:"The alarm the other event opened; absent when it opened none"`
+	Severity       string     `json:"severity,omitempty" doc:"That alarm's severity level"`
+	Component      string     `json:"component,omitempty" doc:"The component the other event is on, by name; absent for a system's"`
+	ComponentID    string     `json:"component_id,omitempty" doc:"That component's uuid"`
+	ComponentLabel string     `json:"component_label,omitempty" doc:"That component's label"`
+	System         string     `json:"system,omitempty" doc:"The system the other event is on, by name; absent for a component's"`
+	SystemID       string     `json:"system_id,omitempty" doc:"That system's uuid"`
+	SystemLabel    string     `json:"system_label,omitempty" doc:"That system's label"`
+	Hidden         bool       `json:"hidden,omitempty" doc:"True when you may not open the other end (component:read, or system:read for a system's): component and component_label, or system and system_label, name it, and everything else is left out. One entry stands for all of that component's or system's events"`
 }
 
 func toRelatedBodies(rs []storage.Related) []relatedBody {
@@ -37,10 +38,14 @@ func toRelatedBodies(rs []storage.Related) []relatedBody {
 	}
 	out := make([]relatedBody, len(rs))
 	for i, r := range rs {
-		out[i] = relatedBody{Rule: r.Rule, RuleID: r.RuleID, RuleLabel: r.RuleLabel, EventID: strconv.FormatInt(r.EventID, 10), EventType: r.EventType,
-			ReceivedAt: r.ReceivedAt, Message: r.Message, AlarmID: r.AlarmID, Severity: r.Severity,
-			Component: r.ComponentName, ComponentID: r.ComponentID, ComponentLabel: r.ComponentLabel,
-			System: r.SystemName, SystemID: r.SystemID, SystemLabel: r.SystemLabel}
+		out[i] = relatedBody{Component: r.ComponentName, ComponentLabel: r.ComponentLabel, System: r.SystemName, SystemLabel: r.SystemLabel, Hidden: r.Hidden}
+		if r.Hidden {
+			continue
+		}
+		b := &out[i]
+		b.Rule, b.RuleID, b.RuleLabel, b.EventID, b.EventType = r.Rule, r.RuleID, r.RuleLabel, strconv.FormatInt(r.EventID, 10), r.EventType
+		b.ReceivedAt, b.Message, b.AlarmID, b.Severity = &r.ReceivedAt, r.Message, r.AlarmID, r.Severity
+		b.ComponentID, b.SystemID = r.ComponentID, r.SystemID
 	}
 	return out
 }

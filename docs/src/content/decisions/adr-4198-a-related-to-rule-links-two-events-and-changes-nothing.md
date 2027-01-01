@@ -23,8 +23,10 @@ refs: [4198, 4174, 4197, 3638, 3759]
      as the time limit looks.
   7. **A link stays** when its rule is changed, switched off or deleted, under the name the rule had. It goes when either
      event or alarm goes.
-  8. **Someone who may not open the other end is told nothing of it:** no name, id, count or mark. One function decides
-     this for every read.
+  8. **Someone who may not open the other end is told its component's or system's name and label,** as a hidden cause is
+     named ([ADR-3869](/developer/architecture/decisions/adr-3869/)): no id, time, type, severity, message or rule. One
+     entry stands for all its events, so their number does not show. One function decides this for every read. The
+     architect ruled it on 2027-01-01, in place of the first cut's telling them nothing.
 - **Amends** [ADR-4197](/developer/architecture/decisions/adr-4197/) point 11: `caused_by` is no longer the only type.
 - **Context:** an operator who sees that one fault often follows a firmware change wants to see the two together, without
   claiming one caused the other.

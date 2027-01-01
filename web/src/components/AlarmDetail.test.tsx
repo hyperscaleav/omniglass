@@ -167,4 +167,17 @@ describe("an alarm in the side panel", () => {
     expect(box.textContent).toContain("through same-room");
     expect(screen.queryByRole("link", { name: "same-room" })).toBeNull();
   });
+
+  // An end the reader may not open is its component's or system's name, and no more.
+  it("names a related end the reader can't open as plain text", async () => {
+    const related = [
+      { hidden: true, component: "codec-9", component_label: "Boardroom codec" },
+      { hidden: true, component: "pdu-9" },
+      { hidden: true, system: "annex", system_label: "Annex" },
+    ];
+    await mount(onComponent, { component: [{ ...onComponent, related }] });
+    const box = await screen.findByTestId("related");
+    expect([...box.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Boardroom codec", "pdu-9", "Annex"]);
+    expect(box.querySelectorAll("a")).toHaveLength(0);
+  });
 });

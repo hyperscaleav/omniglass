@@ -601,17 +601,19 @@ export type RelatedBody = {
   /** That component's label */
   component_label?: string;
   /** The other event's id, as an event read gives it */
-  event_id: string;
+  event_id?: string;
   /** The other event's type, by name */
-  event_type: string;
+  event_type?: string;
+  /** True when you may not open the other end (component:read, or system:read for a system's): component and component_label, or system and system_label, name it, and everything else is left out. One entry stands for all of that component's or system's events */
+  hidden?: boolean;
   /** The other event's message */
-  message: string;
+  message?: string;
   /** When the server received the other event, which is what the rule compared */
-  received_at: string;
+  received_at?: string;
   /** The correlation rule that linked the two, by name, as it was named then */
-  rule: string;
+  rule?: string;
   /** The rule's uuid; the rule may since have been changed or deleted */
-  rule_id: string;
+  rule_id?: string;
   /** The rule's label as it is now, its name when it has none; absent once the rule is deleted */
   rule_label?: string;
   /** That alarm's severity level */
@@ -717,7 +719,7 @@ export type AlarmBody = {
   /** The catalog the raising rule is in: component_event_rule (on a component's alarm) or system_event_rule (on a system's); absent when an operator raised it */
   raised_by_rule_kind?: AlarmBodyRaisedByRuleKind;
   /**
-     * What a related_to correlation rule linked this alarm to, newest first, at most 50: other alarms and events, each with the rule that linked them. It is apart from the cause and changes nothing else. Only what the caller may open is listed, with no count of the rest
+     * What a related_to correlation rule linked this alarm to, newest first, at most 50: other alarms and events, each with the rule that linked them. It is apart from the cause and changes nothing else. An end you may not open is its component's or system's name alone (hidden), after the ends you may, with no count of its events
      * @nullable
      */
   related?: RelatedBody[] | null;
@@ -7286,7 +7288,7 @@ export type EventBody = {
   /** The lineage of the occurrence (observed for direct collection) */
   provenance: string;
   /**
-     * What a related_to correlation rule linked this event to, newest first, at most 50, each with the rule that linked them. Only what the caller may open is listed, with no count of the rest
+     * What a related_to correlation rule linked this event to, newest first, at most 50, each with the rule that linked them. An end you may not open is its component's or system's name alone (hidden), after the ends you may, with no count of its events
      * @nullable
      */
   related?: RelatedBody[] | null;
@@ -14014,7 +14016,7 @@ export type SystemEventBody = {
   /** The lineage of the occurrence (observed for direct collection) */
   provenance: string;
   /**
-     * What a related_to correlation rule linked this event to, newest first, at most 50, each with the rule that linked them. Only what the caller may open is listed, with no count of the rest
+     * What a related_to correlation rule linked this event to, newest first, at most 50, each with the rule that linked them. An end you may not open is its component's or system's name alone (hidden), after the ends you may, with no count of its events
      * @nullable
      */
   related?: RelatedBody[] | null;

@@ -1007,8 +1007,9 @@ It only shows. It never groups an alarm, holds back or adds a notification, chan
 - **From when the rule is on.** A rule links events received since it was switched on or last changed. The related
   one can be older, as far back as the time limit.
 - **A link stays** if the rule is later changed, switched off or deleted. It goes when either event or alarm goes.
-- **You see only what you may open.** If you may not open the other end, nothing tells you it is there
-  ([ADR-4198](/developer/architecture/decisions/adr-4198/)).
+- **What you may not open is named only.** If you may not open the other event's component or system, you see its
+  name and label and nothing else: no link, time, severity, message or rule. One name stands for all its events,
+  and these come after the ends you may open ([ADR-4198](/developer/architecture/decisions/adr-4198/)).
 
 ## Namespacing
 
