@@ -11,6 +11,7 @@ import (
 // cause, and one that cannot be checked marks its alarm, which then keeps what
 // it has (#4578).
 func TestAWhenOverListsAloneIsCheckedOnceForACause(t *testing.T) {
+	t.Parallel()
 	none := rules.CorrelationEnvSpec{Property: func(string) (string, bool) { return "", false }}
 	when, err := rules.CompileCorrelation(none, `none(related_event.powers, .answers)`)
 	if err != nil {

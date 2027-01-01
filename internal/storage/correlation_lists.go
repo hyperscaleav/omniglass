@@ -2,7 +2,9 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -256,26 +258,40 @@ const sharpenDueSQL = `select a.id::text from unnest($1::uuid[], $2::interval[])
 // With no such rule, or no such alarm, it is one small read or none.
 func (p *PG) sharpenReasons(ctx context.Context, now time.Time) error {
 	set := p.correlation.Load()
-	if set == nil {
-		// Just started: no alarm has had the rules read yet.
-		var err error
-		if set, err = readRuleSet(ctx, p.pool); err != nil {
-			return err
-		}
-		if set.version == 0 {
+	var ids, keys []string
+	var limits, within []time.Duration
+	if set != nil {
+		if ids, limits, keys, within = set.sharpenRules(); len(ids) == 0 {
 			return nil
 		}
-		p.correlation.CompareAndSwap(nil, set)
-	}
-	ids, limits, keys, within := set.sharpenRules()
-	if len(ids) == 0 {
-		return nil
 	}
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin reason check: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if set == nil {
+		// Just started: no alarm has had the rules read yet. Read them in no more
+		// time than a round's read is given: the sweep must not wait on them.
+		err := p.inCorrelationSavepoint(ctx, tx, retryWait, func() (err error) {
+			set, err = readRuleSet(ctx, tx)
+			return err
+		})
+		if errors.Is(err, errNotCorrelated) {
+			slog.Warn("the rules could not be read to check the reasons again", "facility", "rules", "error", err.Error())
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if set.version == 0 {
+			return nil
+		}
+		p.correlation.CompareAndSwap(nil, set)
+		if ids, limits, keys, within = set.sharpenRules(); len(ids) == 0 {
+			return nil
+		}
+	}
 	due, err := collectStrings(ctx, tx, sharpenDueSQL, ids, limits, now, keys, within)
 	if err != nil {
 		return fmt.Errorf("storage: alarms whose reason may change: %w", err)
@@ -287,6 +303,11 @@ func (p *PG) sharpenReasons(ctx context.Context, now time.Time) error {
 		return err
 	}
 	round, set, err := p.readRound(ctx, tx, due, false, retryWait)
+	if errors.Is(err, errNotCorrelated) {
+		// They keep the reason they have, and the next sweep asks again.
+		slog.Warn("the reasons of alarms could not be checked again", "facility", "rules", "alarms", len(due), "error", err.Error())
+		return nil
+	}
 	if err != nil {
 		return err
 	}
