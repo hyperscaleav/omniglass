@@ -28,7 +28,10 @@ func outage(id, comp string, since int) correlate.Alarm {
 var shipped = []correlate.Rule{
 	{ID: "r-switch-port-down", Name: "switch-port-down", Shipped: true, Event: correlate.ReachableKey, Related: correlate.LinkKey,
 		Protocols: []string{"network"}, SamePort: true, TimeLimit: 10 * time.Minute},
-	lost("upstream-power-lost", "ac_power"),
+	// Of the two about power the one whose when reads more is named (their whens
+	// are tried in evidence_test.go).
+	checking("upstream-power-lost", 2, "ac_power"),
+	checking("upstream-down", 1, "ac_power"),
 	lost("upstream-network-lost", "network"),
 	lost("host-down", "host"),
 	{ID: "r-source-down", Name: "source-down", Shipped: true, Event: correlate.SignalKey, Related: correlate.ReachableKey,
@@ -42,6 +45,13 @@ var shipped = []correlate.Rule{
 func lost(name string, protocols ...string) correlate.Rule {
 	return correlate.Rule{ID: "r-" + name, Name: name, Shipped: true, Event: correlate.ReachableKey, Related: correlate.ReachableKey,
 		Effect: correlate.EffectOutage, Protocols: protocols, TimeLimit: 10 * time.Minute}
+}
+
+// checking is lost with a when that reads n things.
+func checking(name string, n int, protocols ...string) correlate.Rule {
+	r := lost(name, protocols...)
+	r.Checks = n
+	return r
 }
 
 // rootFrom is x's root by the shipped rules.

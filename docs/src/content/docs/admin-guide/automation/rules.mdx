@@ -713,13 +713,19 @@ omniglass correlation-rule create --name battery-ran-out --label "Battery ran ou
 ```
 
 A camera last read at 80% stands alone and people are told. One last read at 4% is grouped under the outlet.
-The shipped `upstream-power-lost` does not ask about batteries. Switch it off, or it still groups both. Alarms
+The shipped `upstream-power-lost` and `upstream-down` do not ask about batteries of your own keys. Switch them off, or they still group both. Alarms
 behind a dead switch, or on a host that is down, have shipped rules of their own and are still grouped.
 
 `when` only narrows. The other fields pick the two alarms, and `when` can then say no. It reads the two
 events and the connection between them. The [table of expressions](/concepts/rules/expressions/) lists each
 field, under `correlation`.
 
+- **A rule can read what other components show.** `related_event.powers` lists the components that run on that
+  component's power alone, and `related_event.network_peers` the others on its switch. The same two are on
+  `event`. A member has `down` and `answers`. The shipped `upstream-power-lost` is written with them:
+  `all(related_event.powers, .down) && any(related_event.network_peers, .answers)`. Copy it and change it to write
+  your own. Of two rules that fit one alarm, the one whose `when` reads more is named, and a rule of your own
+  wins a tie with a shipped one.
 - **The values are those from when each alarm opened.** They are saved then, and a later reading changes nothing.
 - **A value from several parts must name one.** A receiver with two battery packs reports two charges. Put the
   pack's name after the key: `value["battery-charge"]["1"]`.

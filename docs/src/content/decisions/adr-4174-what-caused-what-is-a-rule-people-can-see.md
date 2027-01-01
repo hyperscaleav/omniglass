@@ -18,6 +18,8 @@ refs: [4174, 2895, 3737, 3752, 3869, 4196, 3635, 3638, 4166, 4197, 4198, 4574]
      `upstream-network-lost` and `host-down`. The name says what was lost, and turning one off leaves the other
      two on. With all three on, an outage groups the same alarms as before. No release had the old name, so
      nothing carries an old choice over.
+     **Amended (#4578):** `upstream-down` is a shipped rule again, for lost power that nothing shows was power
+     ([ADR-4578](/developer/architecture/decisions/adr-4578/)).
   3. **A rule has a time limit, and the three ship with ten minutes.** This is the one change in what they do.
      An alarm may still be noticed up to five minutes before its cause, and never more than the limit. The root it
      names is held to the five minutes alone. The limit

@@ -805,7 +805,7 @@ display behind a dead switch is still a worn lamp. An alarm raised by hand stand
 rule says what it is about.
 
 - **The root is the nearest upstream that a rule fits.** The shipped `upstream-power-lost`,
-  `upstream-network-lost`, `host-down` and `source-down` ask for one that stopped answering: its alarm must be
+  `upstream-down`, `upstream-network-lost`, `host-down` and `source-down` ask for one that stopped answering: its alarm must be
   at a [severity level](#severity-a-catalog-of-named-levels) that takes its component out, and its rule must
   read `endpoint-reachable`. So with the shipped rules a switch that runs hot explains
   nothing behind it, however severe its alarm. A rule of your own names its own related event and effect.
@@ -816,6 +816,28 @@ rule says what it is about.
   own root on, so when a PDU takes down a switch and the switch takes down a display, both alarms name
   the PDU's. A shipped rule speaks of the shipped keys: an alarm on a key of your own with the same name is
   not one it covers.
+- **Power or network is said only when other components show it.** A PDU that lost power and a PDU that lost its
+  network look the same from the server: it stops answering. So does the display it powers
+  ([ADR-4578](/developer/architecture/decisions/adr-4578/)). The display's alarm is grouped under the PDU's, and
+  the rule it names says how much is known:
+
+  | What the other components show | The rule named |
+  | --- | --- |
+  | Everything the PDU powers stopped answering, and another component on the PDU's switch still answers | `upstream-power-lost` |
+  | Nothing says more | `upstream-down` |
+  | Something the PDU powers has answered all along | none: the PDU is not the cause, so the display's alarm stands alone and people are told |
+  | The switch is down | `upstream-network-lost`, on the alarms under the switch |
+
+  "What it powers" leaves out a component with a second power feed, or one that reports a battery charge, since
+  it keeps running without the PDU. A component counts as stopped or answering only when it was checked after
+  the PDU's alarm opened. One that nobody monitors proves nothing. While an alarm is within its rule's time limit
+  and the PDU's alarm is open, the other components are looked at again every few seconds. The reason only gets
+  sharper, and nobody is told again.
+
+  Two cases read more than they show. A PDU that powers one component, with a peer still answering, reads that
+  one component's own failure as lost power if the PDU's network port goes dark at the same time. A PDU that
+  powers its own switch, where only the switch dies, groups the alarms under the PDU as `upstream-down` unless
+  something else the PDU powers still answers.
 - **A port speaks for what is plugged into it.** On a network link that names a port, an open alarm on
   the switch about that port explains the component plugged into it, and not what is on the other ports. There is
   one exception: what is plugged into it may be why the others went dark. A power strip on port 9 that feeds the

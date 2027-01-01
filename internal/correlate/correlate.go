@@ -178,8 +178,11 @@ type graph struct {
 func newGraph(rules []Rule, edges []Edge, alarms []Alarm) *graph {
 	g := &graph{rules: slices.Clone(rules), byEvent: map[string][]int{}, up: map[string][]Edge{}, down: map[string][]Edge{},
 		alarms: alarms, at: map[string]int{}, byComp: map[string][]int{}, hidden: map[string]bool{}}
+	// The order pick breaks its last tie by, so that of two ways through a
+	// component with no alarm the walk keeps the one pick would: the rule whose
+	// when reads more, then a person's own, then by name.
 	slices.SortFunc(g.rules, func(a, b Rule) int {
-		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID), cmp.Compare(a.Since, b.Since))
+		return cmp.Or(cmp.Compare(b.Checks, a.Checks), compareOwnFirst(a.Shipped, b.Shipped), cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID), cmp.Compare(a.Since, b.Since))
 	})
 	for i, r := range g.rules {
 		g.byEvent[r.Event] = append(g.byEvent[r.Event], i)
@@ -432,12 +435,6 @@ func pick(found []offer) offer {
 		}
 		return 0
 	}
-	own := func(o offer) int {
-		if o.first.shipped {
-			return 1
-		}
-		return 0
-	}
 	port := func(o offer) int {
 		if o.onPort {
 			return 1
@@ -450,8 +447,19 @@ func pick(found []offer) offer {
 			cmp.Compare(a.alarm.Instance, b.alarm.Instance), cmp.Compare(a.alarm.EventRule, b.alarm.EventRule), cmp.Compare(a.alarm.ID, b.alarm.ID),
 			cmp.Compare(a.first.edge.Upstream, b.first.edge.Upstream), cmp.Compare(a.first.edge.Protocol, b.first.edge.Protocol),
 			cmp.Compare(a.first.edge.Port, b.first.edge.Port), cmp.Compare(a.first.edge.DependentPort, b.first.edge.DependentPort),
-			cmp.Compare(b.first.checks, a.first.checks), cmp.Compare(own(a), own(b)), cmp.Compare(a.first.rule, b.first.rule))
+			cmp.Compare(b.first.checks, a.first.checks), compareOwnFirst(a.first.shipped, b.first.shipped), cmp.Compare(a.first.rule, b.first.rule))
 	})
+}
+
+// compareOwnFirst orders a person's own rule before a shipped one.
+func compareOwnFirst(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	}
+	return -1
 }
 
 // feeds reports whether x's component is a power feed of a's, by a rule that

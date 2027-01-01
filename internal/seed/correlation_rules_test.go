@@ -24,12 +24,18 @@ func TestTheShippedCorrelationRules(t *testing.T) {
 	}
 	want := map[string]correlate.Rule{
 		"upstream-power-lost":   {Event: correlate.ReachableKey, Related: correlate.ReachableKey, Effect: correlate.EffectOutage, Protocols: []string{"ac_power"}},
+		"upstream-down":         {Event: correlate.ReachableKey, Related: correlate.ReachableKey, Effect: correlate.EffectOutage, Protocols: []string{"ac_power"}},
 		"upstream-network-lost": {Event: correlate.ReachableKey, Related: correlate.ReachableKey, Effect: correlate.EffectOutage, Protocols: []string{"network"}},
 		"host-down":             {Event: correlate.ReachableKey, Related: correlate.ReachableKey, Effect: correlate.EffectOutage, Protocols: []string{"host"}},
 		"switch-port-down":      {Event: correlate.ReachableKey, Related: correlate.LinkKey, Protocols: []string{"network"}, SamePort: true},
 		"source-down":           {Event: correlate.SignalKey, Related: correlate.ReachableKey, Effect: correlate.EffectOutage, Protocols: []string{"video", "audio"}},
 		"connected-component-down": {Event: correlate.LinkKey, Related: correlate.ReachableKey, Effect: correlate.EffectOutage, Protocols: []string{"network"},
 			Downstream: true, Caused: true, SamePort: true},
+	}
+	// What the rules read of other components (ADR-4578). Only these two do.
+	when := map[string]string{
+		"upstream-power-lost": "all(related_event.powers, .down) && any(related_event.network_peers, .answers)",
+		"upstream-down":       "none(related_event.powers, .answers)",
 	}
 	if len(got) != len(want) {
 		t.Errorf("%d rules ship, want %d", len(got), len(want))
@@ -39,6 +45,9 @@ func TestTheShippedCorrelationRules(t *testing.T) {
 		if !ok {
 			t.Errorf("%s ships, want it not to", r.Name)
 			continue
+		}
+		if r.When != when[r.Name] {
+			t.Errorf("%s has the when %q, want %q", r.Name, r.When, when[r.Name])
 		}
 		side := "upstream"
 		var caused *bool

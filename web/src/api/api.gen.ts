@@ -4137,7 +4137,7 @@ export type CorrelationRuleBody = {
   /** What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone */
   type: string;
   updated_at: string;
-  /** An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value["battery-charge"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits */
+  /** An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value["battery-charge"] < 0.1. Those values are the ones saved as each alarm opened. Each of the two also has powers, the components that run on its power alone, and network_peers, the others on its switch: lists of members with down and answers, read as the rule is checked. all() of an empty list fits nothing. A value that is missing, or an expression that fails, never fits */
   when?: string;
 };
 
@@ -4444,7 +4444,7 @@ export type CreateCorrelationRuleInputBody = {
      * @minLength 1
      */
   type: string;
-  /** An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value["battery-charge"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits */
+  /** An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value["battery-charge"] < 0.1. Those values are the ones saved as each alarm opened. Each of the two also has powers, the components that run on its power alone, and network_peers, the others on its switch: lists of members with down and answers, read as the rule is checked. all() of an empty list fits nothing. A value that is missing, or an expression that fails, never fits */
   when?: string;
 };
 

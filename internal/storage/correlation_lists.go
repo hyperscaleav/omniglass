@@ -85,6 +85,13 @@ func (s *ruleSet) listSides(round correlate.Round) []string {
 type listWorld struct {
 	correlate.World
 	looked map[string]bool
+	// A large outage asks the same lists of one cause for every alarm under it.
+	made map[listKey]*rules.CorrelationLists
+}
+
+type listKey struct {
+	component string
+	since     time.Time
 }
 
 // of is the lists of a component against an outage that began at since, nil for
@@ -92,6 +99,10 @@ type listWorld struct {
 func (w *listWorld) of(component string, since time.Time) *rules.CorrelationLists {
 	if w == nil || !w.looked[component] {
 		return nil
+	}
+	key := listKey{component, since}
+	if made := w.made[key]; made != nil {
+		return made
 	}
 	members := func(in []correlate.Member) []rules.CorrelationMember {
 		out := make([]rules.CorrelationMember, len(in))
@@ -101,7 +112,9 @@ func (w *listWorld) of(component string, since time.Time) *rules.CorrelationList
 		return out
 	}
 	powers, peers := w.Lists(component, since)
-	return &rules.CorrelationLists{Powers: members(powers), NetworkPeers: members(peers)}
+	made := &rules.CorrelationLists{Powers: members(powers), NetworkPeers: members(peers)}
+	w.made[key] = made
+	return made
 }
 
 // listWorldSQL reads, in one statement, the connections around the components
@@ -147,7 +160,7 @@ func listWorldSQL(seen readFilter) string {
 // readListWorld reads the lists' world for the components given, as far as read
 // admits.
 func readListWorld(ctx context.Context, q querier, components []string, read scope.Set) (*listWorld, error) {
-	w := &listWorld{World: correlate.World{Battery: map[string]bool{}, Readings: map[string]correlate.Reading{}}, looked: map[string]bool{}}
+	w := &listWorld{World: correlate.World{Battery: map[string]bool{}, Readings: map[string]correlate.Reading{}}, looked: map[string]bool{}, made: map[listKey]*rules.CorrelationLists{}}
 	for _, c := range components {
 		w.looked[c] = true
 	}

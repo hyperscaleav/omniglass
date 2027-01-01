@@ -46,7 +46,7 @@
     {
       "name": "upstream-power-lost",
       "label": "Upstream power lost",
-      "description": "A component stopped answering, so a component it gives power to stopped answering.",
+      "description": "A component lost its power. Everything it powers stopped answering too, and another on its network still answers.",
       "event": {
         "sample_key": "endpoint-reachable"
       },
@@ -62,6 +62,29 @@
         "same_port": false
       },
       "time_limit": "10m",
+      "when": "all(related_event.powers, .down) && any(related_event.network_peers, .answers)",
+      "type": "caused_by"
+    },
+    {
+      "name": "upstream-down",
+      "label": "Upstream down",
+      "description": "A component stopped answering, so a component it gives power to stopped answering. Whether it lost power or its network is not known.",
+      "event": {
+        "sample_key": "endpoint-reachable"
+      },
+      "related_event": {
+        "sample_key": "endpoint-reachable",
+        "alarm_effect": "outage"
+      },
+      "relationship": {
+        "side": "upstream",
+        "protocols": [
+          "ac_power"
+        ],
+        "same_port": false
+      },
+      "time_limit": "10m",
+      "when": "none(related_event.powers, .answers)",
       "type": "caused_by"
     },
     {

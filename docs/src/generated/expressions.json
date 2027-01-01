@@ -345,6 +345,36 @@
        "doc": "the component's product, by name"
       },
       {
+       "name": "event.powers",
+       "type": "[]record",
+       "doc": "the components that run on this one's power alone: none with a second feed or a battery"
+      },
+      {
+       "name": "event.powers[].down",
+       "type": "bool",
+       "doc": "its last reading, taken since the outage began, says it does not answer"
+      },
+      {
+       "name": "event.powers[].answers",
+       "type": "bool",
+       "doc": "it has answered all along and was checked since the outage began"
+      },
+      {
+       "name": "event.network_peers",
+       "type": "[]record",
+       "doc": "the other components on the same switch or other network component as this one"
+      },
+      {
+       "name": "event.network_peers[].down",
+       "type": "bool",
+       "doc": "its last reading, taken since the outage began, says it does not answer"
+      },
+      {
+       "name": "event.network_peers[].answers",
+       "type": "bool",
+       "doc": "it has answered all along and was checked since the outage began"
+      },
+      {
        "name": "related_event.type",
        "type": "string",
        "doc": "the component's type, by name"
@@ -353,6 +383,36 @@
        "name": "related_event.product",
        "type": "string",
        "doc": "the component's product, by name"
+      },
+      {
+       "name": "related_event.powers",
+       "type": "[]record",
+       "doc": "the components that run on this one's power alone: none with a second feed or a battery"
+      },
+      {
+       "name": "related_event.powers[].down",
+       "type": "bool",
+       "doc": "its last reading, taken since the outage began, says it does not answer"
+      },
+      {
+       "name": "related_event.powers[].answers",
+       "type": "bool",
+       "doc": "it has answered all along and was checked since the outage began"
+      },
+      {
+       "name": "related_event.network_peers",
+       "type": "[]record",
+       "doc": "the other components on the same switch or other network component as this one"
+      },
+      {
+       "name": "related_event.network_peers[].down",
+       "type": "bool",
+       "doc": "its last reading, taken since the outage began, says it does not answer"
+      },
+      {
+       "name": "related_event.network_peers[].answers",
+       "type": "bool",
+       "doc": "it has answered all along and was checked since the outage began"
       },
       {
        "name": "relationship.protocol",
