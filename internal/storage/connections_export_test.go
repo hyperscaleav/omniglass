@@ -28,7 +28,7 @@ func (p *PG) ExportWriteConnection(ctx context.Context, actorID string, c Export
 		return "", nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	ended, made, err := writeConnection(ctx, tx, actorID, connectionSpec{Kind: c.Kind, FromID: c.From, FromPort: c.FromPort, ToID: c.To, ToPort: c.ToPort, By: c.By, Carries: c.Carries})
+	ended, made, err := p.writeConnection(ctx, tx, actorID, connectionSpec{Kind: c.Kind, FromID: c.From, FromPort: c.FromPort, ToID: c.To, ToPort: c.ToPort, By: c.By, Carries: c.Carries})
 	if err != nil {
 		return "", nil, err
 	}

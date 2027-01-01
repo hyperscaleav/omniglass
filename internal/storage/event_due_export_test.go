@@ -22,7 +22,18 @@ func ExportSpendDue(ctx context.Context, tx pgx.Tx, marks []ExportDueMark) error
 	for _, m := range marks {
 		spend[seriesMark{rules.Lane(m.Lane), m.Component, m.Key, m.Instance, m.Source}] = m.TS
 	}
-	return spendDue(ctx, tx, spend)
+	return spendDue(ctx, tx, spend, nil)
+}
+
+// ExportSpendRead spends due marks as an evaluation that looked at each series
+// read ports as having lost a link, and evaluated it or not.
+func ExportSpendRead(ctx context.Context, tx pgx.Tx, marks []ExportDueMark, ports []string, evaluated bool) error {
+	spend, read := map[seriesMark]time.Time{}, map[seriesMark]passRead{}
+	for _, m := range marks {
+		k := seriesMark{rules.Lane(m.Lane), m.Component, m.Key, m.Instance, m.Source}
+		spend[k], read[k] = m.TS, passRead{evaluated: evaluated, ports: ports}
+	}
+	return spendDue(ctx, tx, spend, read)
 }
 
 // ExportRekeyDueMarks re-keys the due marks of comps in tx, as a move does.
@@ -62,11 +73,26 @@ func ExportLockDue(ctx context.Context, tx pgx.Tx, marks []ExportDueMark) error 
 	for _, m := range marks {
 		lock[seriesMark{rules.Lane(m.Lane), m.Component, m.Key, m.Instance, m.Source}] = m.TS
 	}
-	return lockDue(ctx, tx, lock)
+	_, err := lockDue(ctx, tx, lock)
+	return err
 }
 
 // ExportLockRuleSeries takes a rule's series lock on a component's instance in
 // tx, as an evaluation does after its marks.
 func ExportLockRuleSeries(ctx context.Context, tx pgx.Tx, ruleID, componentID, instance string) error {
 	return lockAdvisory(ctx, tx, ruleSeriesLockKey(ruleID, componentID, instance))
+}
+
+// ExportWakeChangedValues wakes a component's rules as a change of its values
+// through a record does.
+func ExportWakeChangedValues(ctx context.Context, p *PG, componentID string) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedValues, components: []string{componentID}}); err != nil {
+		return err
+	}
+	return commitWrite(ctx, tx)
 }

@@ -312,7 +312,7 @@ func (p *PG) assignChildOnce(ctx context.Context, actorID, systemName, slotName,
 		return err
 	}
 	// The parent's slot gained a member its rules read: it is due.
-	if err := p.markSystemsChanged(ctx, tx, sys.ID); err != nil {
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: []string{sys.ID}}); err != nil {
 		return err
 	}
 	if err := p.recomputeChain(ctx, tx, nil, []ownerRef{{ID: sys.ID, Name: sys.Name}}, nil); err != nil {
@@ -386,7 +386,7 @@ func (p *PG) unassignChildOnce(ctx context.Context, actorID, systemName, slotNam
 	if err := p.clearReplacedTx(hctx, tx, actorID, sys.ID, child.ID); err != nil {
 		return err
 	}
-	if err := p.markSystemsChanged(ctx, tx, sys.ID); err != nil {
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: []string{sys.ID}}); err != nil {
 		return err
 	}
 	deferred.systems.add(ownerRef{ID: sys.ID, Name: sys.Name})
@@ -553,11 +553,11 @@ func (p *PG) releaseFills(ctx context.Context, tx pgx.Tx, actorID, column, fille
 	}
 	slices.Sort(parents)
 	parents = slices.Compact(parents)
-	if err := p.markSystemsChanged(ctx, tx, parents...); err != nil {
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: parents}); err != nil {
 		return err
 	}
 	slices.Sort(staffed)
-	return markSystemCalcRules(ctx, tx, slices.Compact(staffed)...)
+	return p.rerunRules(ctx, tx, dataChange{kind: changedStaffing, systems: slices.Compact(staffed)})
 }
 
 // markParentsOfFaults marks due each parent whose slot holds one of systems

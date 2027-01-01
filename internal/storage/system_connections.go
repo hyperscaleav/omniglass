@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -318,7 +319,8 @@ func lockWires(ctx context.Context, tx pgx.Tx, wires []wire, removals map[string
 // rows: what it held that no longer fits is given up, and ends when no other
 // claim holds it. A wire whose input is taken by another cable, or that would
 // close a loop, is left as it is, for the system's page to show. It returns every
-// connection it made, changed or ended, for their ports' rules to be checked again.
+// connection it made, changed or ended, so the
+// caller knows whether there is anything to settle.
 func (p *PG) applyWires(ctx context.Context, tx pgx.Tx, actorID, systemID string, wires []wire, removals map[string]removal) ([]Relationship, error) {
 	wires = slices.DeleteFunc(slices.Clone(wires), wire.settled)
 	if len(wires) == 0 && len(removals) == 0 {
@@ -338,7 +340,7 @@ func (p *PG) applyWires(ctx context.Context, tx pgx.Tx, actorID, systemID string
 	slices.Sort(given)
 	var changed []Relationship
 	for _, id := range given {
-		ended, err := releaseClaim(ctx, tx, actorID, systemID, id)
+		ended, err := p.releaseClaim(ctx, tx, actorID, systemID, id)
 		if err != nil {
 			return nil, err
 		}
@@ -347,7 +349,7 @@ func (p *PG) applyWires(ctx context.Context, tx pgx.Tx, actorID, systemID string
 		}
 	}
 	for _, w := range wires {
-		r, err := connectWire(ctx, tx, actorID, systemID, w)
+		r, err := p.connectWire(ctx, tx, actorID, systemID, w)
 		if errors.Is(err, ErrConnectionExists) || errors.Is(err, ErrConnectionLoop) {
 			continue
 		}
@@ -382,7 +384,7 @@ func claimImages(ctx context.Context, q querier, systemID, connectionID string) 
 
 // releaseClaim gives up the system's claim on a connection. One with no
 // claim left ends, and is returned.
-func releaseClaim(ctx context.Context, tx pgx.Tx, actorID, systemID, connectionID string) (*Relationship, error) {
+func (p *PG) releaseClaim(ctx context.Context, tx pgx.Tx, actorID, systemID, connectionID string) (*Relationship, error) {
 	before, system, err := claimImages(ctx, tx, systemID, connectionID)
 	if err != nil {
 		return nil, err
@@ -403,7 +405,7 @@ func releaseClaim(ctx context.Context, tx pgx.Tx, actorID, systemID, connectionI
 		return nil, writeAuditRes(ctx, tx, actorID, "update", "relationship", connectionID,
 			claimedRelationship{before.audit(), system}, claimedRelationship{before.audit(), ""})
 	}
-	if err := endConnection(ctx, tx, connectionID); err != nil {
+	if err := p.endConnection(ctx, tx, connectionID); err != nil {
 		return nil, err
 	}
 	return before, recordConnectionEnd(ctx, tx, actorID, before)
@@ -428,7 +430,7 @@ func reliedOnSQL(connection, system string) string {
 
 // connectWire claims the connection already there when it serves the line, or
 // makes one. It returns the connection made or changed, nil when only claimed.
-func connectWire(ctx context.Context, tx pgx.Tx, actorID, systemID string, w wire) (*Relationship, error) {
+func (p *PG) connectWire(ctx context.Context, tx pgx.Tx, actorID, systemID string, w wire) (*Relationship, error) {
 	spec := w.spec()
 	kind, _ := connection.KindByName(spec.Kind)
 	protocols := make([]string, len(kind.Carries))
@@ -441,7 +443,7 @@ func connectWire(ctx context.Context, tx pgx.Tx, actorID, systemID string, w wir
 	}
 	if len(there) == 0 {
 		spec.Claim = &standardClaim{SystemID: systemID, LineID: w.Line.ID}
-		_, made, err := writeConnection(ctx, tx, actorID, spec)
+		_, made, err := p.writeConnection(ctx, tx, actorID, spec)
 		if err != nil {
 			return nil, err
 		}
@@ -499,6 +501,11 @@ func connectWire(ctx context.Context, tx pgx.Tx, actorID, systemID string, w wir
 		}
 		if _, err := tx.Exec(ctx, connectionEdgesSQL, old.ID); err != nil {
 			return nil, connectionWriteErr(err)
+		}
+		// A port named where none was gains what is connected to it.
+		if err := p.rerunRules(ctx, tx, dataChange{kind: changedPorts, components: []string{old.UpstreamID},
+			ports: []string{cmp.Or(old.UpstreamInstance, spec.FromPort)}}); err != nil {
+			return nil, err
 		}
 	}
 	after, system, err := claimImages(ctx, tx, systemID, old.ID)
@@ -636,8 +643,8 @@ func (p *PG) ApplySystemConnections(ctx context.Context, actorID, systemName str
 	if err != nil {
 		return nil, err
 	}
-	for i := range made {
-		p.rejudgePortRules(ctx, &made[i])
+	if len(made) > 0 {
+		p.settleEvents(ctx)
 	}
 	return out, nil
 }

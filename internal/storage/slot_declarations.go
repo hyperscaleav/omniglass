@@ -584,10 +584,7 @@ func (p *PG) setSystemSlotOnce(ctx context.Context, actorID, ownerKind, ownerID 
 	}
 	// The systems' slot sets moved, and with them their members.
 	// Its standard rules read its members and slots (#3207).
-	if err := p.markSystemsChanged(ctx, tx, ownerRefIDs(affected)...); err != nil {
-		return nil, err
-	}
-	if err := markSystemCalcRules(ctx, tx, ownerRefIDs(affected)...); err != nil {
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedSlots, systems: ownerRefIDs(affected)}); err != nil {
 		return nil, err
 	}
 	if err := p.recomputeChain(ctx, tx, nil, affected, nil); err != nil {
@@ -699,10 +696,7 @@ func (p *PG) deleteSystemSlotOnce(ctx context.Context, actorID, ownerKind, owner
 	}
 	// The systems' slot sets moved, and with them their members.
 	// Its standard rules read its members and slots (#3207).
-	if err := p.markSystemsChanged(ctx, tx, ownerRefIDs(affected)...); err != nil {
-		return err
-	}
-	if err := markSystemCalcRules(ctx, tx, ownerRefIDs(affected)...); err != nil {
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedSlots, systems: ownerRefIDs(affected)}); err != nil {
 		return err
 	}
 	if err := p.recomputeChain(ctx, tx, nil, affected, nil); err != nil {
