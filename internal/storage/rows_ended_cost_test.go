@@ -81,7 +81,8 @@ func switchOfRows(t testing.TB, db *querycost.DB, rows int, readers bool) *stora
 }
 
 // The sweep ends a table's missing rows in statements over all of them, not one
-// a row, and a fleet with no rule that reads the table marks nothing.
+// a row, and a fleet with no rule that reads the table marks nothing. What was
+// lost is written down all the same.
 func TestQueryCostOfEndingTheRowsOfATable(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -110,8 +111,8 @@ func TestQueryCostOfEndingTheRowsOfATable(t *testing.T) {
 					if want := map[bool]int{false: 0, true: 2}[c.readers]; ended != items-1 || marked != want {
 						t.Errorf("%d rows ended and %d rules marked, want %d and %d", ended, marked, items-1, want)
 					}
-					if !c.readers && lost != 0 {
-						t.Errorf("%d losses written down for a table no rule reads, want none", lost)
+					if lost != items-1 {
+						t.Errorf("%d losses written down, want %d", lost, items-1)
 					}
 				},
 			})

@@ -13,3 +13,9 @@ func ExportEndRowOnly(ctx context.Context, p *PG, componentID, instance string, 
 		returning e.component::text, e.name, ti.instance`, now, componentID, instance)
 	return err
 }
+
+// ExportLockWaiters is how many of the database's sessions wait for a lock.
+func ExportLockWaiters(ctx context.Context, p *PG) (n int, err error) {
+	err = p.pool.QueryRow(ctx, `select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`).Scan(&n)
+	return n, err
+}

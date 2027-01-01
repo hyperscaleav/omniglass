@@ -44,10 +44,10 @@ func scanEndedRows(rows pgx.Rows, err error) ([]endedRow, error) {
 }
 
 // noteRowsLost writes down what components lost with the rows that ended: each
-// type at an instance that a row's endpoint read and nothing gives now, of the
-// types some calc rule or system rule reads, so a table no rule reads costs
-// one statement that writes nothing. A row of
-// another table that is not ended still gives it, missing or not.
+// type at an instance that a row's endpoint read and nothing gives now. It is
+// written whether or not a rule reads the type, since a rule written later must
+// not take the ended row's value for current. A row of another table that is
+// not ended still gives it, missing or not.
 func (p *PG) noteRowsLost(ctx context.Context, tx pgx.Tx, ended []endedRow) error {
 	var comps, endpoints, instances []string
 	for _, e := range ended {
@@ -99,10 +99,7 @@ func (p *PG) noteRowsLost(ctx context.Context, tx pgx.Tx, ended []endedRow) erro
 			group by 1, 3, 4)
 		insert into value_lost (component_id, metric_type_id, property_type_id, instance, said_at)
 		select g.component_id, g.metric_type_id, g.property_type_id, g.instance, g.ts from g
-		where (exists (select 1 from component_calc_rule_input i where i.metric_type_id = g.metric_type_id or i.property_type_id = g.property_type_id)
-				or exists (select 1 from system_calc_rule_input i where i.metric_type_id = g.metric_type_id or i.property_type_id = g.property_type_id)
-				or exists (select 1 from system_event_rule_read r where r.key = `+key+`))
-			and not `+unended(key)+`
+		where not `+unended(key)+`
 			and not exists (select 1 from metric_series s cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 				where s.owner_id = g.component_id and s.metric_type_id = g.metric_type_id and s.instance = g.instance
 					and s.provenance in ('observed', 'calculated') and `+seriesStandsSQL("s", "n.ts")+` and `+liveSampleSQL(transports, native)+`)
@@ -123,10 +120,10 @@ func (p *PG) noteRowsLost(ctx context.Context, tx pgx.Tx, ended []endedRow) erro
 // after the end has committed, and again from the sweep if a server stopped.
 func (p *PG) rerunEndedRows(ctx context.Context, component string) error {
 	return p.sampleWrite(ctx, "run the rules of ended table rows", func(ctx context.Context, tx pgx.Tx) error {
-		var comps, types []string
-		if err := tx.QueryRow(ctx, `select coalesce(array_agg(distinct v.component_id::text), '{}'), coalesce(array_agg(distinct v.type_id::text), '{}')
+		var comps []string
+		if err := tx.QueryRow(ctx, `select coalesce(array_agg(distinct v.component_id::text), '{}')
 			from value_lost v where v.lost_at = 'infinity' and v.component_id is not null
-				and ($1::uuid is null or v.component_id = $1::uuid) and not `+waitsSQL("v.component_id"), nullIfEmpty(component)).Scan(&comps, &types); err != nil {
+				and ($1::uuid is null or v.component_id = $1::uuid) and not `+waitsSQL("v.component_id"), nullIfEmpty(component)).Scan(&comps); err != nil {
 			return fmt.Errorf("storage: read what ended rows lost: %w", err)
 		}
 		if len(comps) == 0 {
@@ -136,8 +133,13 @@ func (p *PG) rerunEndedRows(ctx context.Context, component string) error {
 		if _, err := tx.Exec(ctx, `select 1 from component where id = any($1::uuid[]) order by id for key share`, comps); err != nil {
 			return fmt.Errorf("storage: hold the components whose rows ended: %w", err)
 		}
-		if err := settleLost(ctx, tx, comps); err != nil {
-			return err
+		// settleLost, returning what it stamped: a row that ended since the read
+		// above is stamped here too, so its rules must run here.
+		var types []string
+		if err := tx.QueryRow(ctx, `with settled as (update value_lost set lost_at = greatest(clock_timestamp(), said_at)
+				where owner_id = any($1::uuid[]) and lost_at = 'infinity' returning type_id)
+			select coalesce(array_agg(distinct type_id::text), '{}') from settled`, comps).Scan(&types); err != nil {
+			return fmt.Errorf("storage: set when ended rows lost their values: %w", err)
 		}
 		return p.rerunRules(ctx, tx, dataChange{kind: changedRows, components: comps, types: types})
 	})
@@ -203,23 +205,28 @@ func rerunRowCalcs(p *PG, ctx context.Context, tx pgx.Tx, c dataChange) error {
 	return nil
 }
 
-// rerunRowSystemRules marks the systems of the components when some system rule
-// reads a key ended rows took away.
+// rerunRowSystemRules marks the systems of the components that a rule reaching
+// them reads a lost key on, and no other.
 func rerunRowSystemRules(p *PG, ctx context.Context, tx pgx.Tx, c dataChange) error {
-	var read bool
-	if err := tx.QueryRow(ctx, `select exists (select 1 from system_event_rule_read r
-		where r.key in (select name from metric_type where id = any($1::uuid[])
-			union all select name from property_type where id = any($1::uuid[])))`, c.types).Scan(&read); err != nil {
-		return fmt.Errorf("storage: whether a system rule reads what ended rows gave: %w", err)
-	}
-	if !read {
-		return nil
-	}
 	systems, err := systemsOfComponents(ctx, tx, c.components)
-	if err != nil {
+	if err != nil || len(systems) == 0 {
 		return err
 	}
-	return p.markSystemsChanged(ctx, tx, systems...)
+	rows, err := tx.Query(ctx, `select s.id::text from system s where s.id = any($1::uuid[]) and exists (
+			select 1 from system_event_rule_read r
+			join system_event_rule_binding b on b.rule_id = r.rule_id and (r.binding_id is null or r.binding_id = b.id)
+				and `+bindingReachesSQL("b", "s")+`
+			where r.reach <> 'system' and r.key in (select name from metric_type where id = any($2::uuid[])
+				union all select name from property_type where id = any($2::uuid[])))
+		order by 1`, systems, c.types)
+	if err != nil {
+		return fmt.Errorf("storage: the systems that read what ended rows gave: %w", err)
+	}
+	readers, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("storage: the systems that read what ended rows gave: %w", err)
+	}
+	return p.markSystemsChanged(ctx, tx, readers...)
 }
 
 func systemsOfComponents(ctx context.Context, tx pgx.Tx, components []string) ([]string, error) {
