@@ -458,8 +458,8 @@ never a rule, so reading it cannot close a loop. A command's intended row says w
 what happened. No rule reads it, so a command's path ends there. The graph stays acyclic with no
 runtime guard.
 
-[Reconciliation](#reconciliation-want-told-is) and a command's settlement are where intended and
-declared values are compared with what was observed. Some parts of a rule
+[Reconciliation](#reconciliation-want-told-is) compares a declared value with what was observed, and a
+[command's settlement](/concepts/telemetry/commands/) compares an intended one. Some parts of a rule
 [skip a value set by hand](/concepts/rules/#limits-today) today.
 
 ## The sample tables

@@ -138,6 +138,24 @@ func TestAReadingDoesNotTakeAHandSetValuesPlace(t *testing.T) {
 	}
 }
 
+// A rule changed after a value was set by hand judges that value at once: the
+// read over every component's values.
+func TestAChangedRuleReadsAValueAlreadySetByHand(t *testing.T) {
+	t.Parallel()
+	r := newEndedRig(t)
+	_, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "off", SampleKey: "power-state",
+		Fire: exprCriteria(`value == "gone"`), Severity: "high", FireEventType: "rule-fired"}, all)
+	r.must(err)
+	bindComponents(t, r.gw, "off", "codec-2")
+	r.set("codec-2", "off")
+	r.handAlarm("the rule does not yet read off", false)
+	fire := exprCriteria(`value == "off"`)
+	_, err = r.gw.UpdateEventRule(r.ctx, "", "off", storage.EventRulePatch{Fire: &fire}, all)
+	r.must(err)
+	r.settled()
+	r.handAlarm("changed to read off", true)
+}
+
 // A command's intended value is never read as truth: a rule bound over one
 // alone opens nothing, and neither does clearing a value set by hand over it.
 func TestAnIntendedValueIsNotWhatAClearLeaves(t *testing.T) {
