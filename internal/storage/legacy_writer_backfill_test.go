@@ -82,6 +82,10 @@ const metricSeriesDoubtFile = "20261229031935_metric_series_drops_a_doubtful_rec
 // metric_series.
 const endedLinksFile = "20261230143001_ended_links_look_again.sql"
 
+// systemFeedersFile fills which components gave a system's values (#4546), which
+// it reads from metric_series.
+const systemFeedersFile = "20270101153300_system_calc_input_feeders.sql"
+
 // belowNarrowMetric stands a fixture's database just below the narrow metric
 // lane (#1275): the backfill is frozen at the wide metric table it ran
 // against, so it runs there, as it did on every install.
@@ -101,7 +105,8 @@ const endedLinksFile = "20261230143001_ended_links_look_again.sql"
 // migrate: metricTrendFile, metricMillisFile, metricDayMigration,
 // metricBlockFile, metricBlockLineageFile, metricTrendDirtyRawOnlyFile,
 // rekeyEmptyInstanceMigration, metricTrendFirstLastFile,
-// metricSeriesRecordFile, metricSeriesDoubtFile and endedLinksFile.
+// metricSeriesRecordFile, metricSeriesDoubtFile, endedLinksFile and
+// systemFeedersFile.
 func belowNarrowMetric(t *testing.T, dsn string) {
 	t.Helper()
 	if err := migrate.RollbackBelow(dsn, metricNarrowVersion); err != nil {
@@ -129,7 +134,7 @@ func belowNarrowMetric(t *testing.T, dsn string) {
 		if e.Name() == metricTrendFile || e.Name() == metricMillisFile || e.Name() == metricDayMigration || e.Name() == metricBlockFile ||
 			e.Name() == metricBlockLineageFile || e.Name() == metricTrendDirtyRawOnlyFile || e.Name() == rekeyEmptyInstanceMigration ||
 			e.Name() == metricTrendFirstLastFile || e.Name() == metricSeriesRecordFile || e.Name() == metricSeriesDoubtFile ||
-			e.Name() == endedLinksFile {
+			e.Name() == endedLinksFile || e.Name() == systemFeedersFile {
 			continue
 		}
 		// The migrate:up line goes with any options on it, such as transaction:false.
