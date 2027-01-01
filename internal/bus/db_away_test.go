@@ -1,6 +1,7 @@
 package bus_test
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"testing"
@@ -87,6 +88,14 @@ func TestADatabaseThatIsAwayLosesNothingPastTheAbandonBound(t *testing.T) {
 // can cut or black-hole.
 func relayRig(t *testing.T) (r ledgerRig, relay *nettest.Relay, srv *bus.Server, nc *nats.Conn) {
 	t.Helper()
+	r, relay, srv, nc, _ = relayRigVia(t)
+	return r, relay, srv, nc
+}
+
+// relayRigVia is relayRig that also returns the gateway the server uses, for a
+// test that puts its own work on the server's pool.
+func relayRigVia(t *testing.T) (r ledgerRig, relay *nettest.Relay, srv *bus.Server, nc *nats.Conn, via *storage.PG) {
+	t.Helper()
 	r = newLedgerRig(t)
 	u, err := url.Parse(r.dsn)
 	if err != nil {
@@ -94,7 +103,7 @@ func relayRig(t *testing.T) (r ledgerRig, relay *nettest.Relay, srv *bus.Server,
 	}
 	relay = nettest.NewRelay(t, u.Host)
 	u.Host = relay.Addr()
-	via, err := storage.NewPG(r.ctx, u.String())
+	via, err = storage.NewPG(r.ctx, u.String())
 	if err != nil {
 		t.Fatalf("open the gateway through the relay: %v", err)
 	}
@@ -104,7 +113,7 @@ func relayRig(t *testing.T) (r ledgerRig, relay *nettest.Relay, srv *bus.Server,
 		t.Fatalf("start bus: %v", err)
 	}
 	t.Cleanup(srv.Shutdown)
-	return r, relay, srv, r.connect(t, srv)
+	return r, relay, srv, r.connect(t, srv), via
 }
 
 func ledgerRequest(t *testing.T, r ledgerRig, nc *nats.Conn, id, attempt string, wait time.Duration) (string, time.Duration) {
@@ -126,9 +135,31 @@ func ledgerRequest(t *testing.T, r ledgerRig, nc *nats.Conn, id, attempt string,
 // by its own deadline, answers, and frees its slot, so the outpost is not held
 // to the OS TCP timeout and the next batch can land (#3300).
 func TestALandingAgainstABlackHoledDatabaseIsBoundedAndFreesItsSlot(t *testing.T) {
-	r, relay, srv, nc := relayRig(t)
+	r, relay, srv, nc, via := relayRigVia(t)
 	restore := bus.SetLandDeadline(500 * time.Millisecond)
 	defer restore()
+	// Other work is using the pool when the network is cut, as the server's
+	// housekeeping always is: its queries are swallowed and each holds a pool
+	// connection until its own deadline. Left to chance, a busy machine
+	// decides whether every connection is held (#4531), so the test holds them.
+	stop := make(chan struct{})
+	defer close(stop)
+	for i := 0; i < 2*via.PoolSize(); i++ {
+		go func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+				_ = via.Ping(ctx)
+				cancel()
+				time.Sleep(5 * time.Millisecond)
+			}
+		}()
+	}
+	time.Sleep(300 * time.Millisecond)
 	relay.Blackhole(true)
 	slots := srv.IngestSlots()
 	for i := 0; i <= slots; i++ { // more requests than slots: each must release its slot
@@ -142,12 +173,19 @@ func TestALandingAgainstABlackHoledDatabaseIsBoundedAndFreesItsSlot(t *testing.T
 			t.Fatalf("request %d answered %q, want %q", i, w, collection.AckRetry)
 		}
 	}
-	// The short deadline is only for the black hole. Once the network is back a
-	// landing may wait some 15 seconds for a pool connection (pgx holds a dead
-	// one's place while it tries to cancel its query) and then has to open a new
-	// one, which a busy machine cannot always do in 500 ms (#4531).
+	// The short deadline is only for the black hole. The network coming back is
+	// not enough for a connection that was in use while it was cut: the relay
+	// threw away its query, so the database never heard it and the connection
+	// waits on an answer that cannot come, for as long as the query's own
+	// deadline (minutes for the server's housekeeping). Real TCP would resend
+	// the lost bytes, but a relay, proxy or firewall that lost its state drops
+	// the connection instead, which is what Down does. Without it, the busy
+	// connections keep every pool slot and the landing waits for a slot for
+	// its whole 2 minute deadline (#4531).
 	restore()
 	relay.Blackhole(false)
+	relay.Down(true)
+	relay.Down(false)
 	deadline := time.Now().Add(time.Minute)
 	for {
 		w, _ := ledgerRequest(t, r, nc, "hole-0", "1", time.Minute)
