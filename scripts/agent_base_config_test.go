@@ -29,14 +29,18 @@ type reviewStep struct {
 	Env     map[string]string `yaml:"env"`
 	With    map[string]any    `yaml:"with"`
 	Timeout int               `yaml:"timeout-minutes"`
+	ID      string            `yaml:"id"`
+	// Soft is continue-on-error: the step's failure does not fail its job.
+	Soft any `yaml:"continue-on-error"`
 }
 
 type reviewWorkflow struct {
 	On   map[string]yaml.Node `yaml:"on"`
 	Jobs map[string]struct {
-		Name  string            `yaml:"name"`
-		Env   map[string]string `yaml:"env"`
-		Steps []reviewStep      `yaml:"steps"`
+		Name    string            `yaml:"name"`
+		Env     map[string]string `yaml:"env"`
+		Timeout int               `yaml:"timeout-minutes"`
+		Steps   []reviewStep      `yaml:"steps"`
 	} `yaml:"jobs"`
 }
 

@@ -937,6 +937,11 @@ jobs:
       - name: Verify the unsure findings
         id: verify
         if: steps.review.outputs.to_verify != '[]'
+        # A session that runs out of turns or time must not lose the review
+        # (#4592): the job goes on and the unsure findings still count. The
+        # step's own limit keeps a hang from reaching the job's.
+        continue-on-error: true
+        timeout-minutes: 20
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -946,7 +951,7 @@ jobs:
           allowed_bots: ${{ steps.app.outputs.app-slug }}
           claude_args: >-
             --model claude-sonnet-5-6
-            --max-turns 15
+            --max-turns 40
             --allowedTools "Read,Glob,Grep,StructuredOutput,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(go build:*),Bash(go vet:*),Bash(go test:*)"
             --json-schema '{"type":"object","properties":{"summary":{"type":"string"},"results":{"type":"array","items":{"type":"object","properties":{"index":{"type":"integer"},"status":{"type":"string","enum":["confirmed","refuted"]},"note":{"type":"string","maxLength":300}},"required":["index","status","note"]}}},"required":["summary","results"]}'
           prompt: |
@@ -973,10 +978,21 @@ jobs:
         if: steps.review.outputs.unreviewed != 'true'
         env:
           VERIFIED: ${{ steps.verify.outputs.structured_output }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+          TO_VERIFY: ${{ steps.review.outputs.to_verify }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/lens"
-          verify=${VERIFIED:-null}
+          # Only a step that succeeded can drop a finding, and only with one
+          # whole answer. Anything else is no answer: every finding is kept.
+          verify=null
+          if [ "$VERIFY_OUTCOME" = success ] \
+            && printf '%s' "$VERIFIED" | jq -es 'length == 1 and (.[0] | type == "object" and (.results | type == "array"))' >/dev/null 2>&1; then
+            verify=$VERIFIED
+          elif [ "$TO_VERIFY" != '[]' ]; then
+            echo "::warning::agent-review: the verify step gave no answer; the unsure findings are kept"
+            echo "The unsure findings were not verified: the verify step did not finish with an answer. They are all kept and still count." >> "$GITHUB_STEP_SUMMARY"
+          fi
           jq -c -n --slurpfile o "$RUNNER_TEMP/oneshot/oneshot.json" --argjson v "$verify" '{oneshot: $o[0], verify: $v}' \
             | bash "$RUNNER_TEMP/agent-review.sh" oneshot-result "$PART" > "$RUNNER_TEMP/lens/$PART.json"
           jq -r '"\(.findings | length) finding(s) kept: \(.summary)"' "$RUNNER_TEMP/lens/$PART.json" | tee -a "$GITHUB_STEP_SUMMARY"
