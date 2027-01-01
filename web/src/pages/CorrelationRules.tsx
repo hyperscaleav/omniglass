@@ -207,7 +207,7 @@ export default function CorrelationRules(): JSX.Element {
               ? {
                   label: "New correlation rule",
                   can: canCreate,
-                  body: (ctx) => <CorrelationForm shipped={() => (rules.data ?? []).filter((r) => r.official)} names={() => (rules.data ?? []).map((r) => r.name)} onSaved={ctx.select} />,
+                  body: (ctx) => <CorrelationForm rules={() => rules.data ?? []} onSaved={ctx.select} />,
                 }
               : undefined,
           }}
@@ -225,7 +225,6 @@ export default function CorrelationRules(): JSX.Element {
             <Drawer open={true} onClose={back} title={<span>Edit {entityLabel(r())}</span>}>
               <CorrelationForm
                 rule={r()}
-                names={() => []}
                 // Saving a change goes through the preview, as every change does.
                 onChange={(change, rule) =>
                   setPending({
@@ -251,7 +250,7 @@ export default function CorrelationRules(): JSX.Element {
           <Drawer open={true} onClose={() => setCopying(null)} title={`Copy ${entityLabel(from)}`}>
             <CorrelationForm
               start={copyDraft(from, (rules.data ?? []).map((r) => r.name))}
-              names={() => (rules.data ?? []).map((r) => r.name)}
+              rules={() => rules.data ?? []}
               onSaved={async (made) => {
                 await revalidated(correlationRulesQuery.key);
                 setCopying(null);

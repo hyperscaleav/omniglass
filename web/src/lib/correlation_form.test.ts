@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyCorrelationDraft, correlationDraftFrom, createCorrelationBody, updateCorrelationBody, type CorrelationDraft, type CorrelationRule } from "./correlation_rules";
-import { autoPicks, catches, connectionChoices, eventOptions, neverMatches, sentence, sentenceText } from "./correlation_form";
+import { autoPicks, catches, connectionChoices, eventOptions, neverMatches, sameAs, sentence, sentenceText } from "./correlation_form";
 import type { EventRule } from "./event_rules";
 import type { SeverityLevel } from "./severity";
 
@@ -124,6 +124,20 @@ describe("what it would catch", () => {
     const { yes, no } = catches({ ...power, effect: "outage" }, events);
     expect(yes).toEqual(["Reachability lost on a device it powers, within 10 minutes of Reachability lost on its power source"]);
     expect(no).toEqual(["The two more than 10 minutes apart", "Two devices not joined that way", "Reachability lost on the power source that only degrades it"]);
+  });
+});
+
+describe("a rule that already says this", () => {
+  const rules = [{ ...power, name: "fed", effect: "outage" }].map((d) => ({
+    id: "1", name: "upstream-power-lost", label: "Upstream power lost", namespace: "builtin", official: true, enabled: true, type: "caused_by", time_limit: "10m0s", created_at: "", updated_at: "",
+    event: { sample_key: d.eventKey }, related_event: { sample_key: d.relatedKey, alarm_effect: "outage" }, relationship: { side: "upstream", protocols: d.protocols },
+  })) as CorrelationRule[];
+
+  it("is named, and no other", () => {
+    expect(sameAs({ ...power, effect: "outage" }, rules)?.label).toBe("Upstream power lost");
+    expect(sameAs({ ...power, effect: "outage", timeLimit: "600s" }, rules)?.label).toBe("Upstream power lost");
+    expect(sameAs({ ...power, effect: "outage", timeLimit: "1h" }, rules)).toBeUndefined();
+    expect(sameAs({ ...power, effect: "outage", protocols: ["network"] }, rules)).toBeUndefined();
   });
 });
 

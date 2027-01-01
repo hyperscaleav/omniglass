@@ -1,5 +1,5 @@
 import { PROTOCOL_ENDS } from "./connections.gen";
-import { PROTOCOLS, protocolWord, type CorrelationDraft, type Side } from "./correlation_rules";
+import { PROTOCOLS, correlationDraftFrom, protocolWord, type CorrelationDraft, type CorrelationRule, type Side } from "./correlation_rules";
 import { entityLabel } from "./entities";
 import type { EventRule } from "./event_rules";
 import type { EventTypeRow } from "./event_types";
@@ -207,3 +207,15 @@ export function catches(d: CorrelationDraft, events: readonly EventOption[]): { 
   if (d.samePort && d.side === "upstream") no.push(`${first} on another ${either(d.protocols.map((p) => (ends(p).factKey === "outlet-state" ? "outlet" : "port")))}`);
   return { yes: [yes], no };
 }
+
+// ---- a rule that already says this ---------------------------------------
+
+const seconds = (limit: string): number =>
+  [...limit.matchAll(/(\d+)([hms])/g)].reduce((sum, [, n, u]) => sum + Number(n) * (u === "h" ? 3600 : u === "m" ? 60 : 1), 0);
+
+const says = (d: CorrelationDraft) =>
+  JSON.stringify([d.type, eventValue(d, "first"), eventValue(d, "second"), d.side, [...d.protocols].sort(), d.samePort, d.effect, seconds(d.timeLimit), d.when.trim()]);
+
+// sameAs is a saved rule that does exactly what the draft would.
+export const sameAs = (d: CorrelationDraft, rules: readonly CorrelationRule[]): CorrelationRule | undefined =>
+  rules.find((r) => says(correlationDraftFrom(r)) === says(d));

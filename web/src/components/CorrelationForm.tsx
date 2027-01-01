@@ -11,7 +11,7 @@ import Picker from "./ui/Picker";
 import Collapsible from "./ui/Collapsible";
 import Truncate from "./ui/Truncate";
 import { PreviewResult } from "./CorrelationChange";
-import { Bell, Plus, Save } from "./icons";
+import { Bell, Check, Plus, Save, X } from "./icons";
 import { createIdentity, entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
@@ -47,6 +47,7 @@ import {
   eventValue,
   neverMatches,
   pickConnection,
+  sameAs,
   sentence,
   whereAnswered,
   type EventOption,
@@ -74,10 +75,16 @@ export const CORRELATION_HINTS = {
 } as const;
 
 // The answers to the third question. Each is a type of rule.
-const HEAR: { type: CorrelationType; label: string; small: string }[] = [
-  { type: "caused_by", label: "One message about the cause", small: "Caused by" },
-  { type: "related_to", label: "Both shown together", small: "Related to" },
+const HEAR: { type: CorrelationType; label: string; small: string; means: string }[] = [
+  { type: "caused_by", label: "One message about the cause", small: "Caused by", means: "The second is grouped under the first." },
+  { type: "related_to", label: "Both shown together", small: "Related to", means: "Nothing is grouped. Open one and you see the other." },
 ];
+
+// The two sides' names, which the API uses, and what each means.
+const STREAM = {
+  upstream: { label: "Upstream", means: "The second depends on the first." },
+  downstream: { label: "Downstream", means: "The first depends on the second. The exception: a port only notices that the device on it has died." },
+} as const;
 
 // CorrelationForm writes a rule from three questions: what happens first, then
 // what happens and where, and what people should hear. Each answer opens the
@@ -87,9 +94,9 @@ const HEAR: { type: CorrelationType; label: string; small: string }[] = [
 export default function CorrelationForm(p: {
   rule?: CorrelationRule;
   start?: CorrelationDraft;
-  // The shipped rules a new one can start from.
-  shipped?: () => CorrelationRule[];
-  names: () => string[];
+  // Every saved rule: a new one can start from a shipped one, and says when one
+  // already does what it would.
+  rules?: () => CorrelationRule[];
   onChange?: (change: CorrelationChange, rule: CorrelationRule) => void;
   onSaved: (r: CorrelationRule) => void;
 }): JSX.Element {
@@ -100,7 +107,6 @@ export default function CorrelationForm(p: {
   const [d, setD] = createSignal<CorrelationDraft>(start);
   // The draft always holds a type; typed is whether somebody answered it.
   const [typed, setTyped] = createSignal(editing || !!p.start);
-  const [from, setFrom] = createSignal("");
   const [whenOk, setWhenOk] = createSignal<boolean | undefined>(undefined);
   const [more, setMore] = createSignal(!!start.when || !!start.description);
   const [touched, setTouched] = createSignal(false);
@@ -127,12 +133,14 @@ export default function CorrelationForm(p: {
     setD({ ...next, ...autoPicks(next, known()) });
   }
 
-  function startFrom(name: string) {
-    setFrom(name);
-    const r = p.shipped?.().find((x) => x.name === name);
-    setD(r ? { ...correlationDraftFrom(r), name: "", label: "", description: "", copyOf: "" } : emptyCorrelationDraft());
-    setTyped(!!r);
+  function startFrom(r: CorrelationRule) {
+    setD({ ...correlationDraftFrom(r), name: "", label: "", description: "", copyOf: "" });
+    setTyped(true);
   }
+  const fresh = !editing && !p.start;
+  const shipped = () => (p.rules?.() ?? []).filter((r) => r.official);
+  const raised = (r: CorrelationRule) => [r.event, r.related_event].every((e) => !e.sample_key || events().some((x) => x.value === e.sample_key));
+  const twin = () => (fresh && typed() && whereAnswered(d()) ? sameAs(d(), p.rules?.() ?? []) : undefined);
 
   const first = () => eventValue(d(), "first");
   const second = () => eventValue(d(), "second");
@@ -149,7 +157,7 @@ export default function CorrelationForm(p: {
     if (e.eventKey) e.eventKey = "Pick the second event.";
     if (e.protocols) e.protocols = "Pick where.";
     if (!typed()) e.type = "Pick what people should hear.";
-    if (!editing && !e.name && p.names().includes(ident.name().trim())) e.name = "A rule already has this name.";
+    if (!editing && !e.name && (p.rules?.() ?? []).some((r) => r.name === ident.name().trim())) e.name = "A rule already has this name.";
     return Object.fromEntries(Object.entries(e).filter(([, v]) => v)) as Record<string, string>;
   });
   const whenReady = () => !d().when.trim() || whenOk() === true;
@@ -213,15 +221,6 @@ export default function CorrelationForm(p: {
         <div role="alert" class="alert alert-error alert-soft text-sm" data-testid="correlation-form-error"><span>{formErr()}</span></div>
       </Show>
 
-      <Show when={!editing && !p.start && p.shipped}>
-        <FieldRow label="Start from" info="A blank rule, or the answers of one that ships with Omniglass.">
-          <select ref={bindSelectValue(from, () => p.shipped?.())} class="select select-bordered w-full" onChange={(e) => startFrom(e.currentTarget.value)}>
-            <option value="">Blank</option>
-            <For each={p.shipped?.()}>{(r) => <option value={r.name}>{entityLabel(r)}</option>}</For>
-          </select>
-        </FieldRow>
-      </Show>
-
       {/* The sentence, and what is wrong with it, stay in sight while it is changed. */}
       <Show when={first()}>
         <div class="sticky -top-5 z-10 -mx-5 -my-2 flex flex-col gap-2 bg-base-100 px-5 py-2">
@@ -243,24 +242,61 @@ export default function CorrelationForm(p: {
         </div>
       </Show>
 
-      <EventQuestion which="first" label="What happens first?" draft={d()} events={events()} reads={[["event rules", eventRules], ["event types", eventTypes]]} onPick={(v) => pick(eventPatch("first", v))} error={shown("relatedKey")} />
+      <Show when={twin()}>
+        {(r) => (
+          <div role="status" class="alert alert-info alert-soft text-sm" data-testid="correlation-twin">
+            <span><strong>{entityLabel(r())}</strong> already does this{r().enabled ? " and is on" : ", and is off"}. Change an answer to make your own.</span>
+          </div>
+        )}
+      </Show>
 
+      <EventQuestion number={1} which="first" label="What happens first?" draft={d()} events={events()} reads={[["event rules", eventRules], ["event types", eventTypes]]} onPick={(v) => pick(eventPatch("first", v))} error={shown("relatedKey")} />
+
+      {/* Blank is the question above; these start it filled in. */}
+      <Show when={fresh && !first() && !second() && shipped().length > 0}>
+        <section class="flex flex-col gap-2" aria-label="Start from an example">
+          <Eyebrow label="Or start from an example" />
+          <For each={shipped()}>
+            {(r) => (
+              <Button intent="bare" class="flex flex-col gap-0.5 rounded-box border border-base-content/20 px-3 py-2 text-left hover:bg-base-200 focus:outline-none focus-visible:ring-1 focus-visible:ring-primary" onClick={() => startFrom(r)}>
+                <span class="flex flex-wrap items-center gap-2 text-sm font-medium">
+                  {entityLabel(r)}
+                  <Show when={raised(r)} fallback={<span class="badge badge-soft badge-warning badge-sm">does nothing yet</span>}>
+                    <Show when={r.enabled}><span class="badge badge-soft badge-success badge-sm">already on</span></Show>
+                  </Show>
+                </span>
+                <span class="text-[12px] text-muted">{r.description}</span>
+              </Button>
+            )}
+          </For>
+        </section>
+      </Show>
       <Show when={asked().second}>
-        <EventQuestion which="second" label="Then what happens?" draft={d()} events={events()} reads={[["event rules", eventRules], ["event types", eventTypes]]} onPick={(v) => pick(eventPatch("second", v))} error={shown("eventKey")} />
+        <EventQuestion number={2} which="second" label="Then what happens?" draft={d()} events={events()} reads={[["event rules", eventRules], ["event types", eventTypes]]} onPick={(v) => pick(eventPatch("second", v))} error={shown("eventKey")} />
       </Show>
 
       <Show when={asked().where}>
-        <fieldset class="flex flex-col gap-1.5">
-          <legend class="mb-1.5"><Eyebrow label="Where" hint={CORRELATION_HINTS.where} /></legend>
-          <For each={connectionChoices(d())} keyed={(c) => c.value}>
-            {(c) => (
-              <label class="flex items-center gap-2 text-sm">
-                <input type="checkbox" class="checkbox checkbox-sm" checked={connectionPicked(d(), c())} onChange={(e) => pick(pickConnection(d(), c(), e.currentTarget.checked))} />
-                <span class="first-letter:uppercase">{c().label}</span>
-                <Show when={c().side === "downstream"}><span class="badge badge-ghost badge-sm">downstream</span></Show>
-              </label>
-            )}
-          </For>
+        <fieldset class="-mt-2 flex flex-col gap-2">
+          <legend class="mb-2 flex w-full items-center gap-2">
+            <Eyebrow label="Where" hint={CORRELATION_HINTS.where} />
+            <Show when={d().side !== "same_system" && d().protocols.length > 0}>
+              <span class="ml-auto flex items-center gap-1 text-[12px] text-muted">
+                {STREAM[d().side as "upstream" | "downstream"].label}
+                <InfoTip label={STREAM[d().side as "upstream" | "downstream"].label} text={STREAM[d().side as "upstream" | "downstream"].means} />
+              </span>
+            </Show>
+          </legend>
+          <div class="flex flex-wrap gap-2">
+            <For each={connectionChoices(d())} keyed={(c) => c.value}>
+              {(c) => (
+                <label class="relative flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-base-content/25 px-3 text-[13px] text-muted has-checked:border-primary has-checked:bg-primary/15 has-checked:font-medium has-checked:text-base-content has-focus-visible:ring-1 has-focus-visible:ring-primary">
+                  <input type="checkbox" class="absolute inset-0 cursor-pointer opacity-0" aria-label={c().label} checked={connectionPicked(d(), c())} onChange={(e) => pick(pickConnection(d(), c(), e.currentTarget.checked))} />
+                  <Show when={connectionPicked(d(), c())}><Check size={13} /></Show>
+                  <span class="first-letter:uppercase">{c().label}</span>
+                </label>
+              )}
+            </For>
+          </div>
           {shown("protocols")}
           <div class="mt-1.5 flex max-w-40 flex-col gap-1">
             <FieldRow label="Within" info={CORRELATION_HINTS.within}>
@@ -272,17 +308,22 @@ export default function CorrelationForm(p: {
       </Show>
 
       <Show when={asked().hear}>
-        <fieldset class="flex flex-col gap-1.5">
-          <legend class="mb-1.5"><Eyebrow label="What should people hear?" hint={CORRELATION_HINTS.hear} /></legend>
+        <fieldset class="flex flex-col gap-2 border-t border-base-300 pt-4">
+          <legend class="sr-only">What should people hear?</legend>
+          <QuestionHead number={3} label="What should people hear?" hint={CORRELATION_HINTS.hear} />
           <For each={HEAR}>
             {(h) => {
               const off = () => h.type === "caused_by" && !canCause(d());
               return (
-                <label class={["flex items-center gap-2 text-sm", { "text-faint": off() }]}>
-                  <input type="radio" class="radio radio-sm disabled:opacity-40" name="correlation-type" disabled={off()} checked={typed() && d().type === h.type} onChange={() => pick({ type: h.type }, true)} />
-                  <span>{h.label}</span>
-                  <span class="badge badge-ghost badge-sm">{h.small}</span>
-                  <Show when={off()}><InfoTip label="Caused by" text="One message needs an alarm on both sides, and a connection between them." /></Show>
+                <label class="flex cursor-pointer items-start gap-2.5 rounded-box border border-base-content/20 px-3 py-2 text-sm has-checked:border-primary has-checked:bg-primary/10 has-disabled:cursor-default has-disabled:border-dashed has-disabled:text-faint">
+                  <input type="radio" class="radio radio-sm mt-0.5 disabled:opacity-40" name="correlation-type" disabled={off()} checked={typed() && d().type === h.type} onChange={() => pick({ type: h.type }, true)} />
+                  <span class="flex min-w-0 flex-1 flex-col">
+                    <span class="flex flex-wrap items-center justify-between gap-x-2">
+                      <span class="font-medium">{h.label}</span>
+                      <span class="badge badge-ghost badge-sm">{h.small}</span>
+                    </span>
+                    <span class="text-[12px] text-muted">{off() ? "Needs an alarm on both sides, and a connection." : h.means}</span>
+                  </span>
                 </label>
               );
             }}
@@ -348,7 +389,18 @@ export default function CorrelationForm(p: {
 
 // Each question is its own part, so a wizard can ask them one at a time (#4584).
 
+function QuestionHead(p: { number: number; label: string; hint?: string }): JSX.Element {
+  return (
+    <h3 class="flex items-center gap-2 text-[15px] font-semibold">
+      <span class="grid size-5 flex-none place-items-center rounded-full bg-base-300 font-data text-[11px]">{p.number}</span>
+      <span>{p.label}</span>
+      <Show when={p.hint}>{(h) => <InfoTip label={p.label} text={h()} />}</Show>
+    </h3>
+  );
+}
+
 function EventQuestion(p: {
+  number: number;
   which: Which;
   label: string;
   draft: CorrelationDraft;
@@ -369,8 +421,8 @@ function EventQuestion(p: {
     })),
   );
   return (
-    <div class="flex min-w-0 flex-col gap-1">
-      <Eyebrow label={p.label} hint={p.which === "first" ? CORRELATION_HINTS.first : undefined} />
+    <div class="flex min-w-0 flex-col gap-1.5">
+      <QuestionHead number={p.number} label={p.label} hint={p.which === "first" ? CORRELATION_HINTS.first : undefined} />
       <Picker fit aria-label={p.label} placeholder="Pick an event" options={options()} value={value() || null} onChange={(v) => v && p.onPick(v)} read={p.reads} />
       <Show when={chosen()?.description}>{(text) => <Truncate class="text-[12px] text-muted" text={text()} />}</Show>
       {p.error}
@@ -380,19 +432,25 @@ function EventQuestion(p: {
 
 // Catches is the rule read back as what it would take and what it would leave.
 function Catches(p: { draft: CorrelationDraft; events: EventOption[] }): JSX.Element {
-  const list = () => catches(p.draft, p.events);
+  const rows = () => {
+    const c = catches(p.draft, p.events);
+    return [...c.yes.map((line) => ({ line, fits: true })), ...c.no.map((line) => ({ line, fits: false }))];
+  };
   return (
-    <div class="grid gap-3 text-sm sm:grid-cols-2" data-testid="correlation-catches">
-      <For each={[["Catches", "yes"], ["Does not catch", "no"]] as const}>
-        {([title, k]) => (
-          <div class="flex flex-col gap-1">
-            <Eyebrow label={title} />
-            <ul class="flex flex-col gap-1">
-              <For each={list()[k]}>{(line) => <li class="text-[13px] text-base-content/80">{line}</li>}</For>
-            </ul>
-          </div>
-        )}
-      </For>
+    <div class="flex flex-col gap-2" data-testid="correlation-catches">
+      <Eyebrow label="Caught or not" />
+      <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300">
+        <For each={rows()} keyed={false}>
+          {(row) => (
+            <li class="flex items-start gap-2 px-3 py-1.5 text-[13px]">
+              <span class={["mt-0.5 flex-none", row().fits ? "text-success" : "text-faint"]} role="img" aria-label={row().fits ? "caught" : "not caught"}>
+                <Show when={row().fits} fallback={<X size={13} />}><Check size={13} /></Show>
+              </span>
+              <span>{row().line}</span>
+            </li>
+          )}
+        </For>
+      </ul>
     </div>
   );
 }
