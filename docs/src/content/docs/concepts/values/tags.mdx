@@ -62,7 +62,7 @@ the override).
 - `:setTag` and `:removeTag` are the writes.
 - A component in several systems resolves per system: `?system=` asks as one membership, otherwise
   the primary membership seeds the chain.
-- A location resolves platform plus its own tree. A system resolves platform, its own tree, and the
+- A location resolves platform plus its own tree. A system resolves platform, its own binding, and the
   tree of the location it is placed at. An outpost resolves platform plus its own bindings.
 - The list routes carry an `effective_tags` map (key to winning value) per row, resolved for the
   whole page in one batched query.

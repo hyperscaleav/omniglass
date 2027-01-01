@@ -165,8 +165,7 @@ func TestACauseOutsideEverythingInsideASystemStillReadsImpacted(t *testing.T) {
 
 // A system that is inside another and fills no slot there counts for nothing in
 // the outer one's health, and is not in its unslotted list, which holds
-// components only. Such a membership is not made by any write yet, so the row is
-// stored by hand.
+// components only (#4569).
 func TestASystemInNoSlotChangesNoHealthOfTheOneItIsIn(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
@@ -174,8 +173,9 @@ func TestASystemInNoSlotChangesNoHealthOfTheOneItIsIn(t *testing.T) {
 	child := f.system(t, "lectern", "room-101")
 	f.part(t, "signage", "screens", "screen-1")
 	f.part(t, "lectern", "mics", "mic-1")
-	f.rows(t, `insert into membership_relationship (downstream_system_id, upstream_system_id, by)
-		values ($1::uuid, $2::uuid, 'hand') returning id::text`, f.sysID, member)
+	if err := f.gw.AddMemberSystem(f.ctx, "", "room-101", "signage", f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
 	f.rule(t, "loose", `any(unslotted, #.name in ["signage", "lectern", "fan-1"])`, "")
 	f.sweep(t)
 	f.down(t, "screen-1")
