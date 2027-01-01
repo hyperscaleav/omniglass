@@ -26,7 +26,7 @@ var SampleWritePaths = map[string][]writerclass.Writer{
 	"writeReplyObservation": {writerclass.CommandReply},
 	"writeLifecycleEvent":   {writerclass.Command},
 	"setPropertyTx":         {writerclass.Operator},
-	"ClearProperty":         {writerclass.Operator},
+	"clearPropertyOnce":     {writerclass.Operator},
 	"RetryEndpoint":         {writerclass.KeyPin},
 	"writeRuleEvent":        {writerclass.EventRule},
 	"writeSystemRuleEvent":  {writerclass.EventRule},

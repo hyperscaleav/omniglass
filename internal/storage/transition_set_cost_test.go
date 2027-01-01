@@ -54,6 +54,7 @@ var evaluationReads = []string{
 	"select namespace, doc, locks from setting_binding",
 	"select t.id::text from property_type_in_effect()",
 	"with recursive src(source) as (",
+	"select case when h.value is not null then jsonb_build_array(",
 	"select coalesce((select value #>> '{}' from property where owner_kind = 'component'",
 }
 

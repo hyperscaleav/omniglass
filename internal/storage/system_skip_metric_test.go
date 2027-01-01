@@ -111,16 +111,15 @@ func TestNothingARuleReadsIsPassedOver(t *testing.T) {
 		"a metric of a member in no slot, through members":     {`any(members, #["temperature"] > 30)`, fan(20), fan(40)},
 		"a property of a member in no slot, through unslotted": {`any(unslotted, #["power-state"] == "off")`, power("on"), power("off")},
 		"a property of a member in no slot, through members":   {`any(members, #["power-state"] == "off")`, power("on"), power("off")},
-		// A rule reads what was observed, never what was declared, so the
-		// declared value must not hide the reading behind it.
-		"a reading stamped before a declared value": {`any(unslotted, #["power-state"] == "off" || #["temperature"] > 30)`,
+		"a value set by hand over a reading": {`any(unslotted, #["power-state"] == "off" || #["temperature"] > 30)`,
 			func(t *testing.T, f *sysAlarmFixture) {
 				powerAgo(t, f, "on", 2*time.Minute)
-				if _, err := f.gw.SetProperty(f.ctx, "", "component", "rack-fan", "power-state", "", []byte(`"on"`), f.all, f.all); err != nil {
+				temperature(t, f, "rack-fan", 20)
+			}, func(t *testing.T, f *sysAlarmFixture) {
+				if _, err := f.gw.SetProperty(f.ctx, "", "component", "rack-fan", "power-state", "", []byte(`"off"`), f.all, f.all); err != nil {
 					t.Fatal(err)
 				}
-				temperature(t, f, "rack-fan", 20)
-			}, func(t *testing.T, f *sysAlarmFixture) { powerAgo(t, f, "off", time.Minute) }},
+			}},
 		"the system's own metric": {`system["occupancy-count"] > 30 || ` + anyHot, fan(20), onSystem("room-101", "occupancy-count", 40)},
 		"a child system's metric": {`any(slot.codecs.members, #["occupancy-count"] > 30) || ` + anyHot, fan(20),
 			onSystem("codec-a", "occupancy-count", 40)},
