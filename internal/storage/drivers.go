@@ -150,6 +150,11 @@ func (p *PG) upsertDriver(ctx context.Context, d Driver, lock bool) error {
 	if err := rederiveDriverTasks(ctx, tx, id); err != nil {
 		return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
 	}
+	if existing != nil {
+		if err := p.noteDriverValues(ctx, tx, id, d.Name, prior, d.Spec); err != nil {
+			return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
+		}
+	}
 	if err := syncMatchKeys(ctx, tx); err != nil {
 		return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
 	}
@@ -251,6 +256,11 @@ func (p *PG) CreateDriver(ctx context.Context, actorID string, d Driver) (*Drive
 // it re-derive in the same transaction (#823; a version is baked into each
 // task too), audited by the update's own row.
 func (p *PG) UpdateDriver(ctx context.Context, actorID, id string, patch DriverPatch) (*Driver, error) {
+	// Retried whole on a deadlock abort: it holds many components' rows.
+	return retryDeadlock(ctx, func() (*Driver, error) { return p.updateDriverOnce(ctx, actorID, id, patch) })
+}
+
+func (p *PG) updateDriverOnce(ctx context.Context, actorID, id string, patch DriverPatch) (*Driver, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin update driver: %w", err)
@@ -312,6 +322,11 @@ func (p *PG) UpdateDriver(ctx context.Context, actorID, id string, patch DriverP
 	}
 	if err := rederiveDriverTasks(ctx, tx, d.ID); err != nil {
 		return nil, err
+	}
+	if patch.Spec != nil {
+		if err := p.noteDriverValues(ctx, tx, d.ID, d.Name, prior, patch.Spec); err != nil {
+			return nil, err
+		}
 	}
 	if err := syncMatchKeys(ctx, tx); err != nil {
 		return nil, err

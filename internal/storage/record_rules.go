@@ -282,6 +282,9 @@ type lookedAgain struct {
 	id                int64
 	component, system string
 	left, moving      bool
+	// gone is why a row of an endpoint or a driver was written (#4547), the
+	// zero value on a link's.
+	gone clearCause
 }
 
 // lookAgain has the rules look again at up to subjectSeriesAtOnce components
@@ -300,20 +303,33 @@ func (p *PG) lookAgain(ctx context.Context, actorID, only string) (bool, error) 
 	if err != nil || len(looked) == 0 {
 		return false, err
 	}
+	gone := map[string]clearCause{}
+	for _, l := range looked {
+		if l.gone.reason != "" && l.component != "" {
+			gone[l.component] = l.gone
+		}
+	}
 	kept := map[string]bool{}
 	for _, h := range held {
-		if _, err := p.releaseSeries(ctx, actorID, h, clearCause{ClearReasonLinkEnded, "the record it stood on is not about this component any more"}); err != nil {
+		cause, ok := gone[h.component]
+		if !ok {
+			cause = clearCause{ClearReasonLinkEnded, "the record it stood on is not about this component any more"}
+		}
+		if _, err := p.releaseSeries(ctx, actorID, h, cause); err != nil {
 			slog.Warn("a rule held on a record that left could not be released", "facility", "rules", "rule", h.ruleID, "component", h.component, "error", err.Error())
 			kept[h.component] = kept[h.component] || releaseMayPass(ctx, err)
 		}
 	}
 	var ids []int64
-	var comps, systems []string
+	var comps, systems, lost []string
 	for _, l := range looked {
 		if l.moving || kept[l.component] {
 			continue
 		}
 		ids = append(ids, l.id)
+		if l.gone.reason != "" && l.component != "" {
+			lost = append(lost, l.component)
+		}
 		if l.component != "" {
 			comps = append(comps, l.component)
 		} else {
@@ -334,6 +350,14 @@ func (p *PG) lookAgain(ctx context.Context, actorID, only string) (bool, error) 
 		}
 		if _, err := tx.Exec(ctx, `delete from record_value_move where id = any($1::bigint[])`, ids); err != nil {
 			return fmt.Errorf("storage: end a wait for values: %w", err)
+		}
+		if len(lost) > 0 {
+			if err := lockLostValues(ctx, tx, lost...); err != nil {
+				return err
+			}
+			if err := p.noteGone(ctx, tx, sortedUnique(lost)); err != nil {
+				return err
+			}
 		}
 		if err := settleLost(ctx, tx, slices.Concat(comps, systems)); err != nil {
 			return err
@@ -362,6 +386,7 @@ func sortedUnique(ids []string) []string { return slices.Compact(slices.Sorted(s
 // the link as it is now (evaluateBatch).
 func (p *PG) heldByLeft(ctx context.Context, only string) (looked []lookedAgain, held []ruleHeld, err error) {
 	rows, err := p.pool.Query(ctx, `select m.id, coalesce(m.component_id::text, ''), coalesce(m.system_id::text, ''),
+			coalesce(m.gone_reason, ''), coalesce(m.gone_detail, ''),
 			m.record_id is null or not exists (select 1 from service_record s join `+recordRows+` r
 				on r.upstream_component_id = s.service_id and r.key_id = s.key_id and r.value = s.value and r.ended_at is null
 					and coalesce(r.downstream_component_id, r.downstream_system_id) = coalesce(m.component_id, m.system_id)
@@ -374,7 +399,7 @@ func (p *PG) heldByLeft(ctx context.Context, only string) (looked []lookedAgain,
 		return nil, nil, fmt.Errorf("storage: read whose rules look again: %w", err)
 	}
 	looked, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (l lookedAgain, err error) {
-		return l, row.Scan(&l.id, &l.component, &l.system, &l.left, &l.moving)
+		return l, row.Scan(&l.id, &l.component, &l.system, &l.gone.reason, &l.gone.message, &l.left, &l.moving)
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("storage: read whose rules look again: %w", err)
