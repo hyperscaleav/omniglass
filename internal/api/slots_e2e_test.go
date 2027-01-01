@@ -410,23 +410,23 @@ func TestSetSystemSlotResolvesAmbiguousNameWithinCallerScope(t *testing.T) {
 	defer srv.Close()
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 
-	// A root system a scoped deploy user will be granted, with a child
-	// "seat-1" (the system_parent_name_key bucket).
-	var scopeAV struct {
+	// A "seat-1" inside scope-av, which the scoped user will be granted.
+	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "scope-av"}, http.StatusCreated)
+	var seat struct {
 		ID string `json:"id"`
 	}
-	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "scope-av"}, http.StatusCreated), &scopeAV); err != nil {
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "seat-1", "member_of": "scope-av"}, http.StatusCreated), &seat); err != nil {
 		t.Fatalf("decode create: %v", err)
 	}
-	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "seat-1", "parent": "scope-av"}, http.StatusCreated)
-	// An UNRELATED "seat-1" elsewhere (a root, the system_orphan_name_key
-	// bucket), making the bare name ambiguous fleet-wide.
-	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "seat-1"}, http.StatusCreated)
+	// An UNRELATED "seat-1" at a location (the other name bucket), making the
+	// bare name ambiguous fleet-wide.
+	c.do(ownerTok, http.MethodPost, "/locations", map[string]any{"name": "elsewhere", "location_type": "building"}, http.StatusCreated)
+	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "seat-1", "location": "elsewhere"}, http.StatusCreated)
 
-	// A deploy user (system:update) scoped ONLY to scope-av's subtree.
-	deployTok := setupScopedViewer(t, ctx, dsn, "deploy-av", "deploy", "system", scopeAV.ID)
+	// A deploy user (system:update) scoped ONLY to the first seat-1.
+	deployTok := setupScopedViewer(t, ctx, dsn, "deploy-av", "deploy", "system", seat.ID)
 
-	// Within scope-av's subtree, "seat-1" is unique (the other row sits
+	// Within that grant, "seat-1" is unique (the other row sits
 	// entirely outside it), so the scoped caller's declare succeeds even
 	// though the bare name is ambiguous fleet-wide.
 	c.do(deployTok, http.MethodPatch, "/systems/seat-1/slots/table-mic", map[string]any{

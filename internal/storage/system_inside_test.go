@@ -15,12 +15,12 @@ import (
 // cause in there reads as the outer system's own, and one loop check covers both
 // ways of being inside.
 
-// system makes a system, under parent when one is named, and returns its id.
+// system makes a system, inside parent when one is named, and returns its id.
 func (f *sysAlarmFixture) system(t *testing.T, name, parent string) string {
 	t.Helper()
 	spec := storage.SystemSpec{Name: name}
 	if parent != "" {
-		spec.ParentName = &parent
+		spec.MemberOf, spec.MemberOfWrite = &parent, everything
 	}
 	s, err := f.gw.CreateSystem(f.ctx, "", spec, f.all, f.all, f.all)
 	if err != nil {
@@ -93,10 +93,10 @@ func TestAFaultInASystemThatFillsASlotReadsOwn(t *testing.T) {
 	}
 }
 
-// Inside reaches any depth, through a parent and a membership in either order.
+// Inside reaches any depth, filled or not, in either order.
 // The cause is in the deepest system and what it takes down is the outer
 // system's own projector, so only the walk decides the word.
-func TestInsideReachesThroughParentsAndMembershipsAtAnyDepth(t *testing.T) {
+func TestInsideReachesThroughMembershipsAtAnyDepth(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name  string
@@ -110,13 +110,13 @@ func TestInsideReachesThroughParentsAndMembershipsAtAnyDepth(t *testing.T) {
 			f.hold(t, "room-101", "sound", "mid")
 			f.hold(t, "mid", "sound", "deep")
 		}},
-		{"a parent and then a membership", func(t *testing.T, f *sysAlarmFixture) {
+		{"no slot and then a slot", func(t *testing.T, f *sysAlarmFixture) {
 			f.system(t, "mid", "room-101")
 			f.system(t, "deep", "")
 			f.systemsSlot(t, "mid", "sound")
 			f.hold(t, "mid", "sound", "deep")
 		}},
-		{"a membership and then a parent", func(t *testing.T, f *sysAlarmFixture) {
+		{"a slot and then no slot", func(t *testing.T, f *sysAlarmFixture) {
 			f.system(t, "mid", "")
 			f.system(t, "deep", "mid")
 			f.systemsSlot(t, "room-101", "sound")
@@ -200,14 +200,13 @@ func TestASystemInNoSlotChangesNoHealthOfTheOneItIsIn(t *testing.T) {
 	}
 }
 
-// One loop check follows parents and memberships together, so a write of either
-// kind that would close a loop through the other is refused. The refusal names
-// the system that already holds the other.
-func TestAWriteThatWouldCloseALoopThroughTheOtherKindIsRefused(t *testing.T) {
+// One loop check follows memberships, filled or not, so a write that would put
+// a system inside one it holds is refused. The refusal names the system that
+// already holds the other.
+func TestAWriteThatWouldCloseALoopIsRefused(t *testing.T) {
 	t.Parallel()
-	move := func(f *sysAlarmFixture, system, under string) error {
-		_, err := f.gw.MoveSystem(f.ctx, "", system, storage.SystemMove{ParentName: &under}, f.all, f.all, f.all)
-		return err
+	add := func(f *sysAlarmFixture, system, under string) error {
+		return f.gw.AddMemberSystem(f.ctx, "", under, system, f.all, f.all)
 	}
 	refused := func(t *testing.T, err error, inner, outer string) {
 		t.Helper()
@@ -217,42 +216,42 @@ func TestAWriteThatWouldCloseALoopThroughTheOtherKindIsRefused(t *testing.T) {
 			t.Fatalf("got %v, want refused: %s", err, want)
 		}
 	}
-	t.Run("a parent after a membership", func(t *testing.T) {
+	t.Run("a member after a filled slot", func(t *testing.T) {
 		t.Parallel()
 		f := newSysAlarmFixture(t)
 		f.system(t, "audio", "")
 		f.systemsSlot(t, "room-101", "sound")
 		f.hold(t, "room-101", "sound", "audio")
-		err := move(f, "room-101", "audio")
+		err := add(f, "room-101", "audio")
 		refused(t, err, "room-101", "audio")
 		if !errors.Is(err, storage.ErrSystemCycle) {
-			t.Errorf("a refused move = %v, want ErrSystemCycle", err)
+			t.Errorf("a refused write = %v, want ErrSystemCycle", err)
 		}
 	})
-	t.Run("a membership after a parent", func(t *testing.T) {
+	t.Run("a filled slot after a member", func(t *testing.T) {
 		t.Parallel()
 		f := newSysAlarmFixture(t)
 		f.system(t, "audio", "room-101")
 		f.systemsSlot(t, "audio", "sound")
 		refused(t, f.gw.AssignChildSystem(f.ctx, "", "audio", "sound", "room-101", f.all, f.all), "room-101", "audio")
 	})
-	// room-101 is the parent of b, and c is a member of b: neither write may put
-	// room-101 inside c, the one made last included.
-	t.Run("through both, and under a system made after", func(t *testing.T) {
+	// room-101 holds b, and c is in b: neither write may put room-101 inside c,
+	// the one made last included.
+	t.Run("through two, and under a system made after", func(t *testing.T) {
 		t.Parallel()
 		f := newSysAlarmFixture(t)
 		f.system(t, "b", "room-101")
 		f.system(t, "c", "")
 		f.systemsSlot(t, "b", "sound")
 		f.hold(t, "b", "sound", "c")
-		refused(t, move(f, "room-101", "c"), "room-101", "c")
+		refused(t, add(f, "room-101", "c"), "room-101", "c")
 		f.system(t, "d", "c")
 		f.systemsSlot(t, "d", "sound")
 		refused(t, f.gw.AssignChildSystem(f.ctx, "", "d", "sound", "room-101", f.all, f.all), "room-101", "d")
 	})
 }
 
-// A move and a fill that would close a loop together take one lock, so the
+// An add and a fill that would close a loop together take one lock, so the
 // second sees the first and is refused.
 func TestTwoWritesThatWouldCloseALoopTogetherCannotBothLand(t *testing.T) {
 	t.Parallel()
@@ -275,8 +274,7 @@ func TestTwoWritesThatWouldCloseALoopTogetherCannotBothLand(t *testing.T) {
 	go func() { fill <- gw.AssignChildSystem(ctx, "", "room-101", "sound", "audio", f.all, f.all) }()
 	waitersReach(t, ctx, watch, 1)
 	go func() {
-		_, err := gw.MoveSystem(ctx, "", "room-101", storage.SystemMove{ParentName: strptr("audio")}, f.all, f.all, f.all)
-		move <- err
+		move <- gw.AddMemberSystem(ctx, "", "audio", "room-101", f.all, f.all)
 	}()
 	waitersReach(t, ctx, watch, 2)
 	if err := tx.Rollback(ctx); err != nil {
@@ -299,7 +297,7 @@ func TestTwoWritesThatWouldCloseALoopTogetherCannotBothLand(t *testing.T) {
 	}
 }
 
-// An install that already holds a loop across a parent and a membership keeps
+// An install that already holds a loop of memberships keeps
 // working: it evaluates and reads, nothing runs forever, the rows stay, and only
 // a new write is refused.
 func TestAStoredLoopStillEvaluatesAndReads(t *testing.T) {
@@ -311,8 +309,9 @@ func TestAStoredLoopStillEvaluatesAndReads(t *testing.T) {
 	f.systemsSlot(t, "audio", "sound")
 	f.hold(t, "room-101", "sound", "audio")
 	f.part(t, "audio", "amps", "amp-1")
-	// audio is in a slot on room-101 and, by hand, its parent too.
-	f.rows(t, `update system set parent_id = (select id from system where name = 'audio') where id = $1::uuid returning id::text`, f.sysID)
+	// audio is in a slot on room-101 and, by hand, room-101 is in audio too.
+	f.rows(t, `insert into membership_relationship (downstream_system_id, upstream_system_id, by)
+		select id, $1::uuid, 'hand' from system where name = 'audio' returning id::text`, f.sysID)
 	f.powers(t, "amp-1", f.projectorN, 1)
 	ctx, cancel := context.WithTimeout(f.ctx, 60*time.Second)
 	defer cancel()
@@ -327,24 +326,21 @@ func TestAStoredLoopStillEvaluatesAndReads(t *testing.T) {
 		}
 	}
 	// Saying again where a system already is adds nothing and is not refused.
-	if _, err := f.gw.MoveSystem(ctx, "", "room-101", storage.SystemMove{ParentName: strptr("audio")}, f.all, f.all, f.all); err != nil {
-		t.Errorf("restating a stored parent = %v, want accepted", err)
+	if err := f.gw.AddMemberSystem(ctx, "", "audio", "room-101", f.all, f.all); err != nil {
+		t.Errorf("restating a stored membership = %v, want accepted", err)
 	}
 	f.hold(t, "room-101", "sound", "audio")
 	var loop *storage.SystemLoopError
-	if _, err := f.gw.MoveSystem(ctx, "", "audio", storage.SystemMove{ParentName: strptr("room-101")}, f.all, f.all, f.all); !errors.As(err, &loop) {
-		t.Errorf("a new parent inside a stored loop = %v, want refused", err)
+	f.systemsSlot(t, "other", "sound")
+	if err := f.gw.AddMemberSystem(ctx, "", "other", "room-101", f.all, f.all); err != nil {
+		t.Errorf("a system in the loop added to one outside it = %v, want accepted", err)
 	}
-	if err := f.gw.AssignChildSystem(ctx, "", "audio", "sound", "room-101", f.all, f.all); !errors.As(err, &loop) {
-		t.Errorf("a new membership inside a stored loop = %v, want refused", err)
-	}
-	// A system outside the loop is still placed in it and filled from it.
-	if _, err := f.gw.MoveSystem(ctx, "", "other", storage.SystemMove{ParentName: strptr("room-101")}, f.all, f.all, f.all); err != nil {
-		t.Errorf("a system outside the loop moved into it = %v, want accepted", err)
+	if err := f.gw.AddMemberSystem(ctx, "", "audio", "other", f.all, f.all); !errors.As(err, &loop) {
+		t.Errorf("a new member closing a loop through the stored one = %v, want refused", err)
 	}
 }
 
-// A move under a parent and a system filled into a slot take the loop lock where
+// A system added to another and one filled into a slot take the loop lock where
 // Locking says, with every other lock they take.
 func TestTheWritesThatPutASystemInsideAnotherTakeTheirLocksInOrder(t *testing.T) {
 	t.Parallel()
@@ -368,9 +364,8 @@ func TestTheWritesThatPutASystemInsideAnotherTakeTheirLocksInOrder(t *testing.T)
 		{"system put in a slot", []int{2, 6, 13}, func() error {
 			return gw.AssignChildSystem(f.ctx, "", "room-101", "sound", "audio", f.all, f.all)
 		}},
-		{"system given a parent", []int{3, 6, 8, 9, 11}, func() error {
-			_, err := gw.MoveSystem(f.ctx, "", "booth", storage.SystemMove{ParentName: strptr("room-101")}, f.all, f.all, f.all)
-			return err
+		{"system added to another", []int{2, 6, 13}, func() error {
+			return gw.AddMemberSystem(f.ctx, "", "room-101", "booth", f.all, f.all)
 		}},
 	} {
 		counter.Reset()

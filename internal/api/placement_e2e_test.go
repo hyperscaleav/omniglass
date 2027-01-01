@@ -127,11 +127,9 @@ func TestSystemPlacementAPI(t *testing.T) {
 	defer srv.Close()
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 
-	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "sys-root"}, http.StatusCreated)
 	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "sys-x"}, http.StatusCreated)
 
 	type placement struct {
-		Parent   string `json:"parent"`
 		Location string `json:"location"`
 	}
 	move := func(p map[string]any, want int) placement {
@@ -145,17 +143,14 @@ func TestSystemPlacementAPI(t *testing.T) {
 		return b
 	}
 
-	if got := move(map[string]any{"parent": "sys-root", "location": "loc-x"}, http.StatusOK); got.Parent != "sys-root" || got.Location != "loc-x" {
-		t.Fatalf("after move = %+v, want sys-root / loc-x", got)
+	if got := move(map[string]any{"location": "loc-x"}, http.StatusOK); got.Location != "loc-x" {
+		t.Fatalf("after move = %+v, want loc-x", got)
+	}
+	if got := move(map[string]any{"location": ""}, http.StatusOK); got.Location != "" {
+		t.Fatalf("after clear = %+v, want no location", got)
 	}
 
-	if got := move(map[string]any{"parent": ""}, http.StatusOK); got.Parent != "" {
-		t.Fatalf("after clear parent = %q, want empty", got.Parent)
-	}
-
-	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "sys-sub", "parent": "sys-x"}, http.StatusCreated)
-	move(map[string]any{"parent": "sys-sub"}, http.StatusUnprocessableEntity)
-
-	// :move refuses an empty body: at least one of location or parent is required.
-	c.do(ownerTok, http.MethodPost, "/systems/sys-x:move", map[string]any{}, http.StatusUnprocessableEntity)
+	// A system has no parent to move under (#4588), and :move refuses an empty body.
+	move(map[string]any{"parent": "sys-x"}, http.StatusUnprocessableEntity)
+	move(map[string]any{}, http.StatusUnprocessableEntity)
 }

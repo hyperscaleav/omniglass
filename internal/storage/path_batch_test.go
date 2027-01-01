@@ -115,8 +115,8 @@ func buildBatchPathFixture(t *testing.T, pool *pgxpool.Pool) batchPathFixture {
 		return scan1(`insert into component (name, product_id, parent_id, location_id) values ($1, $2, $3, $4) returning id`,
 			name, product, parent, location)
 	}
-	sys := func(name string, parent, location *string) string {
-		return scan1(`insert into system (name, parent_id, location_id) values ($1, $2, $3) returning id`, name, parent, location)
+	sys := func(name string, location *string) string {
+		return scan1(`insert into system (name, location_id) values ($1, $2) returning id`, name, location)
 	}
 
 	fx := batchPathFixture{productID: product}
@@ -131,8 +131,8 @@ func buildBatchPathFixture(t *testing.T, pool *pgxpool.Pool) batchPathFixture {
 	// none: the row that tells the plane-root rule apart from a
 	// deepest-non-null one. See the fixture doc comment.
 	fx.spareCard1 = comp("spare-card-1", &fx.spare1, &fx.r415a)
-	fx.av = sys("av", nil, &fx.c17)
-	fx.spareSys = sys("spare-sys", nil, nil)
+	fx.av = sys("av", &fx.c17)
+	fx.spareSys = sys("spare-sys", nil)
 
 	// The cycle, written directly: inserted as two roots, then pointed at
 	// each other, since neither could name the other as its parent before

@@ -98,3 +98,8 @@ func ExportMintName(stem string, bareFirst bool, n int) string {
 func ExportConfirmDraftedName(expected *string, allocated *int, name string) error {
 	return confirmDraftedName(expected, allocated, name)
 }
+
+// ExportFirstOuterName is the name a system's generated name goes under.
+func (p *PG) ExportFirstOuterName(ctx context.Context, systemID string) (string, error) {
+	return firstOuterName(ctx, p.pool, systemID)
+}

@@ -12,11 +12,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// TestSystemReparent covers the reparent path on MoveSystem: a valid move, the
-// cycle guard (under a descendant and under self), a clear-to-root (with the
-// all-scoped grant that now guards it), and an unknown parent. The tree starts
-// sys-a > sys-mid > sys-leaf.
-func TestSystemReparent(t *testing.T) {
+// A system goes inside another by being added to it, and comes out by being
+// removed: no loop, no system inside itself, and no outer that does not exist.
+func TestPuttingASystemInsideAnother(t *testing.T) {
 	t.Parallel()
 	gw := storagetest.NewDB(t)
 	ctx := context.Background()
@@ -26,108 +24,54 @@ func TestSystemReparent(t *testing.T) {
 
 	mustCreateSystem(t, gw, storage.SystemSpec{Name: "sys-a"}, all)
 	mustCreateSystem(t, gw, storage.SystemSpec{Name: "sys-b"}, all)
-	mustCreateSystem(t, gw, storage.SystemSpec{Name: "sys-mid", ParentName: strptr("sys-a")}, all)
-	mustCreateSystem(t, gw, storage.SystemSpec{Name: "sys-leaf", ParentName: strptr("sys-mid")}, all)
+	mustCreateSystem(t, gw, storage.SystemSpec{Name: "sys-mid", MemberOf: strptr("sys-a"), MemberOfWrite: everything}, all)
+	mustCreateSystem(t, gw, storage.SystemSpec{Name: "sys-leaf", MemberOf: strptr("sys-mid"), MemberOfWrite: everything}, all)
 
-	// Valid move: sys-mid reparents from sys-a to sys-b (tree becomes sys-b > sys-mid > sys-leaf).
-	// This is also TestMoveSystemReparents: the regression a naive plan that
-	// registered :move with {location} only would have introduced (deleting
-	// the only entry point for a system reparent and making the cycle guard
-	// below unreachable).
-	after, err := gw.MoveSystem(ctx, "", "sys-mid", storage.SystemMove{ParentName: strptr("sys-b")}, all, all, all)
-	if err != nil {
-		t.Fatalf("valid reparent: %v", err)
+	// A second outer system is another membership, and leaving the first
+	// leaves the second.
+	if err := gw.AddMemberSystem(ctx, "", "sys-b", "sys-mid", all, all); err != nil {
+		t.Fatalf("add sys-mid to sys-b: %v", err)
 	}
-	if after.ParentName == nil || *after.ParentName != "sys-b" {
-		t.Fatalf("after reparent parent = %v, want sys-b", after.ParentName)
+	if err := gw.RemoveMemberSystem(ctx, "", "sys-a", "sys-mid", all, all); err != nil {
+		t.Fatalf("take sys-mid out of sys-a: %v", err)
 	}
-
-	// Cycle: sys-b cannot move under sys-leaf, now its own descendant.
-	if _, err := gw.MoveSystem(ctx, "", "sys-b", storage.SystemMove{ParentName: strptr("sys-leaf")}, all, all, all); !errors.Is(err, storage.ErrSystemCycle) {
-		t.Fatalf("move sys-b under descendant err = %v, want ErrSystemCycle", err)
+	// Loops: sys-b cannot go inside sys-leaf, which it holds, nor sys-mid
+	// inside itself.
+	if err := gw.AddMemberSystem(ctx, "", "sys-leaf", "sys-b", all, all); !errors.Is(err, storage.ErrSystemCycle) {
+		t.Fatalf("add sys-b under what it holds err = %v, want ErrSystemCycle", err)
 	}
-	// Cycle: a system cannot move under itself.
-	if _, err := gw.MoveSystem(ctx, "", "sys-mid", storage.SystemMove{ParentName: strptr("sys-mid")}, all, all, all); !errors.Is(err, storage.ErrSystemCycle) {
-		t.Fatalf("move sys-mid under itself err = %v, want ErrSystemCycle", err)
+	if err := gw.AddMemberSystem(ctx, "", "sys-mid", "sys-mid", all, all); !errors.Is(err, storage.ErrSystemCycle) {
+		t.Fatalf("add sys-mid to itself err = %v, want ErrSystemCycle", err)
 	}
-
-	// Clear to root. all is an all-scoped grant, so the new authorization guard
-	// on clearing to root does not fire here.
-	after, err = gw.MoveSystem(ctx, "", "sys-mid", storage.SystemMove{ParentName: strptr("")}, all, all, all)
-	if err != nil {
-		t.Fatalf("clear parent: %v", err)
-	}
-	if after.ParentName != nil || after.ParentID != nil {
-		t.Fatalf("after clear parent = %v / %v, want nil / nil", after.ParentName, after.ParentID)
-	}
-
-	// Unknown parent is a by-name 404 (#1964).
-	if _, err := gw.MoveSystem(ctx, "", "sys-mid", storage.SystemMove{ParentName: strptr("ghost")}, all, all, all); !errors.Is(err, storage.ErrParentSystemNotFound) {
-		t.Fatalf("unknown parent err = %v, want ErrParentSystemNotFound", err)
+	if err := gw.AddMemberSystem(ctx, "", "ghost", "sys-mid", all, all); !errors.Is(err, storage.ErrSystemNotFound) {
+		t.Fatalf("unknown outer err = %v, want ErrSystemNotFound", err)
 	}
 }
 
-// TestSystemReparentScope proves the new parent is scope-injected: a reparent onto a
-// parent outside the caller's action scope is refused even when the moved system is
-// itself in scope (forbidden when the caller can read that parent, the not-found of an
-// absent one when it cannot, #1964), and a reparent onto an in-scope parent succeeds.
-func TestSystemReparentScope(t *testing.T) {
+// Adding a system to another takes system:update on both: one the caller can
+// read is forbidden, one they cannot is not found (#1964).
+func TestPuttingASystemInsideAnotherTakesUpdateOnBoth(t *testing.T) {
 	t.Parallel()
 	gw := storagetest.NewDB(t)
 	ctx := context.Background()
-	ctx = withRights(ctx, scope.Rights{}) // what a move gives its caller is not judged here
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 
-	rootA := mustCreateSystem(t, gw, storage.SystemSpec{Name: "ss-root-a"}, all)
+	inA := mustCreateSystem(t, gw, storage.SystemSpec{Name: "ss-in-a"}, all)
+	move := mustCreateSystem(t, gw, storage.SystemSpec{Name: "ss-move"}, all)
 	mustCreateSystem(t, gw, storage.SystemSpec{Name: "ss-root-b"}, all)
-	mustCreateSystem(t, gw, storage.SystemSpec{Name: "ss-in-a", ParentName: strptr("ss-root-a")}, all)
-	mustCreateSystem(t, gw, storage.SystemSpec{Name: "ss-move", ParentName: strptr("ss-root-a")}, all)
+	mine := scope.Set{IDs: []string{inA.ID, move.ID}}
 
-	actorA := scope.Set{IDs: []string{rootA.ID}}
-
-	// Onto an out-of-scope parent (ss-root-b) the caller can read: forbidden.
-	if _, err := gw.MoveSystem(ctx, "", "ss-move", storage.SystemMove{ParentName: strptr("ss-root-b")}, all, actorA, all); !errors.Is(err, storage.ErrParentSystemForbidden) {
-		t.Fatalf("reparent onto readable out-of-scope parent err = %v, want ErrParentSystemForbidden", err)
+	var need *storage.SystemUpdateNeeded
+	if err := gw.AddMemberSystem(ctx, "", "ss-root-b", "ss-move", all, mine); !errors.As(err, &need) || need.System != "ss-root-b" {
+		t.Fatalf("add to a readable system outside update err = %v, want update needed on ss-root-b", err)
 	}
-	// The same parent outside read too: refused as if it did not exist.
-	if _, err := gw.MoveSystem(ctx, "", "ss-move", storage.SystemMove{ParentName: strptr("ss-root-b")}, actorA, actorA, all); !errors.Is(err, storage.ErrParentSystemNotFound) {
-		t.Fatalf("reparent onto unreadable parent err = %v, want ErrParentSystemNotFound", err)
+	if err := gw.AddMemberSystem(ctx, "", "ss-root-b", "ss-move", mine, mine); !errors.Is(err, storage.ErrSystemNotFound) {
+		t.Fatalf("add to an unreadable system err = %v, want ErrSystemNotFound", err)
 	}
-	// Onto an in-scope parent (ss-in-a): allowed.
-	if _, err := gw.MoveSystem(ctx, "", "ss-move", storage.SystemMove{ParentName: strptr("ss-in-a")}, actorA, actorA, all); err != nil {
-		t.Fatalf("reparent onto in-scope parent: %v", err)
-	}
-}
-
-// TestSystemScopedUserCannotLiftToRoot is TestScopedUserCannotLiftToRoot's
-// system twin: a system-scoped (not all-scoped) user is refused a
-// clear-to-root move even though the system itself sits inside its own move
-// scope, and remains free to reparent within its own subtree.
-func TestSystemScopedUserCannotLiftToRoot(t *testing.T) {
-	t.Parallel()
-	gw := storagetest.NewDB(t)
-	ctx := context.Background()
-	ctx = withRights(ctx, scope.Rights{}) // what a move gives its caller is not judged here
-	if err := seed.Run(ctx, gw); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-
-	rootA := mustCreateSystem(t, gw, storage.SystemSpec{Name: "sys-lift-root-a"}, all)
-	mustCreateSystem(t, gw, storage.SystemSpec{Name: "sys-lift-sibling", ParentName: strptr("sys-lift-root-a")}, all)
-	mustCreateSystem(t, gw, storage.SystemSpec{Name: "sys-lift-target", ParentName: strptr("sys-lift-root-a")}, all)
-
-	scoped := scope.Set{IDs: []string{rootA.ID}}
-
-	if _, err := gw.MoveSystem(ctx, "", "sys-lift-target", storage.SystemMove{ParentName: strptr("")}, scoped, scoped, all); !errors.Is(err, storage.ErrSystemForbidden) {
-		t.Fatalf("scoped clear-to-root err = %v, want ErrSystemForbidden", err)
-	}
-	if _, err := gw.MoveSystem(ctx, "", "sys-lift-target", storage.SystemMove{ParentName: strptr("sys-lift-sibling")}, scoped, scoped, all); err != nil {
-		t.Fatalf("scoped reparent within own subtree: %v", err)
-	}
-	if _, err := gw.MoveSystem(ctx, "", "sys-lift-target", storage.SystemMove{ParentName: strptr("")}, all, all, all); err != nil {
-		t.Fatalf("all-scoped clear-to-root: %v", err)
+	if err := gw.AddMemberSystem(ctx, "", "ss-in-a", "ss-move", mine, mine); err != nil {
+		t.Fatalf("add with update on both: %v", err)
 	}
 }
 
@@ -150,7 +94,10 @@ func TestMoveSystemAudited(t *testing.T) {
 	mustCreateSystem(t, gw, storage.SystemSpec{Name: "sys-audit-root"}, all)
 	mustCreateSystem(t, gw, storage.SystemSpec{Name: "sys-audit-leaf"}, all)
 
-	if _, err := gw.MoveSystem(ctx, "", "sys-audit-leaf", storage.SystemMove{ParentName: strptr("sys-audit-root")}, all, all, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "sys-audit-hq", LocationType: "campus"}, all, all); err != nil {
+		t.Fatalf("create location: %v", err)
+	}
+	if _, err := gw.MoveSystem(ctx, "", "sys-audit-leaf", storage.SystemMove{LocationName: strptr("sys-audit-hq")}, all, all, all); err != nil {
 		t.Fatalf("move: %v", err)
 	}
 

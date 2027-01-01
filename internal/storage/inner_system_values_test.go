@@ -14,7 +14,7 @@ func TestASystemMadeInsideAnotherTakesItsLocation(t *testing.T) {
 	f := newHealthFixture(t)
 	ctx := context.Background()
 	outer := "hq-huddle"
-	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "signage", ParentName: &outer}, f.all, f.all, f.all); err != nil {
+	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "signage", MemberOf: &outer, MemberOfWrite: everything}, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
 	at := func() string {

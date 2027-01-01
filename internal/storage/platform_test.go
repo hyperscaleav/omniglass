@@ -137,9 +137,8 @@ func TestPlatformSystemRefusesMove(t *testing.T) {
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "host-system"}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
-	parent := "host-system"
-	if _, err := gw.MoveSystem(ctx, "", storage.PlatformSystemName, storage.SystemMove{ParentName: &parent}, all, all, all); !errors.Is(err, storage.ErrPlatformSystemReserved) {
-		t.Errorf("move = %v, want ErrPlatformSystemReserved", err)
+	if err := gw.AddMemberSystem(ctx, "", "host-system", storage.PlatformSystemName, all, all); !errors.Is(err, storage.ErrPlatformSystemReserved) && !errors.Is(err, storage.ErrPlatformMemberReserved) {
+		t.Errorf("add to another = %v, want refused as the platform system", err)
 	}
 }
 

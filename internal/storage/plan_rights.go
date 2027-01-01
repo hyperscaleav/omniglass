@@ -262,9 +262,21 @@ func (p *PG) planPlaces(ctx context.Context, systems []PlannedSystem, sc PlanSco
 		return nil, err
 	}
 
+	// A system an earlier row makes is not there to look up, so the two rights
+	// over it are judged on where it will be.
+	var readsAt, writesAt map[string]bool
+	if len(outerRefs) > 0 {
+		if readsAt, err = inScopeTreeMany(ctx, p.pool, locationTable, places, planPlacesOf(sc.SystemRead)); err != nil {
+			return nil, err
+		}
+		if writesAt, err = inScopeTreeMany(ctx, p.pool, locationTable, places, planPlacesOf(sc.SystemUpdate)); err != nil {
+			return nil, err
+		}
+	}
+
 	out := make([]planPlace, len(systems))
-	made := map[string]planPlace{} // the systems placed so far, by the name each was given
-	minted := false                // whether an earlier system's name is the platform's to choose
+	made := map[string][]planPlace{} // the systems placed so far, by the name each was given
+	minted := false                  // whether an earlier system's name is the platform's to choose
 	for i, ps := range systems {
 		spec := ps.System
 		if spec.Name != "" && ValidateName("system", spec.Name) != nil {
@@ -278,15 +290,28 @@ func (p *PG) planPlaces(ctx context.Context, systems []PlannedSystem, sc PlanSco
 			at = planPlace{refused: ErrSystemRootForbidden}
 		} else if spec.MemberOf != nil {
 			outer := outers[*spec.MemberOf]
-			up, earlier := made[*spec.MemberOf]
+			ups := made[*spec.MemberOf]
 			switch {
 			case outer.absent:
-				// An earlier system of the plan may be the one.
-				if !up.known {
-					at.known = false
+				// An earlier system of the plan may be the one. The write takes
+				// the one it may update, among those it may read.
+				known, readable, writable := len(ups) > 0, false, false
+				for _, up := range ups {
+					known = known && up.known
+					readable = readable || sc.SystemRead.All || readsAt[up.location]
+					writable = writable || sc.SystemUpdate.All || writesAt[up.location]
 				}
-				inherited = up.location
-			case earlier, minted && outer.refused != nil:
+				switch {
+				case !known, !readable:
+					at.known = false
+				case !writable:
+					at = planPlace{refused: ErrOuterSystemForbidden}
+				case len(ups) > 1:
+					at.known = false // two of one name: the write judges which
+				default:
+					inherited = ups[0].location
+				}
+			case len(ups) > 0, minted && outer.refused != nil:
 				// The write will find the earlier system by this name too, and
 				// which it takes, or that it can take neither, is its answer.
 				at.known = false
@@ -319,10 +344,8 @@ func (p *PG) planPlaces(ctx context.Context, systems []PlannedSystem, sc PlanSco
 		out[i] = at
 		if spec.Name == "" {
 			minted = true
-		} else if _, twice := made[spec.Name]; twice {
-			made[spec.Name] = planPlace{} // two of one name: the write judges what names it
 		} else {
-			made[spec.Name] = at
+			made[spec.Name] = append(made[spec.Name], at)
 		}
 	}
 	return out, nil

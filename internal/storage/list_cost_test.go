@@ -182,7 +182,7 @@ func TestListSystemsCostIsFlatInPageSize(t *testing.T) {
 	for i := 1; i <= widePage; i++ {
 		spec := storage.SystemSpec{Name: fmt.Sprintf("av-%d", i), LocationName: strptr(roomNames[i%rooms])}
 		if i%5 == 0 {
-			spec = storage.SystemSpec{Name: fmt.Sprintf("sub-%d", i), ParentName: strptr(fmt.Sprintf("av-%d", i-1))}
+			spec = storage.SystemSpec{Name: fmt.Sprintf("sub-%d", i), MemberOf: strptr(fmt.Sprintf("av-%d", i-1)), MemberOfWrite: everything}
 		}
 		mustCreateSystem(t, gw, spec, all)
 	}

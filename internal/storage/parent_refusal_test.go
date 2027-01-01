@@ -100,7 +100,6 @@ func TestAComponentParentOutsideReadIsNotDisclosed(t *testing.T) {
 func TestASystemParentOutsideReadIsNotDisclosed(t *testing.T) {
 	t.Parallel()
 	gw, ctx := seededGateway(t)
-	ctx = withRights(ctx, scope.Rights{}) // what a move gives its caller is not judged here
 
 	mk := func(spec storage.SystemSpec) *storage.System {
 		t.Helper()
@@ -113,23 +112,19 @@ func TestASystemParentOutsideReadIsNotDisclosed(t *testing.T) {
 	av := mk(storage.SystemSpec{Name: "av"})
 	avWest := mk(storage.SystemSpec{Name: "av-west"})
 	avFar := mk(storage.SystemSpec{Name: "av-far"})
-	mk(storage.SystemSpec{Name: "sub-av", ParentName: strptr("av")})
+	mk(storage.SystemSpec{Name: "sub-av"})
 
 	read := scope.Set{IDs: []string{av.ID, avWest.ID}}
 	write := scope.Set{IDs: []string{av.ID}}
 	cases := parentCases("av", "av-west", "av-far", avFar.ID,
-		storage.ErrParentSystemForbidden, storage.ErrParentSystemNotFound)
+		storage.ErrOuterSystemForbidden, storage.ErrOuterSystemNotFound)
 
 	checkParentRefusals(t, "create", cases, func(name, ref string) error {
-		_, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "probe-" + slug(name), ParentName: strptr(ref)}, read, write, all)
+		_, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "probe-" + slug(name), MemberOf: strptr(ref), MemberOfWrite: write}, read, all, all)
 		return err
 	})
 	checkParentRefusals(t, "draft", cases, func(_, ref string) error {
-		_, err := gw.RenderSystemDraftLabel(ctx, storage.SystemLabelDraft{Name: "probe", ParentName: ref}, read, write, all)
-		return err
-	})
-	checkParentRefusals(t, "move", cases, func(_, ref string) error {
-		_, err := gw.MoveSystem(ctx, "", "sub-av", storage.SystemMove{ParentName: strptr(ref)}, read, write, all)
+		_, err := gw.RenderSystemDraftLabel(ctx, storage.SystemLabelDraft{Name: "probe", MemberOf: ref, MemberOfWrite: write}, read, all, all)
 		return err
 	})
 }
@@ -207,7 +202,7 @@ func TestARootCreateRefusalIsNotAParentRefusal(t *testing.T) {
 	for i, c := range cases {
 		root, parent, tier := storage.ErrComponentRootForbidden, storage.ErrParentComponentForbidden, storage.ErrComponentForbidden
 		if i%2 == 1 {
-			root, parent, tier = storage.ErrSystemRootForbidden, storage.ErrParentSystemForbidden, storage.ErrSystemForbidden
+			root, parent, tier = storage.ErrSystemRootForbidden, storage.ErrOuterSystemForbidden, storage.ErrSystemForbidden
 		}
 		if !errors.Is(c.err, root) {
 			t.Errorf("%s: %v, want %v", c.op, c.err, root)
@@ -226,9 +221,9 @@ func TestARootCreateRefusalIsNotAParentRefusal(t *testing.T) {
 	if !errors.Is(err, storage.ErrParentComponentForbidden) || errors.Is(err, storage.ErrComponentRootForbidden) {
 		t.Errorf("component under a readable parent outside create: %v, want only %v", err, storage.ErrParentComponentForbidden)
 	}
-	_, err = gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "under", ParentName: strptr("av")}, all, scope.Set{}, all)
-	if !errors.Is(err, storage.ErrParentSystemForbidden) || errors.Is(err, storage.ErrSystemRootForbidden) {
-		t.Errorf("system under a readable parent outside create: %v, want only %v", err, storage.ErrParentSystemForbidden)
+	_, err = gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "under", MemberOf: strptr("av"), MemberOfWrite: scope.Set{}}, all, all, all)
+	if !errors.Is(err, storage.ErrOuterSystemForbidden) || errors.Is(err, storage.ErrSystemRootForbidden) {
+		t.Errorf("system under a readable parent outside create: %v, want only %v", err, storage.ErrOuterSystemForbidden)
 	}
 }
 

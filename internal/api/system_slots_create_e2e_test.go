@@ -37,6 +37,7 @@ var instRoles = map[string][]string{
 	"annex-reader":         []string{"system:create,read,update", "component:create,update,read"},
 	"annex-reader-placed":  []string{"location:read"},
 	"no-bind":              []string{"system:create,read,update", "component:create,update,read", "location:read", "endpoint:create", "secret:read"},
+	"no-update":            []string{"system:create,read", "component:create,update,read", "location:read", "standard:create"},
 }
 
 type instFixture struct {
@@ -298,7 +299,7 @@ func TestBatchCreateSystemsWithSlotsAPI(t *testing.T) {
 	// The batch refuses at its first refusing row: an earlier plain row the
 	// transaction refuses is named before a later row's slot refusal.
 	detail = string(f.c.do(f.owner, http.MethodPost, "/systems:batchCreate", map[string]any{"requests": []map[string]any{
-		{"name": "ord-a", "standard_id": "mr55", "parent": "no-such-parent"},
+		{"name": "ord-a", "standard_id": "mr55", "member_of": "no-such-parent"},
 		{"name": "ord-b", "standard_id": "mr55", "location": "hq", "slots": map[string]any{"main-display": map[string]any{"product": "boreal-edge-65"}}},
 	}}, http.StatusNotFound))
 	if !strings.Contains(detail, "requests[0]") {
@@ -385,4 +386,45 @@ func TestCreateSystemAimsOnlyAtASimulationInReach(t *testing.T) {
 		t.Errorf("a refused system left %d rows", n-before)
 	}
 	f.c.do(who, http.MethodPost, "/systems", system("127.60.0.3"), http.StatusCreated)
+}
+
+// TestCreateSystemWithSlotsInsideASystem (#4588): a create given slots may also
+// name the system it is made inside, and asks system:update on that system, as
+// a create with no slots does. Both the single and the batch route.
+func TestCreateSystemWithSlotsInsideASystem(t *testing.T) {
+	t.Parallel()
+	f := newInstFixture(t)
+	f.standardsHeld()
+	f.c.do(f.owner, http.MethodPost, "/systems", map[string]any{"name": "outer", "location": "hq", "system_type_id": "meeting"}, http.StatusCreated)
+	display := map[string]any{"main-display": map[string]any{"product": "boreal-edge-55"}}
+	inside := func(name string) map[string]any {
+		return map[string]any{"name": name, "standard_id": "mr55", "member_of": "outer", "slots": display}
+	}
+	members := func() int {
+		return f.count(`select count(*) from membership_relationship m join system o on o.id = m.downstream_system_id
+			join system i on i.id = m.upstream_system_id where o.name = 'outer' and i.location_id = o.location_id`)
+	}
+
+	f.c.do(f.owner, http.MethodPost, "/systems", inside("one"), http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/systems:batchCreate", map[string]any{"requests": []map[string]any{inside("two")}}, http.StatusCreated)
+	// An earlier row of the same batch is a system to be made inside, too.
+	f.c.do(f.owner, http.MethodPost, "/systems:batchCreate", map[string]any{"requests": []map[string]any{
+		{"name": "three", "standard_id": "mr55", "location": "hq"},
+		{"name": "four", "standard_id": "mr55", "member_of": "three", "slots": display},
+	}}, http.StatusCreated)
+	if n := members(); n != 2 {
+		t.Fatalf("outer holds %d inner systems at its location, want one and two", n)
+	}
+
+	before := f.count(`select count(*) from system`)
+	noUpdate := f.user("no-update", grant{scopeKind: "all"})
+	f.c.do(noUpdate, http.MethodPost, "/systems", inside("five"), http.StatusForbidden)
+	// The same for a system an earlier row of the batch makes: nothing lands.
+	f.c.do(noUpdate, http.MethodPost, "/systems:batchCreate", map[string]any{"requests": []map[string]any{
+		{"name": "six", "standard_id": "mr55", "location": "hq"},
+		{"name": "seven", "standard_id": "mr55", "member_of": "six", "slots": display},
+	}}, http.StatusForbidden)
+	if n := f.count(`select count(*) from system`); n != before {
+		t.Fatalf("a refused create left %d systems", n-before)
+	}
 }

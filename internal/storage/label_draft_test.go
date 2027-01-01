@@ -471,11 +471,11 @@ func TestTheDraftOfAnInnerSystemIsWhatItsCreateStores(t *testing.T) {
 	}
 	narrow := scope.Set{IDs: []string{mine.ID}}
 	boardType := "board"
-	draft, err := gw.RenderSystemDraftLabel(ctx, storage.SystemLabelDraft{SystemTypeRef: boardType, Name: "board-x", ParentName: outer.Name}, all, all, narrow)
+	draft, err := gw.RenderSystemDraftLabel(ctx, storage.SystemLabelDraft{SystemTypeRef: boardType, Name: "board-x", MemberOf: outer.Name, MemberOfWrite: everything}, all, all, narrow)
 	if err != nil {
 		t.Fatalf("draft: %v", err)
 	}
-	made, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "board-x", SystemTypeID: &boardType, ParentName: &outer.Name}, all, all, narrow)
+	made, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "board-x", SystemTypeID: &boardType, MemberOf: &outer.Name, MemberOfWrite: everything}, all, all, narrow)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}

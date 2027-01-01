@@ -232,6 +232,9 @@ func (p *PG) createPlanTx(ctx context.Context, tx pgx.Tx, actorID string, plan P
 // per-system step, which a batch of systems runs once per request.
 func (p *PG) createPlannedSystemTx(ctx context.Context, tx pgx.Tx, actorID string, ps PlannedSystem, sc PlanScopes, deferred *healthDeferral) (PlannedSystemResult, error) {
 	spec := ps.System
+	// A create inside a system takes system:update on it, from the plan's own
+	// scopes like every other right the write uses.
+	spec.MemberOfWrite = sc.SystemUpdate
 	sys, err := p.createSystemTx(ctx, tx, actorID, spec, sc.SystemRead, sc.SystemCreate, sc.LocationRead, deferred)
 	if err != nil {
 		return PlannedSystemResult{}, &PlanError{Stage: "system", Err: err}

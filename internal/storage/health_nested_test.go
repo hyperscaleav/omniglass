@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/migrate"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/querycount"
 )
@@ -22,7 +23,7 @@ func TestANestedSystemReachesALocationOnlyThroughTheOuterOne(t *testing.T) {
 	ids := map[string]string{}
 	for _, spec := range []storage.SystemSpec{
 		{Name: "auditorium", LocationName: ptrStr("hall")},
-		{Name: "recording", ParentName: ptrStr("auditorium")},
+		{Name: "recording", MemberOf: ptrStr("auditorium"), MemberOfWrite: everything},
 	} {
 		s, err := f.gw.CreateSystem(ctx, "", spec, f.all, f.all, f.all)
 		if err != nil {
@@ -84,7 +85,7 @@ func TestAMoveToAnotherLocationTakesItsHealthLocksInOrder(t *testing.T) {
 	must(err)
 	// The rule fires on the way: a lower limit stored on the moved system with
 	// nothing read again since, which the move's own re-read finds.
-	wing, err := r.f.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: "wing", LocationName: &to}, all, all, all)
+	_, err = r.f.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: "wing", LocationName: &to}, all, all, all)
 	must(err)
 	_, err = r.f.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "m-1", ProductName: &r.p.Name}, all, all, all, all, all)
 	must(err)
@@ -101,7 +102,7 @@ func TestAMoveToAnotherLocationTakesItsHealthLocksInOrder(t *testing.T) {
 	gw, err := storage.NewPG(r.ctx, r.f.dsn, storage.WithQueryTracer(counter))
 	must(err)
 	t.Cleanup(gw.Close)
-	_, err = gw.MoveSystem(r.ctx, "", "outer", storage.SystemMove{ParentName: &wing.Name, LocationName: &to}, all, all, all)
+	_, err = gw.MoveSystem(r.ctx, "", "outer", storage.SystemMove{LocationName: &to}, all, all, all)
 	must(err)
 	r.expectOpen("m-1", 1)
 
@@ -190,29 +191,35 @@ func TestALocationCountsAnInnerSystemOnlyWhenTheOuterOneIsElsewhere(t *testing.T
 	must(f.gw.RemoveMemberSystem(ctx, "", "auditorium", "recording", f.all, f.all))
 	reads("taken out again", "hall", "outage")
 
-	move("recording", storage.SystemMove{ParentName: ptrStr("auditorium")})
-	reads("given a parent at its location", "hall", "healthy")
+	member := func(outer, inner string) {
+		t.Helper()
+		must(f.gw.AddMemberSystem(ctx, "", outer, inner, f.all, f.all))
+	}
+	member("auditorium", "recording")
+	reads("added again at its location", "hall", "healthy")
 	move("auditorium", storage.SystemMove{LocationName: ptrStr("annex")})
 	reads("the outer system moved away", "hall", "outage")
 	reads("the outer system moved away", "annex", "healthy")
 	move("recording", storage.SystemMove{LocationName: ptrStr("annex")})
 	reads("the inner one followed", "hall", "healthy")
 	reads("the inner one followed", "annex", "healthy")
-	move("recording", storage.SystemMove{ParentName: ptrStr("")})
-	reads("with no parent again", "annex", "outage")
+	must(f.gw.RemoveMemberSystem(ctx, "", "auditorium", "recording", f.all, f.all))
+	reads("in no system again", "annex", "outage")
 
-	// An outer system with no location of its own is where its parent is (#876
-	// leaves that possible), so the inner one is still not counted there.
+	// A system at no location is nowhere, so one inside it is still counted
+	// where it is.
 	make_("wing", "annex")
 	make_("stage", "")
-	move("stage", storage.SystemMove{ParentName: ptrStr("wing")})
-	mustExec(t, f.conn, `update system set location_id = null where name = 'stage'`)
-	must(f.gw.AddMemberSystem(ctx, "", "stage", "recording", f.all, f.all))
-	reads("added to a system that takes its place from its parent", "annex", "healthy")
+	member("wing", "stage")
+	member("stage", "recording")
+	reads("added to a system at no location", "annex", "outage")
+	member("wing", "recording")
+	reads("added to one at its location too", "annex", "healthy")
 	move("wing", storage.SystemMove{LocationName: ptrStr("hall")})
-	reads("that parent moved away", "annex", "outage")
+	reads("that one moved away", "annex", "outage")
 	move("wing", storage.SystemMove{LocationName: ptrStr("annex")})
 	reads("and came back", "annex", "healthy")
+	must(f.gw.RemoveMemberSystem(ctx, "", "wing", "recording", f.all, f.all))
 
 	// A member in a slot, released: it counts on its own again.
 	must(f.gw.RemoveMemberSystem(ctx, "", "stage", "recording", f.all, f.all))
@@ -260,8 +267,13 @@ func TestTheBootPutsRightALocationThatCountedAnInnerSystem(t *testing.T) {
 	}
 	// As the old rule left it: nested, and nothing worked out again. The
 	// upgrade lists the location for the boot to recount.
+	if err := migrate.RollbackBelow(f.dsn, dropSystemParentVersion); err != nil {
+		t.Fatalf("bring the parent back: %v", err)
+	}
 	mustExec(t, f.conn, `update system set parent_id = $1 where id = $2`, ids["auditorium"], ids["recording"])
-	runMigrationUp(t, f.conn, innerSystemsVersion)
+	if err := migrate.Run(f.dsn); err != nil {
+		t.Fatalf("migrate forward: %v", err)
+	}
 	if n, err := f.gw.HealNestedSystemHealth(ctx); err != nil || n != 1 {
 		t.Fatalf("heal = %d, %v, want the one location", n, err)
 	}
@@ -276,8 +288,8 @@ func TestTheBootPutsRightALocationThatCountedAnInnerSystem(t *testing.T) {
 	}
 }
 
-// Deleting an outer system that takes its place from its parent leaves the
-// inner one to be counted there (#4061).
+// Deleting an outer system leaves the inner one to be counted where it is
+// (#4061).
 func TestDeletingTheOuterSystemCountsTheInnerOne(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -289,11 +301,8 @@ func TestDeletingTheOuterSystemCountsTheInnerOne(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, spec := range []storage.SystemSpec{{Name: "wing", LocationName: ptrStr("hall")}, {Name: "stage", ParentName: ptrStr("wing")}} {
-		_, err := f.gw.CreateSystem(ctx, "", spec, f.all, f.all, f.all)
-		must(err)
-	}
-	mustExec(t, f.conn, `update system set location_id = null where name = 'stage'`)
+	_, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "stage", LocationName: ptrStr("hall")}, f.all, f.all, f.all)
+	must(err)
 	s, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "recording", LocationName: ptrStr("hall")}, f.all, f.all, f.all)
 	must(err)
 	must(f.gw.AddMemberSystem(ctx, "", "stage", "recording", f.all, f.all))

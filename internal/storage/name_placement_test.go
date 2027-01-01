@@ -208,54 +208,25 @@ func TestSubComponentScopesToParent(t *testing.T) {
 	}
 }
 
-// TestSiblingSubsystemsUnderDifferentParentsBothLegal and
-// TestSiblingSubsystemsSameParentRefused cover the system tree's identical
-// three-bucket shape, called out separately from the component case because
-// system needed a third bucket for a structural reason component shares but a
-// two-bucket design (as the epic's plan first had it) would miss: CreateSystem
-// never inherits a parent's location_id, so two subsystems named the same
-// thing under two DIFFERENT root systems would both fall into the orphan
-// bucket and collide if the parent bucket did not exist.
-func TestSiblingSubsystemsUnderDifferentParentsBothLegal(t *testing.T) {
+// A name is unique at one location, whatever the systems are in (ADR-4588): two
+// outer systems do not give two inner ones of a name room to share a place.
+func TestTwoSystemsInsideOthersCannotShareANameAtOnePlace(t *testing.T) {
 	t.Parallel()
 	gw := openGateway(t)
 	ctx := context.Background()
 
-	av, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "av"}, all, all, all)
-	if err != nil {
-		t.Fatalf("av: %v", err)
+	for _, name := range []string{"av", "lab"} {
+		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: name}, all, all, all); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
 	}
-	lab, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "lab"}, all, all, all)
-	if err != nil {
-		t.Fatalf("lab: %v", err)
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "edge", MemberOf: strptr("av"), MemberOfWrite: everything}, all, all, all); err != nil {
+		t.Fatalf("first edge, in av: %v", err)
 	}
-	edgeUnderAV, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "edge", ParentName: strptr(av.Name)}, all, all, all)
-	if err != nil {
-		t.Fatalf("edge under av: %v", err)
-	}
-	edgeUnderLab, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "edge", ParentName: strptr(lab.Name)}, all, all, all)
-	if err != nil {
-		t.Fatalf("edge under lab (different parent, should be legal): %v", err)
-	}
-	if edgeUnderAV.ID == edgeUnderLab.ID {
-		t.Fatal("the two edge systems did not actually land on different rows")
-	}
-}
-
-func TestSiblingSubsystemsSameParentRefused(t *testing.T) {
-	t.Parallel()
-	gw := openGateway(t)
-	ctx := context.Background()
-
-	av, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "av"}, all, all, all)
-	if err != nil {
-		t.Fatalf("av: %v", err)
-	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "edge", ParentName: strptr(av.Name)}, all, all, all); err != nil {
-		t.Fatalf("first edge under av: %v", err)
-	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "edge", ParentName: strptr(av.Name)}, all, all, all); !errors.Is(err, storage.ErrSystemExistsUnderParent) {
-		t.Fatalf("second edge under the same parent = %v, want ErrSystemExistsUnderParent", err)
+	for _, outer := range []string{"av", "lab"} {
+		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "edge", MemberOf: strptr(outer), MemberOfWrite: everything}, all, all, all); !errors.Is(err, storage.ErrSystemExistsUnplaced) {
+			t.Fatalf("second edge, in %s = %v, want ErrSystemExistsUnplaced", outer, err)
+		}
 	}
 }
 
@@ -340,23 +311,25 @@ func TestOwnerScopedReadsResolveAmbiguousNameWithinScope(t *testing.T) {
 	gw := openGateway(t)
 	ctx := context.Background()
 
-	// zoneA is the scope root (a system, since SystemHealth/EffectiveSlots
-	// scope-check against the system tree); sysInZone is its child, named
-	// "shared" (system_parent_name_key). An unrelated root system, also
-	// named "shared" (system_orphan_name_key), is what makes the bare name
-	// ambiguous fleet-wide.
+	// The caller's scope is zone-a and a location; sysInZone is at that
+	// location, named "shared". Another system named "shared", at no location,
+	// is what makes the bare name ambiguous fleet-wide.
 	zoneA, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "zone-a"}, all, all, all)
 	if err != nil {
 		t.Fatalf("zone-a: %v", err)
 	}
-	sysInZone, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "shared", ParentName: strptr(zoneA.Name)}, all, all, all)
+	zone, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "zone-a-site", LocationType: "campus"}, all, all)
 	if err != nil {
-		t.Fatalf("shared under zone-a: %v", err)
+		t.Fatalf("zone-a-site: %v", err)
+	}
+	sysInZone, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "shared", LocationName: &zone.Name}, all, all, all)
+	if err != nil {
+		t.Fatalf("shared at zone-a-site: %v", err)
 	}
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "shared"}, all, all, all); err != nil {
 		t.Fatalf("shared outside zone-a: %v", err)
 	}
-	readZoneA := scope.Set{IDs: []string{zoneA.ID}}
+	readZoneA := scope.Set{IDs: []string{zoneA.ID}, LocationIDs: []string{zone.ID}}
 
 	if _, err := gw.CreatePropertyType(ctx, "", storage.PropertyTypeSpec{Name: "note", DataType: "string"}); err != nil {
 		t.Fatalf("create property type: %v", err)
@@ -630,9 +603,9 @@ func TestScopedCreateBindsCrossTierSystemAndLocation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("root-sys: %v", err)
 	}
-	sysScope := scope.Set{IDs: []string{rootSys.ID}}
+	sysScope := scope.Set{IDs: []string{rootSys.ID}, LocationIDs: []string{loc.ID, loc2.ID}}
 	childSys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{
-		Name: "child-sys", ParentName: strptr(rootSys.Name), LocationName: strptr(loc.Name),
+		Name: "child-sys", MemberOf: strptr(rootSys.Name), MemberOfWrite: everything, LocationName: strptr(loc.Name),
 	}, sysScope, sysScope, all)
 	if err != nil {
 		t.Fatalf("scoped system create with cross-tier location bind = %v, want ok", err)

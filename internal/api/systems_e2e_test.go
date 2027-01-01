@@ -43,7 +43,7 @@ func TestSystemAPI(t *testing.T) {
 	// Owner builds av (root, conforming to a standard) > av-sub; plus lab (root,
 	// a one-off that conforms to none, since a standard is optional).
 	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "av", "standard_id": "meeting-room"}, http.StatusCreated)
-	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "av-sub", "standard_id": "huddle-room", "parent": "av"}, http.StatusCreated)
+	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "av-sub", "standard_id": "huddle-room", "member_of": "av"}, http.StatusCreated)
 	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "lab"}, http.StatusCreated)
 	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "bad", "standard_id": "galaxy"}, http.StatusUnprocessableEntity)
 
@@ -86,22 +86,25 @@ func TestSystemAPI(t *testing.T) {
 		}
 	}
 
-	// A viewer scoped to av: sees av + av-sub only, 404 on lab, 403 on write.
+	// A viewer scoped to av: sees av alone, not the system inside it (#4588),
+	// 404 on lab, 403 on write.
 	viewerTok := setupScopedViewer(t, ctx, dsn, "viewer-av", "viewer", "system", avID)
 	var vlist struct {
 		Systems []struct{ Name string } `json:"systems"`
 	}
 	json.Unmarshal(c.do(viewerTok, http.MethodGet, "/systems", nil, http.StatusOK), &vlist)
-	if len(vlist.Systems) != 2 {
-		t.Fatalf("viewer-av list = %d, want 2 (av subtree)", len(vlist.Systems))
+	if len(vlist.Systems) != 1 {
+		t.Fatalf("viewer-av list = %d, want 1 (av alone)", len(vlist.Systems))
 	}
 	c.do(viewerTok, http.MethodGet, "/systems/lab", nil, http.StatusNotFound)
-	c.do(viewerTok, http.MethodGet, "/systems/av-sub", nil, http.StatusOK)
-	c.do(viewerTok, http.MethodPatch, "/systems/av-sub", map[string]any{"label": "nope"}, http.StatusForbidden)
+	c.do(viewerTok, http.MethodGet, "/systems/av-sub", nil, http.StatusNotFound)
+	c.do(viewerTok, http.MethodPatch, "/systems/av", map[string]any{"label": "nope"}, http.StatusForbidden)
 
-	// Owner CRUD: patch, delete-occupied 409, leaf delete, then 404.
+	// Owner CRUD: patch, delete the outer system (the inner one stays), delete
+	// the inner one, then 404.
 	c.do(ownerTok, http.MethodPatch, "/systems/av-sub", map[string]any{"label": "Subsystem"}, http.StatusOK)
-	c.do(ownerTok, http.MethodDelete, "/systems/av", nil, http.StatusConflict)
+	c.do(ownerTok, http.MethodDelete, "/systems/av", nil, http.StatusNoContent)
+	c.do(ownerTok, http.MethodGet, "/systems/av-sub", nil, http.StatusOK)
 	c.do(ownerTok, http.MethodDelete, "/systems/av-sub", nil, http.StatusNoContent)
 	c.do(ownerTok, http.MethodGet, "/systems/av-sub", nil, http.StatusNotFound)
 }
@@ -233,7 +236,7 @@ func TestSystemCheckNameIsScopedToPlacement(t *testing.T) {
 	defer srv.Close()
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 
-	// Two root systems, and a "sub-1" child under scope-av only.
+	// Two systems, and two more made inside scope-av.
 	var av struct {
 		ID string `json:"id"`
 	}
@@ -241,8 +244,8 @@ func TestSystemCheckNameIsScopedToPlacement(t *testing.T) {
 		t.Fatalf("decode create: %v", err)
 	}
 	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "scope-lab"}, http.StatusCreated)
-	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "sub-1", "parent": "scope-av"}, http.StatusCreated)
-	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "sub-wing", "parent": "scope-av"}, http.StatusCreated)
+	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "sub-1", "member_of": "scope-av"}, http.StatusCreated)
+	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "sub-wing", "member_of": "scope-av"}, http.StatusCreated)
 
 	// A deploy user (system:update) scoped ONLY to scope-av.
 	deployTok := setupScopedViewer(t, ctx, dsn, "deploy-av", "deploy", "system", av.ID)
@@ -261,19 +264,17 @@ func TestSystemCheckNameIsScopedToPlacement(t *testing.T) {
 		return nc.Valid, nc.Available
 	}
 
-	// sub-1 is taken under scope-av, the same placement it was created at.
-	if valid, available := check(map[string]any{"name": "sub-1", "parent": "scope-av"}); !valid || available {
-		t.Fatalf("checkName(sub-1, parent=scope-av) = valid=%v available=%v, want true,false", valid, available)
+	// sub-1 is taken where a system made inside scope-av would land.
+	if valid, available := check(map[string]any{"name": "sub-1", "member_of": "scope-av"}); !valid || available {
+		t.Fatalf("checkName(sub-1, member_of=scope-av) = valid=%v available=%v, want true,false", valid, available)
 	}
-	// The identical name is FREE under sub-wing: this is the false positive
-	// #627 fixes, a name taken in one bucket reported free in another.
-	if valid, available := check(map[string]any{"name": "sub-1", "parent": "sub-wing"}); !valid || !available {
-		t.Fatalf("checkName(sub-1, parent=sub-wing) = valid=%v available=%v, want true,true", valid, available)
-	}
+	// A system inside scope-av is not opened by a role on scope-av, so naming
+	// it answers 404.
+	c.do(deployTok, http.MethodPost, "/systems:checkName", map[string]any{"name": "sub-1", "member_of": "sub-wing"}, http.StatusNotFound)
 	// scope-lab exists but the caller cannot GET it, so naming it as the
 	// parent answers what naming nothing answers, byte for byte (#3008).
-	unreadStatus, unreadBody := c.send(deployTok, http.MethodPost, "/systems:checkName", map[string]any{"name": "sub-1", "parent": "scope-lab"})
-	missingStatus, missingBody := c.send(deployTok, http.MethodPost, "/systems:checkName", map[string]any{"name": "sub-1", "parent": "nowhere"})
+	unreadStatus, unreadBody := c.send(deployTok, http.MethodPost, "/systems:checkName", map[string]any{"name": "sub-1", "member_of": "scope-lab"})
+	missingStatus, missingBody := c.send(deployTok, http.MethodPost, "/systems:checkName", map[string]any{"name": "sub-1", "member_of": "nowhere"})
 	if unreadStatus != http.StatusNotFound || missingStatus != http.StatusNotFound || problemDetail(t, unreadBody) != problemDetail(t, missingBody) {
 		t.Fatalf("checkName under an unreadable parent = %d %s, under a nonexistent one = %d %s, want the same 404",
 			unreadStatus, unreadBody, missingStatus, missingBody)
