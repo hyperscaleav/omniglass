@@ -51,7 +51,8 @@ func recordOutcome(ctx context.Context, q txQuerier, id int64, o settlementOutco
 	err := q.QueryRow(ctx, `update command c set status = $2, settled_at = $3, settled_by = $4, reason = nullif($5, ''),
 			observed_value = $6, observed_at = $7
 		where c.id = $1 and c.status = 'issued'
-		returning c.owner_kind, coalesce(c.component_id, c.system_id, c.location_id, c.outpost_id)::text, c.instance,
+		returning c.owner_kind, coalesce(c.component_id, c.system_id, c.location_id, c.outpost_id)::text,
+			case when c.relationship_type = 'connection' then '' else c.instance end,
 			(select name from command_type where id = c.command_type_id)`,
 		id, o.status, now, o.by, o.reason, obsValue, obsAt).Scan(&ownerKind, &arc, &instance, &commandType)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -189,13 +190,18 @@ func (p *PG) unreportedOutcome(ctx context.Context, q querier, ct *CommandType, 
 // managing component (#3633).
 type commandStopFacts struct {
 	delivered, executed, carried, routed bool
-	execErr, endpoint, outpost           string
+	// supplied is a power cycle.
+	supplied                   bool
+	execErr, endpoint, outpost string
 }
 
 // stranded is why a command sent through a managing component reached no
 // outpost, when nothing carries it any more; empty for any other.
 func (f commandStopFacts) stranded() string {
 	if f.routed && !f.delivered && !f.executed && !f.carried {
+		if f.supplied {
+			return "what feeds this component could no longer send it (its driver changed, or it has no endpoint) before an outpost took it"
+		}
 		return "the component that manages this one could no longer send it (the relationship ended, or its driver changed) before an outpost took it"
 	}
 	return ""
@@ -213,11 +219,11 @@ func (f commandStopFacts) words(ct *CommandType) string {
 func (p *PG) commandStop(ctx context.Context, q querier, id int64) (commandStopFacts, error) {
 	var f commandStopFacts
 	err := q.QueryRow(ctx, `select c.dispatched_at is not null, c.executed_at is not null, coalesce(c.exec_error, ''),
-			ride.id is not null, c.relationship_id is not null, coalesce(ride.name, ''),
+			ride.id is not null, c.relationship_id is not null, coalesce(c.relationship_type = 'connection', false), coalesce(ride.name, ''),
 			coalesce(`+collectorNameSQL("ride.outpost_id", "ride.transport")+`, '')
 		from command c join command_type ct on ct.id = c.command_type_id
 		`+commandRideSQL+`
-		where c.id = $1`, id).Scan(&f.delivered, &f.executed, &f.execErr, &f.carried, &f.routed, &f.endpoint, &f.outpost)
+		where c.id = $1`, id).Scan(&f.delivered, &f.executed, &f.execErr, &f.carried, &f.routed, &f.supplied, &f.endpoint, &f.outpost)
 	if err != nil {
 		return commandStopFacts{}, fmt.Errorf("storage: where command %d stopped: %w", id, err)
 	}

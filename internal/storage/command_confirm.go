@@ -371,7 +371,8 @@ func confirmedOutcome(intended json.RawMessage, at time.Time) settlementOutcome 
 
 // openCommandsSQL is the issued commands of the owners $1 that set one of the
 // keys $2 and whose settle window is still open.
-const openCommandsSQL = `select c.id, c.owner_kind, coalesce(c.component_id, c.system_id, c.location_id, c.outpost_id)::text,
+const openCommandsSQL = `select c.id, c.owner_kind, coalesce(case when c.relationship_type = 'connection' then c.via_component_id end,
+			c.component_id, c.system_id, c.location_id, c.outpost_id)::text,
 		coalesce(pt.name, mt.name), mt.id is not null, ` + commandSeriesSQL + `, c.ts, ct.settle_window_seconds,
 		c.settle_after_seconds, c.settle_through, c.first_dispatched_at, c.executed_at, coalesce(c.run_listed_by, ''), c.confirmed_at is not null, coalesce(pt.data_type, ''),
 		(select ` + declaredCurrentExpr + ` from property i where i.command_id = c.id order by i.id desc limit 1),
@@ -380,7 +381,8 @@ const openCommandsSQL = `select c.id, c.owner_kind, coalesce(c.component_id, c.s
 	left join property_type pt on pt.id = ct.target_property_type_id
 	left join metric_type mt on mt.id = ct.target_metric_type_id
 	where c.status = 'issued'
-	  and (c.component_id = any($1::uuid[]) or c.system_id = any($1::uuid[]) or c.location_id = any($1::uuid[]) or c.outpost_id = any($1::uuid[]))
+	  and (c.component_id = any($1::uuid[]) or c.system_id = any($1::uuid[]) or c.location_id = any($1::uuid[]) or c.outpost_id = any($1::uuid[])
+		or (c.via_component_id = any($1::uuid[]) and c.relationship_type = 'connection'))
 	  and coalesce(pt.name, mt.name) = any($2::text[])
 	  and c.ts + make_interval(secs => ct.settle_window_seconds) > now()
 	order by c.id`

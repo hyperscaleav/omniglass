@@ -4184,3 +4184,127 @@ func TestQueryCostOfReadingWhatIsInsideASystem(t *testing.T) {
 		},
 	})
 }
+
+// A component page reads what feeds its component, and reads it again when a
+// reading lands. It reads that component's outlet and nothing of the rest of the
+// fleet's power cords (#3753).
+func TestQueryCostOfReadingOneComponentsPower(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name:  "read what feeds one component, among a fleet's power cords",
+		Items: 2000, // fewer, and Postgres scans the few pages there are
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			cords := func(from string) string {
+				return strings.ReplaceAll(strings.ReplaceAll(networkLinksSQL(from),
+					"'network-link', 'cat6', true", "'power-cord', 'power-cord', false"), "'network'", "'ac_power'")
+			}
+			db.Exec(t, `insert into component (name, product_id) select n, (select id from product limit 1) from unnest(array['pdu', 'load']) n`)
+			db.Exec(t, cords(`from component c join component u on u.name = 'pdu' where c.name = 'load'`))
+			db.Exec(t, `insert into component (name, product_id) select 'far-pdu-' || n, (select id from product limit 1) from generate_series(0, $1::int / 8) n`, items)
+			db.Exec(t, `insert into component (name, product_id) select 'far-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			db.Exec(t, cords(`from component c join component u on u.name = 'far-pdu-' || (substr(c.name, 5)::int / 8) where c.name ~ '^far-[0-9]'`))
+			db.Exec(t, `update connection_edge e set provider_port = c.name from component c where c.id = e.dependent_component_id`)
+			db.Exec(t, `analyze`)
+			return func() error {
+				got, err := gw.ComponentPower(ctx, "load", scope.Set{All: true})
+				if err != nil {
+					return err
+				}
+				if len(got.Supplies) != 1 {
+					return fmt.Errorf("%d supplies, want one", len(got.Supplies))
+				}
+				return nil
+			}
+		},
+	})
+	for sql, large := range r.Large.Costs {
+		if small := r.Small.Costs[sql]; large.Pages > 2*small.Pages+20 {
+			t.Errorf("it read %d pages among %d power cords and %d among %d, want no growth: %s", small.Pages, r.Small.Items, large.Pages, r.Large.Items, sql)
+		}
+	}
+}
+
+// Every walk of a PDU's outlets asks for its open power cycles. It does not
+// read the ones it has already sent (#3753).
+func TestQueryCostOfAPDUsReadingAfterManyPowerCycles(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name:  "find a PDU's open power cycles, after many settled ones",
+		Items: 2000, // fewer, and Postgres scans the few pages there are
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select n, (select id from product limit 1) from unnest(array['pdu', 'load']) n`)
+			db.Exec(t, `insert into command (command_type_id, owner_kind, component_id, via_component_id, relationship_type, relationship_id, target_kind, target_id, target_instance, instance, status, settled_by, settled_at)
+				select (select id from command_type where name = 'power-cycle'), 'component', l.id, p.id, 'connection', uuidv7(), 'component', l.id, '4', '4', 'settled', 'observation', now()
+				from component l, component p, generate_series(1, 5 * $1::int) where l.name = 'load' and p.name = 'pdu'`, items)
+			db.Exec(t, `analyze`)
+			var pdu string
+			if err := db.Conn.QueryRow(ctx, `select id::text from component where name = 'pdu'`).Scan(&pdu); err != nil {
+				t.Fatal(err)
+			}
+			return func() error {
+				n, err := gw.ExportOpenCommandsOn(ctx, pdu, "outlet-state")
+				if err == nil && n != 0 {
+					err = fmt.Errorf("%d open commands, want none", n)
+				}
+				return err
+			}
+		},
+	})
+	for sql, large := range r.Large.Costs {
+		if small := r.Small.Costs[sql]; large.Pages > 2*small.Pages+20 {
+			t.Errorf("it read %d pages after %d power cycles and %d after %d, want no growth: %s", small.Pages, 5*r.Small.Items, large.Pages, 5*r.Large.Items, sql)
+		}
+	}
+}
+
+// The count of what loses its network reads what is behind the component, in
+// one statement, and nothing of the rest of the fleet (#3753).
+func TestQueryCostOfCountingWhatLosesItsNetwork(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name:  "read what feeds a switch that a few get their network through, among a fleet's links",
+		Items: 2000,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select n, (select id from product limit 1) from unnest(array['pdu', 'load']) n`)
+			db.Exec(t, strings.ReplaceAll(strings.ReplaceAll(networkLinksSQL(`from component c join component u on u.name = 'pdu' where c.name = 'load'`),
+				"'network-link', 'cat6', true", "'power-cord', 'power-cord', false"), "'network'", "'ac_power'"))
+			db.Exec(t, `update connection_edge set provider_port = '4'`)
+			db.Exec(t, `insert into component (name, product_id) select 'near-' || n, (select id from product limit 1) from generate_series(1, 20) n`)
+			db.Exec(t, `insert into component (name, product_id) select 'far-sw-' || n, (select id from product limit 1) from generate_series(0, $1::int / 8) n`, items)
+			db.Exec(t, `insert into component (name, product_id) select 'far-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			db.Exec(t, networkLinksSQL(`from component c join component u on u.name = 'load' where c.name like 'near-%'`))
+			db.Exec(t, networkLinksSQL(`from component c join component u on u.name = 'far-sw-' || (substr(c.name, 5)::int / 8) where c.name ~ '^far-[0-9]'`))
+			db.Exec(t, `analyze`)
+			return func() error {
+				got, err := gw.ComponentPower(ctx, "load", scope.Set{All: true})
+				if err != nil {
+					return err
+				}
+				if got.NetworkDependents != 20 {
+					return fmt.Errorf("%d dependents, want 20", got.NetworkDependents)
+				}
+				return nil
+			}
+		},
+	})
+	for sql, large := range r.Large.Costs {
+		if small := r.Small.Costs[sql]; large.Pages > 2*small.Pages+20 {
+			t.Errorf("it read %d pages among %d links and %d among %d, want no growth: %s", small.Pages, r.Small.Items, large.Pages, r.Large.Items, sql)
+		}
+	}
+}

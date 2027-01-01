@@ -1,6 +1,6 @@
 import { query } from "@solidjs/router";
 import { api } from "../api/client";
-import type { CreateStandardConnectionInputBody, StandardConnectionBody, SystemConnectionBody, UpdateStandardConnectionInputBody } from "../api/api.gen";
+import type { CreateStandardConnectionInputBody, SetConnectionChoiceInputBody, StandardConnectionBody, SystemConnectionBody, UpdateStandardConnectionInputBody } from "../api/api.gen";
 import type { CatalogIdRef } from "./catalog_key";
 import { CONNECTION_KINDS } from "./connections.gen";
 import { entityLabel } from "./entities";
@@ -53,6 +53,18 @@ export async function applyConnections(name: string): Promise<void> {
   if (error) throw error;
 }
 
+// chooseConnection says how this system differs from one line of its standard.
+export async function chooseConnection(name: string, line: string, body: SetConnectionChoiceInputBody): Promise<void> {
+  const { error } = await api.PATCH("/systems/{name}/connection-choices/{line}", { params: { path: { name, line } }, body });
+  if (error) throw error;
+}
+
+// followStandard drops the system's choice for a line.
+export async function followStandard(name: string, line: string): Promise<void> {
+  const { error } = await api.DELETE("/systems/{name}/connection-choices/{line}", { params: { path: { name, line } } });
+  if (error) throw error;
+}
+
 export const kindOf = (name: string) => CONNECTION_KINDS.find((k) => k.name === name);
 
 export const kindLabel = (name: string): string => entityLabel(kindOf(name) ?? { name });
@@ -64,4 +76,5 @@ export const portText = (kind: string, port?: string): string => (port ? `${kind
 export const SOURCE_WORDS: Partial<Record<SystemConnection["source"], string>> = {
   from_standard: "From the standard",
   changed_here: "Changed here",
+  not_wired_here: "Not wired here",
 };

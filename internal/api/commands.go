@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/hyperscaleav/omniglass/internal/mcp/tooldef"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"net/http"
 	"sync"
 	"time"
@@ -63,7 +64,7 @@ type commandBody struct {
 	SettleMode          string              `json:"settle_mode" enum:"reply,observation,none" doc:"How its driver binding says it settles: from the component's reply, from the next observation of its target, or none (it sets nothing, so its outpost's execution report decides it)"`
 	SettleWindowSeconds int                 `json:"settle_window_seconds" doc:"How long it waits for its evidence"`
 	Deadline            time.Time           `json:"deadline" doc:"When its window closes (its settle window, or a fire-and-forget command's delivery window); a command still issued past it is timed out by the next sweep"`
-	SettledBy           string              `json:"settled_by,omitempty" enum:"issue,reply,observation,window" doc:"What decided it, once terminal: its reply (for a fire-and-forget command, its outpost's execution report), an observation of its target, or its window closing on no evidence; issue marks a fire-and-forget command recorded before it waited on its report"`
+	SettledBy           string              `json:"settled_by,omitempty" enum:"issue,reply,observation,window,check" doc:"What decided it, once terminal: its reply (for a fire-and-forget command, its outpost's execution report), an observation of its target, or its window closing on no evidence; issue marks a fire-and-forget command recorded before it waited on its report; check is a power cycle the server did not send, because what feeds the component had changed"`
 	Reason              string              `json:"reason,omitempty" doc:"Why it reached its terminal status, in words: the reply that confirmed it, the value observed instead, where it stopped when it timed out"`
 	ExecError           string              `json:"exec_error,omitempty" doc:"The execution's failure, as its outpost reported it, masked of credentials"`
 	Reply               *string             `json:"reply,omitempty" doc:"The component's answer, as its execution report carried it, masked of the endpoint's credentials and anything labeled a credential, and capped; absent until a report lands"`
@@ -82,7 +83,7 @@ type commandBody struct {
 	IssuerID            string              `json:"issuer_id,omitempty" doc:"The issuer's uuid, the actor on the command's audit row"`
 	CausedEventID       *int64              `json:"caused_event_id,omitempty" doc:"The command-issued event it put on the component's timeline"`
 	SettledEventID      *int64              `json:"settled_event_id,omitempty" doc:"The event its terminal status put there: command-settled, command-failed, command-timed-out or command-sent-not-confirmed"`
-	Via                 *commandVia         `json:"via,omitempty" doc:"The component that sends it and the relationship it goes through, for a command sent by a component that manages this one; absent for the component's own command"`
+	Via                 *commandVia         `json:"via,omitempty" doc:"The component that sends it and the relationship it goes through, for a command sent by a component that manages this one or feeds it power; absent for the component's own command"`
 	Settlement          string              `json:"settlement,omitempty" enum:"none,pending,settled,failed,sent-not-confirmed" doc:"On an issue's answer only: the computed settlement at that moment (none/pending/settled/failed/sent-not-confirmed)"`
 }
 
@@ -92,14 +93,15 @@ type commandObservation struct {
 	At    time.Time       `json:"at" doc:"When it was observed"`
 }
 
-// commandVia is the managing component a command is sent through.
+// commandVia is the other component a command is sent through: the one that
+// manages this one, or the PDU or switch that feeds it.
 type commandVia struct {
-	RelationshipType string `json:"relationship_type" enum:"manages" doc:"The relationship type it goes through"`
+	RelationshipType string `json:"relationship_type" enum:"manages,connection" doc:"The relationship type it goes through"`
 	RelationshipID   string `json:"relationship_id,omitempty" doc:"The relationship's uuid"`
-	Component        string `json:"component,omitempty" doc:"The component that sends it, by name; absent once that component is deleted"`
-	ComponentLabel   string `json:"component_label,omitempty" doc:"That component's current label; absent when it has none"`
-	ComponentID      string `json:"component_id,omitempty" doc:"The sending component's uuid; absent where the caller may not read it (component:read)"`
-	Hidden           bool   `json:"hidden,omitempty" doc:"True when the sending component is outside your component:read: component and component_label name it, and its id, the relationship's id, the endpoint, outpost and driver that carry the command, and its answer are left out"`
+	Component        string `json:"component,omitempty" doc:"The component that sends it, by name. Kept as it was once that component is deleted"`
+	ComponentLabel   string `json:"component_label,omitempty" doc:"That component's label now, or as it was when the component was deleted; absent when it has none"`
+	ComponentID      string `json:"component_id,omitempty" doc:"The sending component's uuid; absent once it is deleted, and where the caller may not read it (component:read)"`
+	Hidden           bool   `json:"hidden,omitempty" doc:"True when the sending component is outside your component:read, or was deleted and you do not read every component: component and component_label name it, and its id, the relationship's id, the endpoint, outpost and driver that carry the command, and its answer are left out"`
 }
 
 // toCommandBody renders a record.
@@ -117,6 +119,10 @@ func toCommandBody(r *storage.CommandRecord) commandBody {
 	case r.RelationshipType == "":
 	case r.ViaHidden:
 		b.Via = NameRef{Name: r.Via, Label: r.ViaLabel}.via(r.RelationshipType)
+		if r.RelationshipType == relationship.TypeConnection {
+			// Which outlet or port goes with the end that is closed (ADR-4472).
+			b.Instance, b.Params = "", nil
+		}
 	default:
 		b.Via = &commandVia{RelationshipType: r.RelationshipType, RelationshipID: r.RelationshipID, Component: r.Via, ComponentLabel: r.ViaLabel, ComponentID: r.ViaID}
 	}
@@ -210,7 +216,7 @@ func registerCommandRoutes(api huma.API, a *authenticator, gw storage.Gateway, w
 		Method:      http.MethodPost,
 		Path:        "/components/{name}/commands:issue",
 		Summary:     "Issue a command to a component",
-		Description: "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails, times out or ends sent, not confirmed, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer). command:issue on this component is the whole check: the caller needs no grant on the managing component and gains none there. To a caller who may not read the managing component, via gives its name and label with no id (hidden is true), and a refusal gives its name. A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.",
+		Description: "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails, times out or ends sent, not confirmed, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer). command:issue on this component is the whole check: the caller needs no grant on the managing component and gains none there. To a caller who may not read the managing component, via gives its name and label with no id (hidden is true), and a refusal gives its name. A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component. power-cycle and poe-cycle take no instance, value or params: the component's power connection says which outlet or port, its PDU or switch sends it (via in the answer), and a 409 says why it cannot (GET power says the same before you send).",
 	}, "command", "issue"), func(ctx context.Context, in *issueCommandInput) (*commandOutput, error) {
 		// The ACTION scope comes from command:issue, so only the grants whose
 		// role actually carries the actuation contribute their scope. The READ
@@ -247,7 +253,7 @@ func registerCommandRoutes(api huma.API, a *authenticator, gw storage.Gateway, w
 		// manager (#3889). The answer still hides the manager from a caller
 		// who may not read it.
 		cmd, err := gw.IssueComponentCommand(ctx, actorID(ctx), compID, in.Body.CommandType, in.Body.Instance,
-			in.Body.Value, in.Body.Params)
+			in.Body.Value, in.Body.Params, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, mapCommandErr(err)
 		}

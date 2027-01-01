@@ -27,6 +27,8 @@ var Subsystems = []Cluster{
 		// carries, who relies on it, and the derived table the alarm and polling
 		// reads walk.
 		"connection_relationship", "connection_relationship_protocol", "connection_claim", "connection_edge",
+		// What one system decided about a connection its standard declares (#3809).
+		"system_connection_choice",
 		// A connection a switch says is there, until someone decides it in
 		// Approvals, and what they decided (#4167).
 		"connection_proposal",

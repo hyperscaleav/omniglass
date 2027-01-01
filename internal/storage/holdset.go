@@ -34,10 +34,13 @@ type HoldEndpoint struct {
 // outlet its params name, and the edges and endpoints reachable from the
 // target.
 type HoldInput struct {
-	Target    string
-	Outpost   string
-	Power     bool
-	Outlet    string
+	Target  string
+	Outpost string
+	Power   bool
+	Outlet  string
+	// Fed is components the command takes power from, held whole whatever
+	// the edges say (#3753).
+	Fed       []string
 	Edges     []HoldEdge
 	Endpoints []HoldEndpoint
 }
@@ -67,6 +70,12 @@ func ResolveHoldSet(in HoldInput) []string {
 	inBand := map[string]bool{} // in-band endpoints held
 	visited := map[string]bool{in.Target: true}
 	var queue []string
+	for _, c := range in.Fed {
+		if !visited[c] {
+			visited[c], whole[c] = true, true
+			queue = append(queue, c)
+		}
+	}
 	if in.Power {
 		// The PDU keeps running: visited, never held.
 		for _, e := range in.Edges {

@@ -11,6 +11,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/relationship"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -62,10 +63,15 @@ func (r *commandRoute) columns() [6]any {
 // link takes command:issue on both ends (holdToLink), so a new one gives nobody a
 // way to command what they could not. One from before that rule was not held to
 // it, and stands on purpose (ADR-3889, points 3 and 9).
-func (p *PG) IssueComponentCommand(ctx context.Context, actorID, componentID, commandType, instance string, value, params json.RawMessage) (*Command, error) {
+func (p *PG) IssueComponentCommand(ctx context.Context, actorID, componentID, commandType, instance string, value, params json.RawMessage, read scope.Set) (*Command, error) {
 	ct, err := p.GetCommandType(ctx, commandType)
 	if err != nil {
 		return nil, err
+	}
+	// A power cycle goes through what feeds the component, whatever else
+	// could carry a command to it.
+	if isPowerCycle(ct) {
+		return p.issuePowerCycle(ctx, actorID, componentID, ct, instance, value, params, read)
 	}
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {

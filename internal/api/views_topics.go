@@ -125,7 +125,37 @@ type topicMatch struct {
 	// system whose check times the stream follows, each with that system's
 	// topics: a system's At a glance shows its members' values.
 	members map[string][]memberTopic
+	// feeds are the PDUs and switches (component:uuid) that feed a followed
+	// component, each with that component's topics.
+	feeds map[string][]fedTopic
 }
+
+// followFeeders resolves which PDUs and switches each component topic also
+// hears, since that is where its outlet's state and current are read (#3753).
+// A notice from one names the topic and the fed component, never the feeder.
+func (m *topicMatch) followFeeders(ctx context.Context, gw storage.Gateway) error {
+	feeds := map[string][]fedTopic{}
+	for owner, topics := range m.byOwner {
+		kind, id, _ := strings.Cut(owner, ":")
+		if kind != "component" {
+			continue
+		}
+		feeders, err := gw.PowerFeeders(ctx, id)
+		if err != nil {
+			return fmt.Errorf("follow what feeds %s: %w", topics[0], err)
+		}
+		for _, feeder := range feeders {
+			for _, topic := range topics {
+				feeds["component:"+feeder] = append(feeds["component:"+feeder], fedTopic{topic: topic, component: id})
+			}
+		}
+	}
+	m.feeds = feeds
+	return nil
+}
+
+// fedTopic is a component topic that also hears what feeds it.
+type fedTopic struct{ topic, component string }
 
 // memberTopic is a system topic a member's checks are reported under.
 type memberTopic struct{ topic, system string }
@@ -172,6 +202,12 @@ func (m topicMatch) watched() []string {
 	}
 	for owner, topics := range m.byOwner {
 		if slices.ContainsFunc(topics, func(t string) bool { return m.observed[t] }) {
+			_, id, _ := strings.Cut(owner, ":")
+			out = append(out, id)
+		}
+	}
+	for owner, fed := range m.feeds {
+		if slices.ContainsFunc(fed, func(f fedTopic) bool { return m.observed[f.topic] }) {
 			_, id, _ := strings.Cut(owner, ":")
 			out = append(out, id)
 		}
@@ -272,6 +308,9 @@ func (m topicMatch) changes(commits []tail.Commit, seqs []uint64) []viewChangedE
 			for _, topic := range m.byOwner[r.OwnerKind+":"+r.OwnerID] {
 				out = append(out, viewChangedEvent{Topic: topic, Kind: r.OwnerKind, ID: r.OwnerID, Op: r.Key, V: seqs[c]})
 			}
+			for _, f := range m.feeds[r.OwnerKind+":"+r.OwnerID] {
+				out = append(out, viewChangedEvent{Topic: f.topic, Kind: "component", ID: f.component, Op: r.Key, V: seqs[c]})
+			}
 		}
 	}
 	return out
@@ -292,6 +331,12 @@ func (m topicMatch) checks(commits []tail.Commit, seqs []uint64) []viewChangedEv
 			for _, topic := range m.byOwner[r.OwnerKind+":"+r.OwnerID] {
 				if m.observed[topic] {
 					out = append(out, viewChangedEvent{Topic: topic, Kind: r.OwnerKind, ID: r.OwnerID, Op: r.Key, V: seqs[c]})
+				}
+			}
+			// A feeder's check names the fed component, never the feeder.
+			for _, f := range m.feeds[r.OwnerKind+":"+r.OwnerID] {
+				if m.observed[f.topic] {
+					out = append(out, viewChangedEvent{Topic: f.topic, Kind: "component", ID: f.component, Op: r.Key, V: seqs[c]})
 				}
 			}
 			// A member's check names its system, never the member.

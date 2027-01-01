@@ -96,8 +96,8 @@ command_types:
   # it intends there. A cycle intends on through off, so it settles only once
   # the switch's reading was seen off and then on again, never on the reading
   # from before it, and a plain on or off waits for a complete read after
-  # issue too (settle_after_seconds 0). It holds nothing yet: what a port feeds is read when a
-  # component's own page sends it (#3753).
+  # issue too (settle_after_seconds 0). Sent to the switch it holds nothing: what a port feeds is read
+  # when a component is cycled from its own page (poe-cycle, #3753).
   - name: set-port-poe
     label: Set Port PoE
     description: >-
@@ -132,6 +132,38 @@ command_types:
     value_param: state
     value_map:
       cycle: { intended: "on", through: "off", settle_after_seconds: 10 }
+  # A component power cycled from its own page (#3753): the server finds the
+  # PDU outlet or switch port that feeds it and sends that one's set-outlet
+  # reboot or set-port-poe cycle. The command is the component's own, so
+  # command:issue on it is the whole check. It settles on the outlet's or
+  # port's state, read on the PDU or switch, and holds the component.
+  - name: power-cycle
+    label: Power Cycle
+    description: >-
+      Turn a component off and on again at the PDU outlet that feeds it. Takes
+      no params: the power connection says which outlet. Refused when the outlet
+      also feeds something else, when the component has more than one power
+      connection, when the outlet is off, never reported or gone, and when the
+      PDU is down. It settles once the outlet was seen off and then confirmed on.
+    target_property_type: outlet-state
+    settle_window_seconds: 90
+    disruptive: true
+    quiet_seconds: 15
+    hold_seconds: 300
+  - name: poe-cycle
+    label: PoE Cycle
+    description: >-
+      Turn a component off and on again at the switch port that powers it over
+      PoE. Takes no params: the network connection says which port. Refused when
+      the port also feeds something else, when the component has more than one
+      power connection, when the port is off, never reported or gone, and when
+      the switch is down. It settles once the port was seen off and then
+      confirmed on.
+    target_property_type: poe-state
+    settle_window_seconds: 90
+    disruptive: true
+    quiet_seconds: 15
+    hold_seconds: 300
   # The http drivers' actuations (#902).
   - name: set-volume
     label: Set Volume

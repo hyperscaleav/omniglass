@@ -79,9 +79,11 @@ type systemConnectionEndBody struct {
 
 type systemConnectionBody struct {
 	RelationshipID   string                   `json:"relationship_id,omitempty" doc:"The connection, absent while none is made"`
+	LineID           string                   `json:"standard_connection_id,omitempty" doc:"The standard's line this row is for, absent on a row for none. A system's choice is made against it"`
+	Chosen           bool                     `json:"chosen,omitempty" doc:"This system stored a choice for the line, which deleting the choice goes back on"`
 	Kind             string                   `json:"kind"`
-	Source           string                   `json:"source" enum:"from_standard,changed_here,added_here" doc:"Where it comes from: from_standard (the system's standard declares it), changed_here (the two are connected for this, not as the standard says), added_here (this system's standard does not declare it)"`
-	State            string                   `json:"state" enum:"connected,to_apply,blocked" doc:"connected, to_apply (applying changes it: see change), or blocked (another cable holds its input)"`
+	Source           string                   `json:"source" enum:"from_standard,changed_here,not_wired_here,added_here" doc:"Where it comes from: from_standard (the system's standard declares it), changed_here (this system chose another port, or the two are connected for this, not as the standard says), not_wired_here (this system says it has no such connection), added_here (this system's standard does not declare it)"`
+	State            string                   `json:"state" enum:"connected,to_apply,blocked,not_wired" doc:"connected, to_apply (applying changes it: see change), blocked (another cable holds its input), or not_wired (this system says it is not wired here)"`
 	Change           string                   `json:"change,omitempty" enum:"add,change,remove" doc:"What applying a to_apply row does: add (make or take up the connection), change (move it to what the standard now names), or remove (the standard no longer declares it)"`
 	From             systemConnectionEndBody  `json:"from"`
 	To               systemConnectionEndBody  `json:"to"`
@@ -110,7 +112,7 @@ func systemConnectionsOut(list []storage.SystemConnection) *systemConnectionsOut
 	out := &systemConnectionsOutput{}
 	out.Body.Connections = make([]systemConnectionBody, len(list))
 	for i, c := range list {
-		b := systemConnectionBody{RelationshipID: c.RelationshipID, Kind: c.Kind, Source: c.Source, State: c.State, Change: c.Change,
+		b := systemConnectionBody{RelationshipID: c.RelationshipID, LineID: c.LineID, Chosen: c.Chosen, Kind: c.Kind, Source: c.Source, State: c.State, Change: c.Change,
 			From: toSystemConnectionEnd(c.From), To: toSystemConnectionEnd(c.To),
 			ExpectedKind: c.ExpectedKind, ExpectedFromPort: c.ExpectedFromPort, ExpectedToPort: c.ExpectedToPort, BlockedByPort: c.BlockedByPort}
 		if c.BlockedBy != nil {
@@ -143,6 +145,45 @@ func connectionRefusal(e *storage.ConnectionRightsError) error {
 		parts = append(parts, m.Permission+" on "+m.Component)
 	}
 	return huma.Error403Forbidden("connecting what the standard declares takes component:update and command:issue on both ends: you lack " + strings.Join(parts, ", "))
+}
+
+type connectionChoicePathInput struct {
+	Name string `path:"name" doc:"The system's name, or a dotted address (e.g. boi.17c.$sys.av)"`
+	Line string `path:"line" doc:"The standard's line: standard_connection_id on the system's list"`
+}
+
+type setConnectionChoiceInput struct {
+	Name string `path:"name" doc:"The system's name, or a dotted address (e.g. boi.17c.$sys.av)"`
+	Line string `path:"line" doc:"The standard's line: standard_connection_id on the system's list"`
+	Body struct {
+		NotWired *bool   `json:"not_wired,omitempty" doc:"true: this system has no such connection. false: it is wired here again"`
+		FromPort *string `json:"from_port,omitempty" maxLength:"64" doc:"The port it comes from here; an empty string is the standard's again"`
+		ToPort   *string `json:"to_port,omitempty" maxLength:"64" doc:"The port it goes into here; an empty string is the standard's again"`
+	}
+}
+
+// choiceRefusal says which right a choice is short of, on which component.
+func choiceRefusal(err error) error {
+	var rights *storage.ConnectionRightsError
+	if errors.As(err, &rights) {
+		var parts []string
+		for _, m := range rights.Missing {
+			parts = append(parts, m.Permission+" on "+m.Component)
+		}
+		return huma.Error403Forbidden("making a connection takes component:update and command:issue on both ends, and letting one go component:update on either end: you lack " + strings.Join(parts, ", "))
+	}
+	var held *storage.ConnectionHeldError
+	switch {
+	case errors.As(err, &held):
+		return huma.Error409Conflict(held.To + " is already connected from " + held.From + ", by a connection this system cannot move. End that connection first, or choose another port")
+	case errors.Is(err, storage.ErrConnectionLoop):
+		return huma.Error409Conflict("that connection would close a loop")
+	case errors.Is(err, storage.ErrConnectionChoiceInvalid):
+		return huma.Error422UnprocessableEntity(strings.TrimPrefix(err.Error(), "storage: "))
+	case errors.Is(err, storage.ErrStandardConnectionNotFound):
+		return huma.Error404NotFound("the system's standard declares no such connection")
+	}
+	return mapSlotErr(err)
 }
 
 // connectionScopes are what making a connection takes, as the caller holds them.
@@ -245,5 +286,35 @@ func registerStandardConnectionRoutes(api huma.API, a *authenticator, gw storage
 			return nil, mapSlotErr(err)
 		}
 		return systemConnectionsOut(list), nil
+	})
+
+	choose := func(ctx context.Context, system, line string, change *storage.ConnectionChoice) (*systemConnectionsOutput, error) {
+		list, err := gw.SetSystemConnectionChoice(ctx, actorID(ctx), system, line, change,
+			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"), a.scopeFor(ctx, "component", "read"), connectionScopes(ctx, a))
+		if err != nil {
+			return nil, choiceRefusal(err)
+		}
+		return systemConnectionsOut(list), nil
+	}
+	const choiceRights = " Gated by system:update. A connection this moves also takes component:update and command:issue on both ends of one it makes, and component:update on either end of one it gives up, or a 403 that says which right on which component, with nothing written."
+
+	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
+		OperationID: "set-system-connection-choice",
+		Method:      http.MethodPatch,
+		Path:        "/systems/{name}/connection-choices/{line}",
+		Summary:     "Change one of the standard's connections on a system",
+		Description: "Says how this system differs from one line of its standard: another port, or not wired here. The connection moves at once, by this system's claim alone, so one another system also claims stays. The choice holds through a refill of the slot and through later changes to the standard. A choice that cannot be made beside what is there is a 409, with nothing written." + choiceRights,
+	}, "system", "update"), "component", "update"), func(ctx context.Context, in *setConnectionChoiceInput) (*systemConnectionsOutput, error) {
+		return choose(ctx, in.Name, in.Line, &storage.ConnectionChoice{NotWired: in.Body.NotWired, FromPort: in.Body.FromPort, ToPort: in.Body.ToPort})
+	})
+
+	huma.Register(api, a.conditionalGated(a.gated(removes(removalHard, huma.Operation{
+		OperationID: "delete-system-connection-choice",
+		Method:      http.MethodDelete,
+		Path:        "/systems/{name}/connection-choices/{line}",
+		Summary:     "Go back to what the standard says",
+		Description: "Removes what this system chose for one line of its standard, and connects it as the standard says. When this system gives nothing up and another cable is in the way, the connection is not made and the system's list shows what is there. When it would give one up for one it cannot make, that is a 409, with nothing written." + choiceRights,
+	}), "system", "update"), "component", "update"), func(ctx context.Context, in *connectionChoicePathInput) (*systemConnectionsOutput, error) {
+		return choose(ctx, in.Name, in.Line, nil)
 	})
 }

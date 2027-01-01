@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/key"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
@@ -140,6 +141,10 @@ type commandIssue struct {
 	// route is the relationship it is sent through, nil for the component's
 	// own command.
 	route *commandRoute
+	// observedOn is the component whose reading settles it, empty for the
+	// owner's own. A power cycle settles on the feeder's outlet or port
+	// (#3753), so its intended value is that component's.
+	observedOn string
 }
 
 // newCommandIssue reads an invocation's instance and intended value off its
@@ -230,12 +235,18 @@ func (p *PG) recordIssue(ctx context.Context, tx pgx.Tx, actorID, ownerKind, own
 	if len(params) > 0 {
 		attrs = string(params)
 	}
+	// A power cycle's outlet or port stays off the timeline: it belongs to
+	// the PDU or switch, which a reader of these events may not open.
+	eventInstance := instance
+	if in.route != nil && in.route.relationshipType == relationship.TypeConnection {
+		eventInstance, attrs = "", nil
+	}
 	var causedID int64
 	eventSQL := fmt.Sprintf(`insert into event (owner_kind, %s, event_type_id, instance, origin, message, attributes, provenance, source)
 		values ($1, $2, (select id from event_type_in_effect() event_type where name = $6), $3, 'caused', $4, $5, 'observed', 'command')
 		returning id`, col)
 	msg := fmt.Sprintf("command %s issued", commandType)
-	if err := tx.QueryRow(ctx, eventSQL, ownerKind, arc, instance, msg, attrs, commandIssuedEvent).Scan(&causedID); err != nil {
+	if err := tx.QueryRow(ctx, eventSQL, ownerKind, arc, eventInstance, msg, attrs, commandIssuedEvent).Scan(&causedID); err != nil {
 		return nil, fmt.Errorf("storage: record caused event for %q: %w", commandType, err)
 	}
 
@@ -254,6 +265,13 @@ func (p *PG) recordIssue(ctx context.Context, tx pgx.Tx, actorID, ownerKind, own
 	if err := tx.QueryRow(ctx, cmdSQL, ownerKind, arc, commandType, instance, params, actorID, causedID,
 		in.gate.After, schemaArg(in.gate.Through), route[0], route[1], route[2], route[3], route[4], route[5]).Scan(&cmd.ID, &cmd.TS); err != nil {
 		return nil, fmt.Errorf("storage: insert command %q: %w", commandType, err)
+	}
+
+	// The intended value is on the owner, or on the component whose reading
+	// settles it.
+	intendedArc := arc
+	if in.observedOn != "" {
+		intendedArc = in.observedOn
 	}
 
 	// A settleable command opens the intended value as a series row (#591): the
@@ -280,7 +298,7 @@ func (p *PG) recordIssue(ctx context.Context, tx pgx.Tx, actorID, ownerKind, own
 			propSQL := fmt.Sprintf(`insert into property (owner_kind, %s, property_type_id, instance, provenance, value, source, event_id, command_id)
 				values ($1, $2, (select id from property_type_in_effect() property_type where name = $3), $4, 'intended',
 				        $5::jsonb, 'command', $6, $7)`, col)
-			if _, err := tx.Exec(ctx, propSQL, ownerKind, arc, ct.TargetPropertyType, instance, []byte(in.value), causedID, cmd.ID); err != nil {
+			if _, err := tx.Exec(ctx, propSQL, ownerKind, intendedArc, ct.TargetPropertyType, instance, []byte(in.value), causedID, cmd.ID); err != nil {
 				return nil, fmt.Errorf("storage: open intended value for %q: %w", commandType, err)
 			}
 		}
@@ -382,7 +400,13 @@ func (p *PG) CommandSettlement(ctx context.Context, ownerKind, ownerID, commandT
 		return "", err
 	}
 	verdict := SettlementNone
-	if ct.TargetPropertyType != "" || ct.TargetMetricType != "" {
+	// A power cycle's intended value is on the feeder (#3753), so its
+	// verdict is the one recorded on it.
+	if isPowerCycle(ct) {
+		if verdict, _, err = latestCommandVerdict(ctx, tx, ct, ownerKind, arc, instance); err != nil {
+			return "", err
+		}
+	} else if ct.TargetPropertyType != "" || ct.TargetMetricType != "" {
 		intended, err := p.latestTargetValue(ctx, tx, ct, ownerKind, arc, instance, "intended")
 		if err != nil {
 			return "", err

@@ -4432,12 +4432,13 @@
             "type": "string"
           },
           "settled_by": {
-            "description": "What decided it, once terminal: its reply (for a fire-and-forget command, its outpost's execution report), an observation of its target, or its window closing on no evidence; issue marks a fire-and-forget command recorded before it waited on its report",
+            "description": "What decided it, once terminal: its reply (for a fire-and-forget command, its outpost's execution report), an observation of its target, or its window closing on no evidence; issue marks a fire-and-forget command recorded before it waited on its report; check is a power cycle the server did not send, because what feeds the component had changed",
             "enum": [
               "issue",
               "reply",
               "observation",
-              "window"
+              "window",
+              "check"
             ],
             "type": "string"
           },
@@ -4482,7 +4483,7 @@
           },
           "via": {
             "$ref": "#/components/schemas/CommandVia",
-            "description": "The component that sends it and the relationship it goes through, for a command sent by a component that manages this one; absent for the component's own command"
+            "description": "The component that sends it and the relationship it goes through, for a command sent by a component that manages this one or feeds it power; absent for the component's own command"
           }
         },
         "required": [
@@ -4624,19 +4625,19 @@
         "additionalProperties": false,
         "properties": {
           "component": {
-            "description": "The component that sends it, by name; absent once that component is deleted",
+            "description": "The component that sends it, by name. Kept as it was once that component is deleted",
             "type": "string"
           },
           "component_id": {
-            "description": "The sending component's uuid; absent where the caller may not read it (component:read)",
+            "description": "The sending component's uuid; absent once it is deleted, and where the caller may not read it (component:read)",
             "type": "string"
           },
           "component_label": {
-            "description": "That component's current label; absent when it has none",
+            "description": "That component's label now, or as it was when the component was deleted; absent when it has none",
             "type": "string"
           },
           "hidden": {
-            "description": "True when the sending component is outside your component:read: component and component_label name it, and its id, the relationship's id, the endpoint, outpost and driver that carry the command, and its answer are left out",
+            "description": "True when the sending component is outside your component:read, or was deleted and you do not read every component: component and component_label name it, and its id, the relationship's id, the endpoint, outpost and driver that carry the command, and its answer are left out",
             "type": "boolean"
           },
           "relationship_id": {
@@ -4646,7 +4647,8 @@
           "relationship_type": {
             "description": "The relationship type it goes through",
             "enum": [
-              "manages"
+              "manages",
+              "connection"
             ],
             "type": "string"
           }
@@ -19148,6 +19150,108 @@
         ],
         "type": "object"
       },
+      "PowerOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/PowerOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "command_type": {
+            "description": "The command that power cycles it; absent unless exactly one thing feeds it",
+            "type": "string"
+          },
+          "component": {
+            "description": "The component's name",
+            "type": "string"
+          },
+          "network_dependents": {
+            "description": "How many components lose their network while this one restarts, however far down. It counts ones you may not read and names none. Absent when there are none, or when this component is not fed by exactly one thing.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "refusal": {
+            "description": "Why it cannot be power cycled now, in words; absent when it can",
+            "type": "string"
+          },
+          "supplies": {
+            "description": "What its power connections say feeds it; empty when none does",
+            "items": {
+              "$ref": "#/components/schemas/PowerSupplyBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "component",
+          "supplies"
+        ],
+        "type": "object"
+      },
+      "PowerSupplyBody": {
+        "additionalProperties": false,
+        "properties": {
+          "command_type": {
+            "description": "The command that cycles it: power-cycle for a PDU outlet, poe-cycle for a switch port",
+            "enum": [
+              "power-cycle",
+              "poe-cycle"
+            ],
+            "type": "string"
+          },
+          "current": {
+            "description": "An outlet's measured current in amperes; absent when it reports none, and when hidden",
+            "format": "double",
+            "type": "number"
+          },
+          "feeder": {
+            "description": "The PDU or switch that feeds the component, by name",
+            "type": "string"
+          },
+          "feeder_id": {
+            "description": "Its uuid; absent where you may not read it (component:read)",
+            "type": "string"
+          },
+          "feeder_label": {
+            "description": "Its label; absent when it has none",
+            "type": "string"
+          },
+          "hidden": {
+            "description": "True when the PDU or switch is outside your component:read: it is named, and nothing else of it is given",
+            "type": "boolean"
+          },
+          "port": {
+            "description": "The outlet or port, as the PDU or switch names it (4, ge3); absent when hidden",
+            "type": "string"
+          },
+          "port_word": {
+            "description": "What to call it",
+            "enum": [
+              "outlet",
+              "port"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "description": "The outlet's or port's own reported on or off; absent when it has reported neither",
+            "type": "string"
+          }
+        },
+        "required": [
+          "command_type",
+          "feeder",
+          "port_word"
+        ],
+        "type": "object"
+      },
       "PreviewDriverInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -24029,6 +24133,35 @@
         ],
         "type": "object"
       },
+      "SetConnectionChoiceInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/SetConnectionChoiceInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "from_port": {
+            "description": "The port it comes from here; an empty string is the standard's again",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "not_wired": {
+            "description": "true: this system has no such connection. false: it is wired here again",
+            "type": "boolean"
+          },
+          "to_port": {
+            "description": "The port it goes into here; an empty string is the standard's again",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "SetLocationPropertyInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -26378,6 +26511,10 @@
             ],
             "type": "string"
           },
+          "chosen": {
+            "description": "This system stored a choice for the line, which deleting the choice goes back on",
+            "type": "boolean"
+          },
           "expected_from_port": {
             "description": "The port the standard names, when this is not as it says",
             "type": "string"
@@ -26401,20 +26538,26 @@
             "type": "string"
           },
           "source": {
-            "description": "Where it comes from: from_standard (the system's standard declares it), changed_here (the two are connected for this, not as the standard says), added_here (this system's standard does not declare it)",
+            "description": "Where it comes from: from_standard (the system's standard declares it), changed_here (this system chose another port, or the two are connected for this, not as the standard says), not_wired_here (this system says it has no such connection), added_here (this system's standard does not declare it)",
             "enum": [
               "from_standard",
               "changed_here",
+              "not_wired_here",
               "added_here"
             ],
             "type": "string"
           },
+          "standard_connection_id": {
+            "description": "The standard's line this row is for, absent on a row for none. A system's choice is made against it",
+            "type": "string"
+          },
           "state": {
-            "description": "connected, to_apply (applying changes it: see change), or blocked (another cable holds its input)",
+            "description": "connected, to_apply (applying changes it: see change), blocked (another cable holds its input), or not_wired (this system says it is not wired here)",
             "enum": [
               "connected",
               "to_apply",
-              "blocked"
+              "blocked",
+              "not_wired"
             ],
             "type": "string"
           },
@@ -36298,7 +36441,7 @@
     },
     "/components/{name}/commands:issue": {
       "post": {
-        "description": "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails, times out or ends sent, not confirmed, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer). command:issue on this component is the whole check: the caller needs no grant on the managing component and gains none there. To a caller who may not read the managing component, via gives its name and label with no id (hidden is true), and a refusal gives its name. A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.",
+        "description": "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails, times out or ends sent, not confirmed, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer). command:issue on this component is the whole check: the caller needs no grant on the managing component and gains none there. To a caller who may not read the managing component, via gives its name and label with no id (hidden is true), and a refusal gives its name. A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component. power-cycle and poe-cycle take no instance, value or params: the component's power connection says which outlet or port, its PDU or switch sends it (via in the answer), and a 409 says why it cannot (GET power says the same before you send).",
         "operationId": "issue-component-command",
         "parameters": [
           {
@@ -37675,6 +37818,52 @@
           }
         },
         "summary": "List a component's ports",
+        "x-omniglass-permission": "component:read"
+      }
+    },
+    "/components/{name}/power": {
+      "get": {
+        "description": "The PDU outlet or switch PoE port that feeds the component, as its power connections say, with the state and current that outlet or port reports, and why it cannot be power cycled now when it cannot. Issue the command it names (command:issue) to cycle it. Gated by component:read; an out-of-scope component is a non-disclosing 404. A PDU or switch the reader may not read is given by name and label alone: no id, outlet or port, state or current.",
+        "operationId": "get-component-power",
+        "parameters": [
+          {
+            "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+              "examples": [
+                "display-1"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PowerOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read what feeds a component",
+        "x-omniglass-mcp": {},
         "x-omniglass-permission": "component:read"
       }
     },
@@ -52161,6 +52350,121 @@
         "summary": "End a system alarm's snooze",
         "x-omniglass-mcp": {},
         "x-omniglass-permission": "alarm:snooze"
+      }
+    },
+    "/systems/{name}/connection-choices/{line}": {
+      "delete": {
+        "description": "Removes what this system chose for one line of its standard, and connects it as the standard says. When this system gives nothing up and another cable is in the way, the connection is not made and the system's list shows what is there. When it would give one up for one it cannot make, that is a 409, with nothing written. Gated by system:update. A connection this moves also takes component:update and command:issue on both ends of one it makes, and component:update on either end of one it gives up, or a 403 that says which right on which component, with nothing written. Hard delete: the row is removed.",
+        "operationId": "delete-system-connection-choice",
+        "parameters": [
+          {
+            "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The standard's line: standard_connection_id on the system's list",
+            "in": "path",
+            "name": "line",
+            "required": true,
+            "schema": {
+              "description": "The standard's line: standard_connection_id on the system's list",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemConnectionsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Go back to what the standard says",
+        "x-omniglass-conditional-permission": "component:update",
+        "x-omniglass-permission": "system:update",
+        "x-removal": "hard"
+      },
+      "patch": {
+        "description": "Says how this system differs from one line of its standard: another port, or not wired here. The connection moves at once, by this system's claim alone, so one another system also claims stays. The choice holds through a refill of the slot and through later changes to the standard. A choice that cannot be made beside what is there is a 409, with nothing written. Gated by system:update. A connection this moves also takes component:update and command:issue on both ends of one it makes, and component:update on either end of one it gives up, or a 403 that says which right on which component, with nothing written.",
+        "operationId": "set-system-connection-choice",
+        "parameters": [
+          {
+            "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The standard's line: standard_connection_id on the system's list",
+            "in": "path",
+            "name": "line",
+            "required": true,
+            "schema": {
+              "description": "The standard's line: standard_connection_id on the system's list",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetConnectionChoiceInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemConnectionsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change one of the standard's connections on a system",
+        "x-omniglass-conditional-permission": "component:update",
+        "x-omniglass-permission": "system:update"
       }
     },
     "/systems/{name}/connections": {

@@ -789,7 +789,14 @@ type Gateway interface {
 	// through a component that manages it (#3633). Like IssueCommand it asks
 	// nothing of the caller's grants: the route's check on the component is
 	// the whole check, whichever way it goes (#3889).
-	IssueComponentCommand(ctx context.Context, actorID, componentID, commandType, instance string, value, params json.RawMessage) (*Command, error)
+	IssueComponentCommand(ctx context.Context, actorID, componentID, commandType, instance string, value, params json.RawMessage, read scope.Set) (*Command, error)
+	// ComponentPower is what feeds a component by power cord or PoE, and why it
+	// cannot be power cycled, to a reader whose component:read set is read
+	// (#3753).
+	ComponentPower(ctx context.Context, ref string, read scope.Set) (*ComponentPower, error)
+	// PowerFeeders are the ids of what feeds a component, for the server's own
+	// use: never a caller's read.
+	PowerFeeders(ctx context.Context, componentID string) ([]string, error)
 	CommandSettlement(ctx context.Context, ownerKind, ownerID, commandType, instance string) (Settlement, error)
 	// GetComponentCommand and ListComponentCommands read a component's
 	// commands back whole (#1155): the state machine with a time per
@@ -1412,6 +1419,9 @@ type Gateway interface {
 	DeleteStandardConnection(ctx context.Context, actorID, standard, id string) error
 	ListSystemConnections(ctx context.Context, systemName string, read, compRead scope.Set) ([]SystemConnection, error)
 	ApplySystemConnections(ctx context.Context, actorID, systemName string, read, action, compRead scope.Set, sc ConnectionScopes) ([]SystemConnection, error)
+	// SetSystemConnectionChoice changes what a system decided for one line of
+	// its standard (#3809), nil to go back to what the standard says.
+	SetSystemConnectionChoice(ctx context.Context, actorID, systemName, lineID string, change *ConnectionChoice, read, action, compRead scope.Set, sc ConnectionScopes) ([]SystemConnection, error)
 	// AssignSlotWith is AssignSlot with the assignment's own declarations
 	// (#3206): the control processor output feeding the component.
 	// AcknowledgeSystemAlarm records a human seeing a system's own alarm
