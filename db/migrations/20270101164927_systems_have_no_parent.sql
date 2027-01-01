@@ -215,6 +215,8 @@ BEGIN
   WHERE EXISTS (SELECT 1 FROM public.system o
     WHERE o.name = s.name AND o.id <> s.id AND o.location_id IS NOT DISTINCT FROM s.location_id);
   CREATE UNIQUE INDEX ON sp_name (id);
+  CREATE INDEX ON sp_name (depth, name);
+  ANALYZE sp_name;
   CREATE INDEX system_name_upgrade_idx ON public.system (name);
 
   -- The outermost first, so an inner system takes the outer one's new name.
