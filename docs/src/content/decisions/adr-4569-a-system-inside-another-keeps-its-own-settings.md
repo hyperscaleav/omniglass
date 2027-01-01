@@ -2,7 +2,7 @@
 title: "A system inside another keeps its own location, tags, variables and service hours"
 date: 2026-12-31
 status: Accepted
-summary: "Nothing passes from an outer system to an inner one, by parent or by membership. The upgrade writes on each inner system what it took until then. Access, notifications and names still follow the parent."
+summary: "Nothing passes from an outer system to an inner one, by parent or by membership. The upgrade writes on each inner system what it took until then. Amended by #4588: there is no system parent, so access, notifications and names no longer follow it."
 refs: [4569, 3780, 4061, 3888, 4172, 22, 96, 3624, 506]
 ---
 

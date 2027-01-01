@@ -91,7 +91,8 @@ func TestAMemberSystemWriteAgainstADeleteReadsNotFound(t *testing.T) {
 					t.Fatalf("the add did not wait for the delete: %v", err)
 				case <-time.After(10 * time.Millisecond):
 				}
-				if err := del.QueryRow(ctx, `select count(*) from pg_locks where not granted`).Scan(&waiting); err != nil {
+				if err := del.QueryRow(ctx, `select count(*) from pg_locks
+					where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))`).Scan(&waiting); err != nil {
 					t.Fatal(err)
 				}
 			}

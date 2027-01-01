@@ -2,7 +2,7 @@
 title: "A role on a place reaches everything in it"
 date: 2026-12-30
 status: Accepted
-summary: "A role on a location does what it says to everything there and below. A role on a system does the same to the systems inside it and to its own components, one step and no further. A component in more than one system is deleted or moved only by someone who may do that on every one of them. Replaces the list of special cases in ADR-1498, ADR-2687, ADR-3873 and ADR-4076"
+summary: "A role on a location does what it says to everything there and below. A role on a system does the same to its own components, one step and no further. Amended by #4588: it no longer reaches the systems inside it. A component in more than one system is deleted or moved only by someone who may do that on every one of them. Replaces the list of special cases in ADR-1498, ADR-2687, ADR-3873 and ADR-4076"
 refs: [4464, 10, 1498, 2687, 3873, 4076, 4446]
 ---
 

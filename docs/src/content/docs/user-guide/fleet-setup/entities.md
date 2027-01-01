@@ -376,7 +376,7 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   stays on the entity, which is addressed by its uuid, and the breadcrumb and Explore show the new
   location. The same moves are available from the API or CLI (`omniglass component move`,
   `omniglass system move`), which follow the same three-state
-  convention: an empty location unplaces, clearing parent to lift an entity to a root needs an
+  convention: an empty location unplaces, clearing a component's or a location's parent to lift it to a root needs an
   all-scoped grant, the same authorization creating a root entity already requires, since a
   scope-limited operator clearing parent would otherwise walk an entity out of every subtree their
   own grant was ever limited to. From the CLI, an entity's `<name>` argument takes a uuid, a bare
