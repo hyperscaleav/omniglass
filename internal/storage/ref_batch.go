@@ -94,15 +94,15 @@ func refIDsMany(ctx context.Context, q querier, tbl scopeTable, refs []string) (
 	// root's above is empty.
 	const wanted = ` join unnest($1::text[], $2::text[]) w(above, name) on t.name = w.name and `
 	root := func(tbl scopeTable) string {
-		return `select t.id::text, w.name, w.above from ` + string(tbl) + ` t` + wanted + `t.parent_id is null and w.above = ''`
+		return `select t.id::text, w.name, w.above from ` + string(tbl) + ` t` + wanted + tbl.parentOf("t") + ` is null and w.above = ''`
 	}
 	child := func(tbl scopeTable) string {
-		return `select t.id::text, w.name, w.above from ` + string(tbl) + ` t` + wanted + `t.parent_id = nullif(w.above, '')::uuid`
+		return `select t.id::text, w.name, w.above from ` + string(tbl) + ` t` + wanted + tbl.parentOf("t") + ` = nullif(w.above, '')::uuid`
 	}
 	// Two arms, so each is an equality its unique index answers.
-	placed := `select t.id::text, w.name, w.above from ` + string(tbl) + ` t` + wanted + `t.parent_id is null and t.location_id = nullif(w.above, '')::uuid
+	placed := `select t.id::text, w.name, w.above from ` + string(tbl) + ` t` + wanted + tbl.parentOf("t") + ` is null and t.location_id = nullif(w.above, '')::uuid
 		union all
-		select t.id::text, w.name, w.above from ` + string(tbl) + ` t` + wanted + `t.parent_id is null and t.location_id is null and w.above = ''`
+		select t.id::text, w.name, w.above from ` + string(tbl) + ` t` + wanted + tbl.parentOf("t") + ` is null and t.location_id is null and w.above = ''`
 	depth := func(part func(*Address) []string) int {
 		n := 0
 		for _, a := range walks {

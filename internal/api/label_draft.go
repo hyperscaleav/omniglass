@@ -128,7 +128,7 @@ type renderSystemLabelInput struct {
 		SystemTypeID string `json:"system_type_id,omitempty" doc:"The system_type this system is classified by, by name or uuid. Required to render a generated name's label: the stem lives on that catalog row."`
 		StandardID   string `json:"standard_id,omitempty" doc:"The standard this system conforms to, by name or uuid; omit for a one-off system"`
 		Name         string `json:"name,omitempty" doc:"The name the row will carry. Omit it to draft the name and label the platform would produce; supply it to draft the label an operator-named row would carry, which has no ordinal at all."`
-		Parent       string `json:"parent,omitempty" doc:"The parent system, by name or uuid. Part of the placement bucket a generated name's ordinal is read from. Resolved within the caller's system:create scope."`
+		MemberOf     string `json:"member_of,omitempty" doc:"The system the new one would be made inside, by name or uuid. Its name goes in front of a drafted name. Takes system:update on it, as the create does."`
 		Location     string `json:"location,omitempty" doc:"The location this system will sit at, by name or uuid. Resolved within the caller's location:read scope."`
 	}
 }
@@ -189,13 +189,14 @@ func registerSystemLabelDraft(api huma.API, a *authenticator, gw storage.Gateway
 		Method:      http.MethodPost,
 		Path:        "/systems:renderLabel",
 		Summary:     "Draft the name and label a system create would store",
-		Description: "The system tier of :renderLabel on components. Drafts the name and the label a system create would stamp, allocating nothing: the ordinal is read from the placement bucket and the drafted name is posted back as expected_name on the create. A system suppresses the first ordinal in a bucket, so the first board-meeting in a room drafts as board-meeting and the second as board-meeting-2. Omitting name drafts the name the platform would mint and refuses (422) an unclassified system, the same refusal a nameless create gives, since the stem lives on the system_type. Gated by system:create; the parent resolves exactly as the create resolves it (within system:create, a parent outside system:read the same 404 as one that does not exist) and the location ref within location:read, because a system's label can carry its location's. Omitting parent drafts a root, admitted exactly where the create admits it: an all-scoped system:create grant, or a location inside one of the caller's location-scoped system:create grants. A root the create refuses on its grant is refused (403) with the create's own refusal.",
+		Description: "The system tier of :renderLabel on components. Drafts the name and the label a system create would stamp, allocating nothing: the ordinal is read from the placement bucket and the drafted name is posted back as expected_name on the create. A system suppresses the first ordinal in a bucket, so the first board-meeting in a room drafts as board-meeting and the second as board-meeting-2. Omitting name drafts the name the platform would mint and refuses (422) an unclassified system, the same refusal a nameless create gives, since the stem lives on the system_type. Gated by system:create; member_of and the location are admitted exactly as the create admits them, and refused with its refusals.",
 	}, "system", "create"), func(ctx context.Context, in *renderSystemLabelInput) (*draftLabelOutput, error) {
 		d, err := gw.RenderSystemDraftLabel(ctx, storage.SystemLabelDraft{
 			SystemTypeRef: in.Body.SystemTypeID,
 			StandardRef:   in.Body.StandardID,
 			Name:          in.Body.Name,
-			ParentName:    in.Body.Parent,
+			MemberOf:      in.Body.MemberOf,
+			MemberOfWrite: a.scopeFor(ctx, "system", "update"),
 			LocationName:  in.Body.Location,
 		}, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"))
 		if err != nil {

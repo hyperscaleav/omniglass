@@ -218,26 +218,25 @@ func (sc PlanScopes) reachEverything() bool {
 // planPlace is where a planned system would land.
 type planPlace struct {
 	known    bool   // false when only the write can tell where it lands
-	parentID string // the nearest parent that exists already, if any
-	location string // where it sits: its own location, or that of the parent made in the same batch that it takes its place from
+	location string // where it sits: its own location, or that of the system it is made inside
 	own      string // its own location, which its components share, if any
 	refused  error  // set when the caller may not create a system there
 }
 
 // planPlaces works out where each planned system would land, in order. It gives
 // the answer resolveSystemPlace gives for one system, for all of them at once.
-// It says nothing about a parent or a location the caller may not read.
+// It says nothing about a system or a location the caller may not read.
 func (p *PG) planPlaces(ctx context.Context, systems []PlannedSystem, sc PlanScopes) ([]planPlace, error) {
-	var parentRefs, locationRefs []string
+	var outerRefs, locationRefs []string
 	for _, ps := range systems {
-		if ps.System.ParentName != nil {
-			parentRefs = append(parentRefs, *ps.System.ParentName)
+		if ps.System.MemberOf != nil {
+			outerRefs = append(outerRefs, *ps.System.MemberOf)
 		}
 		if ps.System.LocationName != nil {
 			locationRefs = append(locationRefs, *ps.System.LocationName)
 		}
 	}
-	parents, err := p.planParents(ctx, parentRefs, sc)
+	outers, err := p.planOuters(ctx, outerRefs, sc)
 	if err != nil {
 		return nil, err
 	}
@@ -250,8 +249,15 @@ func (p *PG) planPlaces(ctx context.Context, systems []PlannedSystem, sc PlanSco
 	if err != nil {
 		return nil, err
 	}
-	// placeAdmits, for every location at once.
-	admitted, err := inScopeTreeMany(ctx, p.pool, locationTable, candidates, planPlacesOf(sc.SystemCreate))
+	// placeAdmits, for every location at once: those named, and those of the
+	// systems others are made inside.
+	places := candidates
+	for _, o := range outers {
+		if o.location != "" {
+			places = append(places, o.location)
+		}
+	}
+	admitted, err := inScopeTreeMany(ctx, p.pool, locationTable, places, planPlacesOf(sc.SystemCreate))
 	if err != nil {
 		return nil, err
 	}
@@ -265,39 +271,49 @@ func (p *PG) planPlaces(ctx context.Context, systems []PlannedSystem, sc PlanSco
 			continue // the write refuses the name before it looks at any place
 		}
 		at := planPlace{known: true}
-		if spec.ParentName != nil {
-			parent := parents[*spec.ParentName]
-			up, earlier := made[*spec.ParentName]
+		// Where it sits with no location of its own, and whether the system it
+		// goes inside was asked about.
+		inherited := ""
+		if !rootPlaceable(sc.SystemCreate, spec.LocationName != nil || spec.MemberOf != nil) {
+			at = planPlace{refused: ErrSystemRootForbidden}
+		} else if spec.MemberOf != nil {
+			outer := outers[*spec.MemberOf]
+			up, earlier := made[*spec.MemberOf]
 			switch {
-			case parent.absent:
-				// An earlier system of the plan may be the parent.
+			case outer.absent:
+				// An earlier system of the plan may be the one.
 				if !up.known {
 					at.known = false
 				}
-				at.parentID, at.location = up.parentID, up.location
-			case earlier, minted && parent.refused != nil:
+				inherited = up.location
+			case earlier, minted && outer.refused != nil:
 				// The write will find the earlier system by this name too, and
 				// which it takes, or that it can take neither, is its answer.
 				at.known = false
-			case parent.refused != nil:
-				at = planPlace{refused: parent.refused}
-			case parent.id == "":
+			case outer.refused != nil:
+				at = planPlace{refused: outer.refused}
+			case outer.id == "":
 				at.known = false // the write says why
 			default:
-				at.parentID, at.location = parent.id, parent.location
+				inherited = outer.location
 			}
-		} else if !rootPlaceable(sc.SystemCreate, spec.LocationName != nil) {
-			at = planPlace{refused: ErrSystemRootForbidden}
 		}
-		if at.known && spec.LocationName != nil {
-			ids := inScopeOnly(found[*spec.LocationName], readable)
-			switch {
-			case len(ids) != 1:
-				at = planPlace{} // the write says why
-			case spec.ParentName == nil && !admitted[ids[0]]:
+		if at.known && at.refused == nil {
+			at.location = inherited
+			if spec.LocationName != nil {
+				ids := inScopeOnly(found[*spec.LocationName], readable)
+				if len(ids) != 1 {
+					at = planPlace{} // the write says why
+				} else {
+					at.own, at.location = ids[0], ids[0]
+				}
+			}
+		}
+		if at.known && at.refused == nil && !sc.SystemCreate.All {
+			if at.location == "" {
 				at = planPlace{refused: ErrSystemRootForbidden}
-			default:
-				at.own, at.location = ids[0], ids[0]
+			} else if !admitted[at.location] {
+				at = planPlace{refused: ErrSystemRootForbidden}
 			}
 		}
 		out[i] = at
@@ -322,24 +338,25 @@ func planPlacesOf(set scope.Set) scope.Set {
 	return scope.Set{IDs: set.LocationIDs}
 }
 
-// planParent is what the caller gets for the parent a system names. At most one
-// field is set. With none set, only the write can say what is wrong.
-type planParent struct {
-	id       string // the parent, which the caller may create under
-	location string // that parent's own location, which a system made in it takes
-	refused  error  // the caller may read the parent but not create under it
+// planOuter is what the caller gets for the system another is made inside. At
+// most one of id, refused and absent is set. With none set, only the write can
+// say what is wrong.
+type planOuter struct {
+	id       string // the system, which the caller may put one inside
+	location string // its location, which a system made in it takes
+	refused  error  // the caller may read it but not put one inside it
 	absent   bool   // no such system, or one the caller may not read
 }
 
-// planParents looks up many parents at once. For each it gives the answer that
-// resolveSystemParent and refusePlatformSystem give for one.
-func (p *PG) planParents(ctx context.Context, refs []string, sc PlanScopes) (map[string]planParent, error) {
+// planOuters looks up many outer systems at once. For each it gives the answer
+// that resolveSystemPlace gives for one.
+func (p *PG) planOuters(ctx context.Context, refs []string, sc PlanScopes) (map[string]planOuter, error) {
 	found, err := refIDsMany(ctx, p.pool, systemTable, refs)
 	if err != nil {
 		return nil, err
 	}
 	candidates := allRefIDs(found)
-	creatable, err := inScopeTreeMany(ctx, p.pool, systemTable, candidates, sc.SystemCreate)
+	writable, err := inScopeTreeMany(ctx, p.pool, systemTable, candidates, sc.SystemUpdate)
 	if err != nil {
 		return nil, err
 	}
@@ -360,26 +377,26 @@ func (p *PG) planParents(ctx context.Context, refs []string, sc PlanScopes) (map
 	located := map[string]string{}
 	rows, err := p.pool.Query(ctx, `select id::text, location_id::text from system where id = any($1::uuid[]) and location_id is not null`, candidates)
 	if err != nil {
-		return nil, fmt.Errorf("storage: read where the planned parents are: %w", err)
+		return nil, fmt.Errorf("storage: read where the outer systems are: %w", err)
 	}
 	var sysID, locID string
 	if _, err := pgx.ForEachRow(rows, []any{&sysID, &locID}, func() error {
 		located[sysID] = locID
 		return nil
 	}); err != nil {
-		return nil, fmt.Errorf("storage: read where the planned parents are: %w", err)
+		return nil, fmt.Errorf("storage: read where the outer systems are: %w", err)
 	}
-	out := map[string]planParent{}
+	out := map[string]planOuter{}
 	for _, ref := range refs {
-		switch ids := inScopeOnly(found[ref], creatable); {
+		switch ids := inScopeOnly(found[ref], writable); {
 		case len(ids) == 1 && ids[0] != platform:
-			out[ref] = planParent{id: ids[0], location: located[ids[0]]}
+			out[ref] = planOuter{id: ids[0], location: located[ids[0]]}
 		case len(ids) > 0:
-			out[ref] = planParent{} // ambiguous, or the platform system
+			out[ref] = planOuter{} // ambiguous, or the platform system
 		case len(inScopeOnly(found[ref], readable)) > 0:
-			out[ref] = planParent{refused: ErrParentSystemForbidden}
+			out[ref] = planOuter{refused: ErrOuterSystemForbidden}
 		default:
-			out[ref] = planParent{absent: true}
+			out[ref] = planOuter{absent: true}
 		}
 	}
 	return out, nil
@@ -403,30 +420,25 @@ type planReaches []planReached
 type planReached struct {
 	right     PlanRight
 	all       bool            // it reaches everything, so the maps are empty
-	parents   map[string]bool // the parent systems it reaches
-	inside    map[string]bool // those it reaches everything inside of, wherever that is placed
 	locations map[string]bool // the locations it reaches
 }
 
 // planReach finds how far each right reaches. It asks about all the places in
 // one go, so a bigger batch does not run more queries.
 func (p *PG) planReach(ctx context.Context, places []planPlace, sc PlanScopes) (planReaches, error) {
-	var parents, locations []string
+	var locations []string
 	for _, at := range places {
 		if at.known {
 			if at.location != "" {
 				locations = append(locations, at.location)
 			}
-			if at.parentID != "" {
-				parents = append(parents, at.parentID)
-			}
 		}
 	}
-	parents, locations = distinctIDs(parents), distinctIDs(locations)
+	locations = distinctIDs(locations)
 	var out planReaches
 	for _, r := range sc.Needs(true) {
 		if r.Resource == "system" && r.Action == "create" {
-			continue // judged on the parent or the location, by planPlaces
+			continue // judged on the location, by planPlaces
 		}
 		set := *r.set(&sc)
 		reached := planReached{right: r, all: set.All}
@@ -435,18 +447,6 @@ func (p *PG) planReach(ctx context.Context, places []planPlace, sc PlanScopes) (
 			if reached.locations, err = inScopeTreeMany(ctx, p.pool, locationTable, locations, planPlacesOf(set)); err != nil {
 				return nil, err
 			}
-			if r.over == overSystem {
-				// The new system sits strictly under the parent, so an excluded
-				// root that is the parent admits it, and a self root never does.
-				under := scope.Set{IDs: set.IDs, Resource: set.Resource}
-				if reached.inside, err = inScopeTreeMany(ctx, p.pool, systemTable, parents, under); err != nil {
-					return nil, err
-				}
-				under.LocationIDs = set.LocationIDs
-				if reached.parents, err = inScopeTreeMany(ctx, p.pool, systemTable, parents, under); err != nil {
-					return nil, err
-				}
-			}
 		}
 		out = append(out, reached)
 	}
@@ -454,10 +454,8 @@ func (p *PG) planReach(ctx context.Context, places []planPlace, sc PlanScopes) (
 }
 
 // refusal names the first right that does not reach the new system or its
-// components, and is nil when every right does. A right reaches a system through
-// its parent, or through where it sits. One with a location goes by that, and by
-// its parent's only when it has none (ADR-4464). A component made for a slot has
-// no parent, so a right reaches it only through its location.
+// components, and is nil when every right does. A right reaches a new system
+// through where it sits, and a component made for a slot through its location.
 func (rs planReaches) refusal(place planPlace, attaches bool) error {
 	for _, r := range rs {
 		var ok bool
@@ -465,7 +463,7 @@ func (rs planReaches) refusal(place planPlace, attaches bool) error {
 		case r.all, r.right.over == overAttached && !attaches:
 			ok = true
 		case r.right.over == overSystem:
-			ok = r.inside[place.parentID] || r.locations[place.location] || (place.location == "" && r.parents[place.parentID])
+			ok = r.locations[place.location]
 		default:
 			ok = r.locations[place.own]
 		}

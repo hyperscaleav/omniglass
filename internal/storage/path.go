@@ -349,9 +349,9 @@ func PathsOf(ctx context.Context, q querier, tbl scopeTable, ids []string) (map[
 func ancestorNames(ctx context.Context, q querier, tbl scopeTable, id string) ([]string, error) {
 	rows, err := q.Query(ctx, `
 		with recursive anc(id, name, parent_id, depth) as (
-			select id, name, parent_id, 0 from `+string(tbl)+` where id = $1
+			select t.id, t.name, `+tbl.parentOf("t")+`, 0 from `+string(tbl)+` t where t.id = $1
 			union all
-			select t.id, t.name, t.parent_id, anc.depth + 1
+			select t.id, t.name, `+tbl.parentOf("t")+`, anc.depth + 1
 			from `+string(tbl)+` t join anc on t.id = anc.parent_id
 		) cycle id set is_cycle using path
 		select name from anc order by depth desc`, id)
@@ -394,9 +394,9 @@ func ancestorNamesBatch(ctx context.Context, q querier, tbl scopeTable, ids []st
 	}
 	rows, err := q.Query(ctx, `
 		with recursive anc(origin, id, name, parent_id, depth) as (
-			select id, id, name, parent_id, 0 from `+string(tbl)+` where id = any($1::uuid[])
+			select t.id, t.id, t.name, `+tbl.parentOf("t")+`, 0 from `+string(tbl)+` t where t.id = any($1::uuid[])
 			union all
-			select anc.origin, t.id, t.name, t.parent_id, anc.depth + 1
+			select anc.origin, t.id, t.name, `+tbl.parentOf("t")+`, anc.depth + 1
 			from `+string(tbl)+` t join anc on t.id = anc.parent_id
 		) cycle id set is_cycle using path
 		select origin, name from anc order by origin, depth desc`, seeds)
@@ -429,9 +429,9 @@ func planeRootLocationIDs(ctx context.Context, q querier, tbl scopeTable, ids []
 	}
 	rows, err := q.Query(ctx, `
 		with recursive anc(origin, id, parent_id, location_id, depth) as (
-			select id, id, parent_id, location_id, 0 from `+string(tbl)+` where id = any($1::uuid[])
+			select t.id, t.id, `+tbl.parentOf("t")+`, t.location_id, 0 from `+string(tbl)+` t where t.id = any($1::uuid[])
 			union all
-			select anc.origin, t.id, t.parent_id, t.location_id, anc.depth + 1
+			select anc.origin, t.id, `+tbl.parentOf("t")+`, t.location_id, anc.depth + 1
 			from `+string(tbl)+` t join anc on t.id = anc.parent_id
 		) cycle id set is_cycle using path
 		select distinct on (origin) origin, location_id from anc order by origin, depth desc`, seeds)
@@ -515,9 +515,9 @@ func planeRootLocationID(ctx context.Context, q querier, tbl scopeTable, id stri
 	var locID *string
 	err := q.QueryRow(ctx, `
 		with recursive anc(id, parent_id, location_id, depth) as (
-			select id, parent_id, location_id, 0 from `+string(tbl)+` where id = $1
+			select t.id, `+tbl.parentOf("t")+`, t.location_id, 0 from `+string(tbl)+` t where t.id = $1
 			union all
-			select t.id, t.parent_id, t.location_id, anc.depth + 1
+			select t.id, `+tbl.parentOf("t")+`, t.location_id, anc.depth + 1
 			from `+string(tbl)+` t join anc on t.id = anc.parent_id
 		) cycle id set is_cycle using path
 		select location_id from anc order by depth desc limit 1`, id).Scan(&locID)

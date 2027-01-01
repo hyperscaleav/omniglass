@@ -20,7 +20,7 @@ var (
 	ErrSystemForbidden        = errors.New("storage: action not permitted on this system")
 	ErrSystemOccupied         = errors.New("storage: system has child systems")
 	ErrSystemExists           = errors.New("storage: system name already exists")
-	ErrParentSystemNotFound   = errors.New("storage: parent system not found")
+	ErrOuterSystemNotFound    = errors.New("storage: the system to make it inside was not found")
 	ErrSystemCycle            = errors.New("storage: a system cannot go inside one it already holds")
 	ErrUnknownStandard        = errors.New("storage: unknown standard")
 	ErrParentStandardNotFound = errors.New("storage: parent standard not found")
@@ -31,12 +31,12 @@ var (
 	// would send an operator to the wrong picker.
 	ErrUnknownSystemType = errors.New("storage: unknown system_type")
 
-	// ErrSystemRootForbidden and ErrParentSystemForbidden are the system
+	// ErrSystemRootForbidden and ErrOuterSystemForbidden are the system
 	// tier's twins of ErrComponentRootForbidden and ErrParentComponentForbidden
 	// (#1499): a root create no grant admits, and a parent the caller can read
 	// but not write under. Each wraps ErrSystemForbidden.
-	ErrSystemRootForbidden   = fmt.Errorf("storage: a root system needs an all-scoped create grant or a location the create grants reach: %w", ErrSystemForbidden)
-	ErrParentSystemForbidden = fmt.Errorf("storage: the parent system is readable but outside the write scope: %w", ErrSystemForbidden)
+	ErrSystemRootForbidden  = fmt.Errorf("storage: a root system needs an all-scoped create grant or a location the create grants reach: %w", ErrSystemForbidden)
+	ErrOuterSystemForbidden = fmt.Errorf("storage: the system to make it inside is readable but outside the write scope: %w", ErrSystemForbidden)
 
 	// ErrSystemBindForbidden is a component create naming a system the caller may
 	// READ but not UPDATE. It is separate from ErrSystemForbidden because it is
@@ -51,14 +51,13 @@ var (
 	// not found" as a platform defect instead of as the missing grant it is.
 	ErrSystemBindForbidden = errors.New("storage: the system named on this create is outside the caller's system:update scope")
 
-	// ErrSystemExistsUnderParent / ErrSystemExistsInLocation / ErrSystemExistsUnplaced
+	// ErrSystemExistsInLocation / ErrSystemExistsUnplaced
 	// name which placement bucket a 23505 collided in, mirroring the component
 	// set: #627 scopes name uniqueness to placement, not the whole fleet. Each
 	// wraps ErrSystemExists via %w, so errors.Is(err, ErrSystemExists) still
 	// matches any of them generically.
-	ErrSystemExistsUnderParent = fmt.Errorf("storage: a system with this name already exists under this parent: %w", ErrSystemExists)
-	ErrSystemExistsInLocation  = fmt.Errorf("storage: a system with this name already exists at this location: %w", ErrSystemExists)
-	ErrSystemExistsUnplaced    = fmt.Errorf("storage: an unplaced system with this name already exists: %w", ErrSystemExists)
+	ErrSystemExistsInLocation = fmt.Errorf("storage: a system with this name already exists at this location: %w", ErrSystemExists)
+	ErrSystemExistsUnplaced   = fmt.Errorf("storage: an unplaced system with this name already exists: %w", ErrSystemExists)
 )
 
 // Standard is the contract a system is built to (huddle room, classroom,
@@ -199,7 +198,6 @@ type System struct {
 	StandardName   *string
 	SystemTypeID   *string
 	SystemTypeName *string
-	ParentID       *string
 	LocationID     *string
 	// MemberCount is how many components are bound into this system. It comes from
 	// membership_relationship, not from any pointer on the component: membership is the
@@ -207,11 +205,9 @@ type System struct {
 	// how a fully staffed system came to report zero components.
 	MemberCount int
 	// The names the API addresses placement by; the ids above are internal.
-	ParentName   *string
 	LocationName *string
-	// ParentLabel and LocationLabel are those rows' labels, "" where a row has
-	// none or there is no row.
-	ParentLabel   string
+	// LocationLabel is that location's label, "" where it has none or there is
+	// no location.
 	LocationLabel string
 	// Path, PathSegments, and Renders are the dotted address and its two
 	// display-only compact forms (#627 Task 15), attached by attachSystemPaths
@@ -224,17 +220,22 @@ type System struct {
 	UpdatedAt    time.Time
 }
 
-// SystemSpec is the create input. ParentName nil makes a root system (which only
-// an all-scoped create grant may place); LocationName optionally places it at a
-// location; StandardID optionally names the contract it is built to and
+// SystemSpec is the create input. MemberOf makes the system inside another, as a
+// member of it in no slot (ADR-4588). LocationName places it at a location, and
+// with none it takes that of the system it is made inside. A create at no
+// location takes an all-scoped create grant. StandardID optionally names the contract it is built to and
 // SystemTypeID what it is for, each by name or uuid.
 type SystemSpec struct {
 	Name         string
 	Label        string
 	StandardID   *string
 	SystemTypeID *string
-	ParentName   *string
 	LocationName *string
+	// MemberOf names the system to make it inside, by name or uuid. MemberOfWrite
+	// is the caller's system:update scope, which that system must be in; the zero
+	// scope admits none.
+	MemberOf      *string
+	MemberOfWrite scope.Set
 	// ExpectedName is the create form's precondition (#702): the name the form
 	// previewed and locked its name field on. Nil is no precondition. See
 	// ComponentSpec.ExpectedName for why it is the name and not the ordinal, and
@@ -248,7 +249,7 @@ type SystemSpec struct {
 //
 // There is deliberately no Name here. A rename is RenameSystem, its own act under
 // its own permission, because it breaks the references an operator stored outside
-// this system. There is deliberately no LocationName or ParentName here either
+// this system. There is deliberately no LocationName here either
 // (#627 Task 13): a placement change is its own act, MoveSystem, gated by
 // system:move rather than system:update; see that function's doc comment.
 // SystemTypeID follows the same three-state convention StandardID does, and for
@@ -260,15 +261,12 @@ type SystemPatch struct {
 	SystemTypeID *string
 }
 
-// SystemMove is the :move input: nil fields unchanged, an explicit empty string
-// clears (lifting a placed system out of its location, or making a nested
-// system a root), a name sets. ParentName is cycle-guarded and scope-injected:
-// the new parent must be inside the caller's move scope and must not be the
-// system itself or one of its own descendants. Clearing ParentName to root
-// requires an all-scoped move grant (see MoveSystem's doc comment for why).
+// SystemMove is the :move input: a nil LocationName leaves the system where it
+// is, an explicit empty string lifts it out of its location, a name sets one.
+// Putting a system inside another is not a move but a membership
+// (AddMemberSystem).
 type SystemMove struct {
 	LocationName *string
-	ParentName   *string
 	// Match is the caller's update scopes: a move under a service's location
 	// gives it more to match, with the members that have no location of their
 	// own (guardMatchedMove, #3760).
@@ -538,21 +536,19 @@ const systemCols = `id, name, coalesce(label, ''), name_generated, ordinal, labe
 	(select st.name from standard st where st.id = system.standard_id) as standard_handle,
 	system_type_id,
 	(select ty.name from system_type ty where ty.id = system.system_type_id) as system_type_handle,
-	parent_id, location_id,
+	location_id,
 	(select count(*) from membership_relationship m where m.downstream_system_id = system.id and m.upstream_component_id is not null) as member_count,
-	(select array[p.name, coalesce(p.label, '')] from system p where p.id = system.parent_id) as parent_name,
 	(select array[l.name, coalesce(l.label, '')] from location l where l.id = system.location_id) as location_name,
 	created_at, updated_at`
 
 func scanSystem(row pgx.Row) (*System, error) {
 	var s System
-	var parent, location []string
+	var location []string
 	if err := row.Scan(&s.ID, &s.Name, &s.Label, &s.NameGenerated, &s.Ordinal, &s.LabelGenerated, &s.StandardID, &s.StandardName,
-		&s.SystemTypeID, &s.SystemTypeName, &s.ParentID, &s.LocationID,
-		&s.MemberCount, &parent, &location, &s.CreatedAt, &s.UpdatedAt); err != nil {
+		&s.SystemTypeID, &s.SystemTypeName, &s.LocationID,
+		&s.MemberCount, &location, &s.CreatedAt, &s.UpdatedAt); err != nil {
 		return nil, err
 	}
-	s.ParentName, s.ParentLabel = nameAndLabel(parent)
 	s.LocationName, s.LocationLabel = nameAndLabel(location)
 	return &s, nil
 }
@@ -649,12 +645,7 @@ var systemConfig = scopedConfig[System]{
 	},
 	afterDelete: func(ctx context.Context, p *PG, q txQuerier, before *System) error {
 		if before.LocationID == nil {
-			if before.ParentID == nil {
-				return nil // placed nowhere: its removal rolls up to nothing
-			}
-			// It was where its parent is, and a system in it there counts
-			// again (#4061).
-			return p.recomputeChain(ctx, q, nil, []ownerRef{{ID: *before.ParentID}}, nil)
+			return nil // placed nowhere: its removal rolls up to nothing
 		}
 		// The place it left recounts: a system left alone there reads as the
 		// place again (#872).
@@ -684,10 +675,11 @@ func (p *PG) GetSystem(ctx context.Context, name string, read scope.Set) (*Syste
 	return scopedGet(ctx, p, systemConfig, name, read)
 }
 
-// CreateSystem inserts a system under an optional parent and optional location,
-// writing the audit row in the same transaction. A root system requires an all
-// create scope, or a location in the create scope's cross-tier roots (#1498,
-// placeAdmits); a child requires the parent within the create scope.
+// CreateSystem inserts a system at an optional location, inside another when
+// spec.MemberOf names one, writing the audit rows in the same transaction. It
+// requires an all create scope, or a location in the create scope's cross-tier
+// roots (#1498, placeAdmits); making it inside a system also requires that one
+// within spec.MemberOfWrite.
 //
 // spec.Name empty is not an error (#686): it is the operator handing the pen to
 // the platform, which mints the system_type chain's stem plus the lowest free
@@ -715,66 +707,75 @@ func (p *PG) CreateSystem(ctx context.Context, actorID string, spec SystemSpec, 
 	return s, nil
 }
 
-// resolveSystemParent is resolveComponentParent on the system tier:
-// ErrParentSystemForbidden for a readable parent outside write, and
-// ErrParentSystemNotFound for an unreadable or absent one (#1964).
-func resolveSystemParent(ctx context.Context, q querier, ref string, read, write scope.Set) (*System, error) {
-	parent, err := resolveCreateParentRef(ctx, q, systemConfig, ref, "system", read, write)
+// resolveOuterSystem is the system another is being made inside:
+// ErrOuterSystemForbidden for a readable one outside write, and
+// ErrOuterSystemNotFound for an unreadable or absent one (#1964).
+func resolveOuterSystem(ctx context.Context, q querier, ref string, read, write scope.Set) (*System, error) {
+	outer, err := resolveCreateParentRef(ctx, q, systemConfig, ref, "system", read, write)
 	switch {
 	case errors.Is(err, ErrSystemNotFound):
-		return nil, ErrParentSystemNotFound
+		return nil, ErrOuterSystemNotFound
 	case errors.Is(err, ErrSystemForbidden):
-		return nil, ErrParentSystemForbidden
+		return nil, ErrOuterSystemForbidden
 	}
-	return parent, err
+	return outer, err
 }
 
-// resolveSystemPlace resolves where a system create lands, its parent and its
-// location (each nil when not named), refusing a place the create scope does
-// not admit. The check a create given slots makes first answers the same for a
-// whole batch at once (planPlaces, #3306): a change here is one there too, and
-// TestPlanReachAgreesWithTheWrite holds the two together.
-func resolveSystemPlace(ctx context.Context, q querier, spec SystemSpec, read, create, locationRead scope.Set) (*System, *Location, error) {
-	var parent *System
-	if spec.ParentName == nil {
-		// A root is placed by its location alone (see createComponentTx).
-		if !rootPlaceable(create, spec.LocationName != nil) {
-			return nil, nil, ErrSystemRootForbidden
-		}
-	} else {
-		// The three-way split on the parent (#1964), as createComponentTx.
-		var err error
-		if parent, err = resolveSystemParent(ctx, q, *spec.ParentName, read, create); err != nil {
-			return nil, nil, err
-		}
-		// The platform system takes no child system (#1625).
-		if err := refusePlatformSystem(ctx, q, parent.ID); err != nil {
-			return nil, nil, err
-		}
+// resolveSystemPlace resolves where a system create lands, the system it is made
+// inside and its location (each nil when there is none), refusing one the
+// caller may not make there. The location is the one named, else that of the
+// outer system (#4569). The check a create given slots makes first answers the
+// same for a whole batch at once (planPlaces, #3306): a change here is one there
+// too, and TestPlanReachAgreesWithTheWrite holds the two together.
+func resolveSystemPlace(ctx context.Context, q querier, spec SystemSpec, read, create, locationRead scope.Set) (*System, *string, error) {
+	// A caller with no location to create at is refused before any reference
+	// resolves (see createComponentTx).
+	if !rootPlaceable(create, spec.LocationName != nil || spec.MemberOf != nil) {
+		return nil, nil, ErrSystemRootForbidden
 	}
-
-	// Resolve the optional located-at location by name to its id, within the
-	// caller's location:read scope (#700). The bind is CROSS-tier, so create
-	// (resolved for "system") could never match a location's own ancestor chain,
-	// but the label the create stamps reads that location's LABEL, so the set that
+	var (
+		outer      *System
+		locationID *string
+	)
+	if spec.MemberOf != nil {
+		var err error
+		if outer, err = resolveOuterSystem(ctx, q, *spec.MemberOf, read, spec.MemberOfWrite); err != nil {
+			return nil, nil, err
+		}
+		// The platform system takes no system as a member (#1625).
+		if ok, err := isPlatformSystem(ctx, q, outer.ID); err != nil {
+			return nil, nil, err
+		} else if ok {
+			return nil, nil, ErrPlatformMemberReserved
+		}
+		locationID = outer.LocationID
+	}
+	// Resolve the named location by name to its id, within the caller's
+	// location:read scope (#700). The bind is CROSS-tier, so create (resolved
+	// for "system") could never match a location's own ancestor chain, but the
+	// label the create stamps reads that location's LABEL, so the set that
 	// decides is the caller's read scope on the location tier. Out of scope is
 	// the same non-disclosing ErrLocationNotFound an absent one gives, which is
 	// what :renderLabel already answers for the identical reference.
-	if spec.LocationName == nil {
-		return parent, nil, nil
-	}
-	loc, err := resolvePlacementRef(ctx, q, locationConfig, *spec.LocationName, locationRead)
-	if err != nil {
-		return nil, nil, err // ErrLocationNotFound -> mapped to 422 by the API
-	}
-	if spec.ParentName == nil {
-		if ok, err := placeAdmits(ctx, q, loc.ID, create); err != nil {
-			return nil, nil, err
-		} else if !ok {
-			return nil, nil, ErrSystemRootForbidden
+	if spec.LocationName != nil {
+		loc, err := resolvePlacementRef(ctx, q, locationConfig, *spec.LocationName, locationRead)
+		if err != nil {
+			return nil, nil, err // ErrLocationNotFound -> mapped to 422 by the API
 		}
+		locationID = &loc.ID
 	}
-	return parent, loc, nil
+	if create.All {
+		return outer, locationID, nil
+	}
+	if locationID == nil {
+		return nil, nil, ErrSystemRootForbidden
+	}
+	if ok, err := placeAdmits(ctx, q, *locationID, create); err != nil {
+		return nil, nil, err
+	} else if !ok {
+		return nil, nil, ErrSystemRootForbidden
+	}
+	return outer, locationID, nil
 }
 
 // createSystemTx is CreateSystem inside a transaction the caller owns, so a composite write (adding
@@ -795,21 +796,17 @@ func (p *PG) createSystemTx(ctx context.Context, tx pgx.Tx, actorID string, spec
 		}
 	}
 
-	parent, loc, err := resolveSystemPlace(ctx, tx, spec, read, create, locationRead)
+	outer, locationID, err := resolveSystemPlace(ctx, tx, spec, read, create, locationRead)
 	if err != nil {
 		return nil, err
 	}
-	var parentID, locationID *string
-	if parent != nil {
-		parentID = &parent.ID
-	}
-	if loc != nil {
-		locationID = &loc.ID
-	} else if parent != nil {
-		// A system made inside another with no location of its own takes the
-		// outer one's, written on it, so it stays put when that one moves
-		// (#4569). It was already placed there through its parent.
-		locationID = parent.LocationID
+	outerName := ""
+	if outer != nil {
+		outerName = outer.Name
+		// The lock a membership write takes on the outer system, first.
+		if err := lockSystemForStaffing(ctx, tx, outer.ID); err != nil {
+			return nil, err
+		}
 	}
 
 	// standard is a catalog, not a scoped tree: resolve by id (a standard's id is
@@ -855,7 +852,7 @@ func (p *PG) createSystemTx(ctx context.Context, tx pgx.Tx, actorID string, spec
 	// ordinal the platform owns, and the column says so by being absent.
 	var ordinal *int
 	if generated {
-		genName, n, err := generateNameForSystemType(ctx, tx, systemTypeID, parentID, locationID, nil)
+		genName, n, err := generateNameForSystemType(ctx, tx, systemTypeID, outerName, locationID, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -871,10 +868,10 @@ func (p *PG) createSystemTx(ctx context.Context, tx pgx.Tx, actorID string, spec
 	// row is inserted with no label and stamped once its classification is
 	// resolvable, which is now.
 	s, err := scanSystem(tx.QueryRow(ctx, `
-		insert into system (name, label, standard_id, system_type_id, parent_id, location_id, name_generated, ordinal, label_generated)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		insert into system (name, label, standard_id, system_type_id, location_id, name_generated, ordinal, label_generated)
+		values ($1, $2, $3, $4, $5, $6, $7, $8)
 		returning `+systemCols,
-		name, labelOrNull(spec.Label), standardID, systemTypeID, parentID, locationID, generated, ordinal, strings.TrimSpace(spec.Label) == ""))
+		name, labelOrNull(spec.Label), standardID, systemTypeID, locationID, generated, ordinal, strings.TrimSpace(spec.Label) == ""))
 	if err != nil {
 		return nil, mapSystemWriteErr(err)
 	}
@@ -912,7 +909,15 @@ func (p *PG) createSystemTx(ctx context.Context, tx pgx.Tx, actorID string, spec
 	if err := markSystemCalcRules(ctx, tx, s.ID); err != nil {
 		return nil, err
 	}
-	if err := p.recomputeOrDefer(ctx, tx, deferred, nil, []ownerRef{{ID: s.ID, Name: s.Name}}); err != nil {
+	changed := []ownerRef{{ID: s.ID, Name: s.Name}}
+	if outer != nil {
+		// A new system holds nothing, so putting it inside closes no loop.
+		if err := p.joinSystemTx(ctx, tx, actorID, outer, s); err != nil {
+			return nil, err
+		}
+		changed = append(changed, ownerRef{ID: outer.ID, Name: outer.Name})
+	}
+	if err := p.recomputeOrDefer(ctx, tx, deferred, nil, changed); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -1066,7 +1071,11 @@ func (p *PG) UpdateSystem(ctx context.Context, actorID, name string, patch Syste
 			return nil, err
 		}
 		if moved {
-			newName, newOrdinal, err := generateNameForSystemType(ctx, tx, systemTypePatchID, before.ParentID, before.LocationID, &before.ID)
+			outerName, err := firstOuterName(ctx, tx, before.ID)
+			if err != nil {
+				return nil, err
+			}
+			newName, newOrdinal, err := generateNameForSystemType(ctx, tx, systemTypePatchID, outerName, before.LocationID, &before.ID)
 			if err != nil {
 				return nil, err
 			}
@@ -1285,7 +1294,11 @@ func (p *PG) ResetSystemName(ctx context.Context, actorID, name string, read, ac
 	if err := refusePlatformSystem(ctx, tx, before.ID); err != nil {
 		return nil, err
 	}
-	newName, newOrdinal, err := generateNameForSystemType(ctx, tx, before.SystemTypeID, before.ParentID, before.LocationID, &before.ID)
+	outerName, err := firstOuterName(ctx, tx, before.ID)
+	if err != nil {
+		return nil, err
+	}
+	newName, newOrdinal, err := generateNameForSystemType(ctx, tx, before.SystemTypeID, outerName, before.LocationID, &before.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -1310,26 +1323,15 @@ func (p *PG) ResetSystemName(ctx context.Context, actorID, name string, read, ac
 	return after, nil
 }
 
-// MoveSystem relocates and/or reparents a system by name, the same three-way
+// MoveSystem relocates a system by name, the same three-way
 // scope split as UpdateSystem, in its own transaction with its own DISTINCT
 // audit verb ("move", not "update"). Its own act, not a PATCH field (#627 Task
-// 13), for the reason the ADR states: a PATCH that cleared parent_id lifted a
-// row out of every subtree scope with no check, while creating the same root
-// requires an all-scoped grant. Clearing ParentName to root here now requires
-// action.All (mirroring CreateSystem's own root check), the guard the old
-// UpdateSystem never had.
+// 13). It changes where the system is and nothing it is inside: that is a
+// membership.
 //
-// The cycle guard and the resolveScopedRef ambiguity-inside-scope ordering
-// (ruling 2, #627) both carry over unchanged from the old UpdateSystem
-// reparent branch: dropping them here, rather than moving them, would delete
-// the only entry point for a system reparent and make the guard unreachable.
+// Health: a move recomputes the place the system left and the one it is at now.
 //
-// Health: a reparent and a relocate both recompute, at the place the system
-// left and the one it is at now. A location counts a system only when no system
-// around it is at that location too (#4061), so a new parent alone can change
-// what either place counts.
-//
-// A move changes what the system, its subtree and their primary members
+// A move changes what the system and its primary members
 // resolve their variables to, so it evaluates them again as a variable write
 // does (ownersMoved, #3255), retried whole on a deadlock abort.
 func (p *PG) MoveSystem(ctx context.Context, actorID, name string, move SystemMove, read, action, locationRead scope.Set) (*System, error) {
@@ -1360,12 +1362,6 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 	matchedBefore, err := servicesOverSystem(ctx, tx, before.ID)
 	if err != nil {
 		return nil, err
-	}
-	// Where it is before the move, its own location or its parent's, read
-	// before the write: that location counts again what it counted for it.
-	var wasAt *string
-	if err := tx.QueryRow(ctx, `select system_place($1::uuid)::text`, before.ID).Scan(&wasAt); err != nil {
-		return nil, fmt.Errorf("storage: read where system %s is: %w", before.Name, err)
 	}
 	// The platform system keeps its reserved name and stays unplaced (#1625).
 	if err := refusePlatformSystem(ctx, tx, before.ID); err != nil {
@@ -1400,45 +1396,7 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 			return nil, err
 		}
 	}
-	// The parent is a reparent within the system tree: resolve within the
-	// caller's action scope (resolveSystemParent, the create's own split),
-	// which requires the new parent inside that scope, judges ambiguity inside
-	// it too, and refuses a parent outside read as if it did not exist; then
-	// cycle-guard against moving the system under itself or a descendant. nil
-	// leaves the parent untouched.
-	parentPatch := move.ParentName
-	if move.ParentName != nil {
-		if *move.ParentName == "" {
-			// Clearing to root: the same authorization CreateSystem already
-			// enforces for a root system. The old UpdateSystem patch let ANY
-			// action-scoped (not necessarily all-scoped) caller clear parent_id
-			// to NULL, lifting the system out of every subtree scope with no
-			// check at all; this closes that gap.
-			if !action.All {
-				return nil, ErrSystemForbidden
-			}
-		} else {
-			parent, err := resolveSystemParent(ctx, tx, *move.ParentName, read, action)
-			if err != nil {
-				return nil, err
-			}
-			if err := refusePlatformSystem(ctx, tx, parent.ID); err != nil {
-				return nil, err
-			}
-			// Saying again which system is the parent adds nothing.
-			if before.ParentID == nil || *before.ParentID != parent.ID {
-				loop, err := systemLoop(ctx, tx, before.ID, parent.ID)
-				if err != nil {
-					return nil, err
-				}
-				if loop {
-					return nil, &SystemLoopError{Inner: before.Name, Outer: parent.Name}
-				}
-			}
-			parentPatch = &parent.ID
-		}
-	}
-	// A still-platform-owned name (#686) is scoped to the OLD placement's
+	// A still-platform-owned name (#686) is scoped to the OLD location's
 	// siblings; a move changes that bucket, so the ordinal (and with it whether
 	// the ordinal appears at all, since the first of a stem in a bucket is
 	// bare) may no longer be what a fresh generate would pick. The type does
@@ -1447,21 +1405,13 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 	// rule, no special case. An operator-typed name is left exactly where the
 	// operator put it.
 	//
-	// effLocationID/effParentID decode the same three-state patches the UPDATE's
-	// own CASE expressions apply (nil unchanged, "" clear, else set), computed
-	// here in Go because the generator needs the DESTINATION bucket to scan
-	// siblings in, not the placement the row reads right now.
-	//
 	// The guard is the BUCKET actually moving, not merely the row being
 	// platform-named, and it is the reclassify defect ADR-0101 records wearing
 	// the other verb's clothes: a :move that re-states the placement the system
 	// already has (the console's shape, and this verb's own documented no-op
-	// when neither field is supplied) changes no input to the mint, and
-	// re-minting anyway MOVES the name whenever a lower ordinal was freed in the
-	// meantime, with no rename requested and possibly no system:rename grant
-	// held. The comparison is on the bucket rather than on the two pointers
-	// because a parent WINS over a location: relocating a parented system leaves
-	// it in the same parent bucket, so its name must not move either.
+	// when no field is supplied) changes no input to the mint, and re-minting
+	// anyway MOVES the name whenever a lower ordinal was freed in the meantime,
+	// with no rename requested and possibly no system:rename grant held.
 	var (
 		namePatch    *string
 		ordinalPatch *int
@@ -1476,26 +1426,19 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 				effLocationID = &v
 			}
 		}
-		effParentID := before.ParentID
-		if parentPatch != nil {
-			if *parentPatch == "" {
-				effParentID = nil
-			} else {
-				v := *parentPatch
-				effParentID = &v
+		if systemNameScope(before.LocationID).bucket != systemNameScope(effLocationID).bucket {
+			outerName, err := firstOuterName(ctx, tx, before.ID)
+			if err != nil {
+				return nil, err
 			}
-		}
-		from := systemNameScope(before.ParentID, before.LocationID)
-		to := systemNameScope(effParentID, effLocationID)
-		if from.bucket != to.bucket {
-			newName, newOrdinal, err := generateNameForSystemType(ctx, tx, before.SystemTypeID, effParentID, effLocationID, &before.ID)
+			newName, newOrdinal, err := generateNameForSystemType(ctx, tx, before.SystemTypeID, outerName, effLocationID, &before.ID)
 			if err != nil {
 				return nil, err
 			}
 			namePatch, ordinalPatch = &newName, &newOrdinal
 		}
 	}
-	if locationPatch != nil || (parentPatch != nil && before.LocationID == nil) {
+	if locationPatch != nil {
 		// The components that take their place from it move too.
 		if err := refuseSharedAlong(ctx, tx, func() ([]string, []string, error) { return systemBrings(ctx, tx, before.ID) }); err != nil {
 			return nil, err
@@ -1507,25 +1450,20 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 	}
 	after, err := scanSystem(tx.QueryRow(ctx, `
 		update system set
-			name        = coalesce($4, name),
+			name        = coalesce($3, name),
 			-- The number the new name was minted from, recorded with it: a move
 			-- changes the bucket, so the old bucket's ordinal is no more true of
 			-- the row than the old name was.
-			ordinal     = coalesce($5::integer, ordinal),
+			ordinal     = coalesce($4::integer, ordinal),
 			location_id = case
 				when $2::text is null then location_id
 				when $2 = '' then null
 				else $2::uuid
 			end,
-			parent_id   = case
-				when $3::text is null then parent_id
-				when $3 = '' then null
-				else $3::uuid
-			end,
 			updated_at  = now()
 		where id = $1
 		returning `+systemCols,
-		before.ID, locationPatch, parentPatch, namePatch, ordinalPatch))
+		before.ID, locationPatch, namePatch, ordinalPatch))
 	if err != nil {
 		return nil, mapSystemWriteErr(err)
 	}
@@ -1570,7 +1508,8 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 	// one recompute at the end, over both, so the health locks are taken once
 	// in their order (#3489).
 	hctx, deferred := deferHealth(ctx)
-	if !sameOptional(before.ParentID, after.ParentID) || !sameOptional(before.LocationID, after.LocationID) {
+	moved := !sameOptional(before.LocationID, after.LocationID)
+	if moved {
 		if err := p.ownersMoved(hctx, tx, nil, []string{after.ID}); err != nil {
 			return nil, err
 		}
@@ -1578,13 +1517,12 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 	if err := writeAuditRes(ctx, tx, actorID, "move", "system", after.ID, before, after); err != nil {
 		return nil, err
 	}
-	// A location counts a system there only when none around it is there too
-	// (#4061), so a new parent, like a new location, changes what is counted:
-	// at the place the system left and the place it is at now.
-	if !sameOptional(before.ParentID, after.ParentID) || !sameOptional(before.LocationID, after.LocationID) {
+	// A location counts a system there only when no system it is in is there too
+	// (#4061): recount the place the system left and the place it is at now.
+	if moved {
 		var left []string
-		if wasAt != nil {
-			left = append(left, *wasAt)
+		if before.LocationID != nil {
+			left = append(left, *before.LocationID)
 		}
 		if err := p.recomputeMovedSystem(hctx, tx, after.ID, left...); err != nil {
 			return nil, err
@@ -1599,8 +1537,8 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 	return after, nil
 }
 
-// DeleteSystem removes a system, same three-way split, refused while it has
-// child systems (the occupancy rule; member-component re-home is deferred).
+// DeleteSystem removes a system, same three-way split. Its memberships go with
+// it, the systems in it staying as they are.
 func (p *PG) DeleteSystem(ctx context.Context, actorID, name string, read, action scope.Set) error {
 	// Its variables go with it, re-evaluating what they reached, which can
 	// cross a batch's locks: retried whole on a deadlock abort.
@@ -1615,38 +1553,31 @@ func (p *PG) resolveSystemForAction(ctx context.Context, q querier, name string,
 	return resolveScoped(ctx, q, systemConfig, name, read, action)
 }
 
-// SystemNameTaken reports whether name is already used within the placement a
-// create would actually land in (#627: the unique constraint is scoped to
-// placement, not global). parentRef wins over locationRef, mirroring
-// CreateSystem's own placement resolution: a parent makes it a child
-// (system_parent_name_key), no parent but a location makes it a room-level
-// system (system_location_name_key), and neither is the unplaced/root bucket
-// (system_orphan_name_key). Gated at the API by system:update. The parent
-// resolves within read (system:read) and the location within locationRead,
-// while availability stays bucket-wide; see ComponentNameTaken (#3008).
-func (p *PG) SystemNameTaken(ctx context.Context, name string, parentRef, locationRef *string, read, locationRead scope.Set) (bool, error) {
-	var exists bool
-	switch {
-	case parentRef != nil && *parentRef != "":
-		parent, err := resolvePlacementRef(ctx, p.pool, systemConfig, *parentRef, read)
+// SystemNameTaken reports whether name is already used where a create would put
+// it (#627: a name is unique at one location): the location named, else that of
+// the system it would be made inside, else among the systems at no location.
+// Gated at the API by system:update. The outer system resolves within read
+// (system:read) and the location within locationRead, while availability stays
+// bucket-wide; see ComponentNameTaken (#3008).
+func (p *PG) SystemNameTaken(ctx context.Context, name string, memberOfRef, locationRef *string, read, locationRead scope.Set) (bool, error) {
+	var locationID *string
+	if memberOfRef != nil && *memberOfRef != "" {
+		outer, err := resolvePlacementRef(ctx, p.pool, systemConfig, *memberOfRef, read)
 		if err != nil {
 			return false, err
 		}
-		if err := p.pool.QueryRow(ctx, `select exists(select 1 from system where parent_id = $1 and name = $2)`, parent.ID, name).Scan(&exists); err != nil {
-			return false, fmt.Errorf("storage: system name taken: %w", err)
-		}
-	case locationRef != nil && *locationRef != "":
+		locationID = outer.LocationID
+	}
+	if locationRef != nil && *locationRef != "" {
 		loc, err := resolvePlacementRef(ctx, p.pool, locationConfig, *locationRef, locationRead)
 		if err != nil {
 			return false, err
 		}
-		if err := p.pool.QueryRow(ctx, `select exists(select 1 from system where parent_id is null and location_id = $1 and name = $2)`, loc.ID, name).Scan(&exists); err != nil {
-			return false, fmt.Errorf("storage: system name taken: %w", err)
-		}
-	default:
-		if err := p.pool.QueryRow(ctx, `select exists(select 1 from system where parent_id is null and location_id is null and name = $1)`, name).Scan(&exists); err != nil {
-			return false, fmt.Errorf("storage: system name taken: %w", err)
-		}
+		locationID = &loc.ID
+	}
+	var exists bool
+	if err := p.pool.QueryRow(ctx, `select exists(select 1 from system where location_id is not distinct from $1::uuid and name = $2)`, locationID, name).Scan(&exists); err != nil {
+		return false, fmt.Errorf("storage: system name taken: %w", err)
 	}
 	return exists, nil
 }
@@ -1657,8 +1588,6 @@ func mapSystemWriteErr(err error) error {
 		switch pgErr.Code {
 		case "23505":
 			switch pgErr.ConstraintName {
-			case idxSystemParentName:
-				return ErrSystemExistsUnderParent
 			case idxSystemLocationName:
 				return ErrSystemExistsInLocation
 			case idxSystemOrphanName:

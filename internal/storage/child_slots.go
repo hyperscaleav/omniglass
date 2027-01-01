@@ -123,19 +123,24 @@ func lockSlotHolds(ctx context.Context, tx pgx.Tx, slotID string) (string, []slo
 }
 
 // resolveChild resolves the system a child assignment names: first by name
-// among the parent's own children, else as any system reference. Either way
-// it is resolved in the caller's system:read, then must be inside its
-// system:update: an assignment writes onto the child as well as the parent,
-// since the child can then not be moved or deleted.
-func resolveChild(ctx context.Context, q querier, parentID, childRef string, read, action scope.Set) (*System, error) {
+// among the systems already in the outer one, when one alone has that name, else
+// as any system reference. Either way it is resolved in the caller's
+// system:read, then must be inside its system:update: an assignment writes onto
+// the child as well as the outer system, since the child can then not be
+// deleted.
+func resolveChild(ctx context.Context, q querier, outerID, childRef string, read, action scope.Set) (*System, error) {
 	ref := childRef
-	var id string
-	err := q.QueryRow(ctx, `select id::text from system where parent_id = $1::uuid and name = $2`, parentID, childRef).Scan(&id)
-	switch {
-	case err == nil:
-		ref = id
-	case !errors.Is(err, pgx.ErrNoRows):
-		return nil, fmt.Errorf("storage: resolve child %s of %s: %w", childRef, parentID, err)
+	rows, err := q.Query(ctx, `select o.id::text from membership_relationship m join system o on o.id = m.upstream_system_id
+		where m.downstream_system_id = $1::uuid and o.name = $2 limit 2`, outerID, childRef)
+	if err != nil {
+		return nil, fmt.Errorf("storage: resolve %s in system %s: %w", childRef, outerID, err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("storage: resolve %s in system %s: %w", childRef, outerID, err)
+	}
+	if len(ids) == 1 {
+		ref = ids[0]
 	}
 	return resolveScoped(ctx, q, systemConfig, ref, read, action)
 }

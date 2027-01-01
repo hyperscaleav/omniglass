@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -88,11 +89,22 @@ type nameMint struct {
 	// one of it" is a property of the thing being named, not of the naming
 	// rule.
 	bareFirst bool
+	// under is the name of the system a system is inside, which goes in front
+	// of its own (ADR-4588); "" for none.
+	under string
 }
 
 // name is the mint: "<stem>-<n>", the stem alone when this mint suppresses the
-// first ordinal and n is 1, or the ordinal alone when there is no stem.
+// first ordinal and n is 1, or the ordinal alone when there is no stem. A mint
+// with an outer name puts it in front.
 func (m nameMint) name(n int) string {
+	if m.under != "" {
+		suffix := ""
+		if !m.suppresses(n) {
+			suffix = "-" + strconv.Itoa(n)
+		}
+		return nameUnder(m.under, m.stem, suffix)
+	}
 	if m.stem == "" {
 		return strconv.Itoa(n)
 	}
@@ -100,6 +112,17 @@ func (m nameMint) name(n int) string {
 		return m.stem
 	}
 	return m.stem + "-" + strconv.Itoa(n)
+}
+
+// nameUnder is "<outer>-<stem><suffix>", as long as a name may be: the outer
+// part is cut first, then the stem. The upgrade that made these names for the
+// systems there already does the same in SQL (system_name_in).
+func nameUnder(outer, stem, suffix string) string {
+	head := strings.TrimRight(outer[:min(len(outer), max(0, MaxEntityNameLen-1-len(stem)-len(suffix)))], "-")
+	if head == "" {
+		return strings.TrimRight(stem[:min(len(stem), MaxEntityNameLen-len(suffix))], "-") + suffix
+	}
+	return head + "-" + stem + suffix
 }
 
 // suppresses reports whether the name this mint produces at n omits the number
@@ -313,10 +336,9 @@ type nameScope struct {
 	arg   *string
 }
 
-// placedNameScope is the three-bucket shape component and system share: a
-// parent wins over a location, which wins over the unplaced bucket, mirroring
-// both tables' identical unique indexes and ComponentNameTaken's own branch
-// order.
+// placedNameScope is the component's three-bucket shape: a parent wins over a
+// location, which wins over the unplaced bucket, mirroring the table's unique
+// indexes and ComponentNameTaken's own branch order.
 func placedNameScope(table scopeTable, parentID, locationID *string) nameScope {
 	switch {
 	case parentID != nil:
@@ -344,8 +366,13 @@ func componentNameScope(parentID, locationID *string) nameScope {
 	return placedNameScope(componentTable, parentID, locationID)
 }
 
-func systemNameScope(parentID, locationID *string) nameScope {
-	return placedNameScope(systemTable, parentID, locationID)
+// systemNameScope is the system's two buckets, one per location and one for the
+// systems at none: a system has no parent to name it under.
+func systemNameScope(locationID *string) nameScope {
+	if locationID != nil {
+		return nameScope{table: systemTable, bucket: "location/" + *locationID, where: "location_id = $1", arg: locationID}
+	}
+	return nameScope{table: systemTable, bucket: "orphan", where: "location_id is null"}
 }
 
 func locationNameScope(parentID *string) nameScope {
@@ -696,7 +723,7 @@ func generateNameForProduct(ctx context.Context, tx pgx.Tx, productID string, pa
 // It consumes resolveSystemTypeFacts rather than walking system_type itself:
 // the inherited-first-non-null rule is already written once (ADR-0095), and a
 // second walker here would be a second answer to "what is this type's stem".
-func generateNameForSystemType(ctx context.Context, tx pgx.Tx, systemTypeID *string, parentID, locationID, excludeID *string) (string, int, error) {
+func generateNameForSystemType(ctx context.Context, tx pgx.Tx, systemTypeID *string, outerName string, locationID, excludeID *string) (string, int, error) {
 	if systemTypeID == nil || *systemTypeID == "" {
 		return "", 0, ErrSystemTypeRequiredForName
 	}
@@ -707,7 +734,9 @@ func generateNameForSystemType(ctx context.Context, tx pgx.Tx, systemTypeID *str
 	if stem == "" {
 		return "", 0, fmt.Errorf("%w: system_type %s", ErrSystemTypeNoStem, typeID)
 	}
-	return generateName(ctx, tx, systemMint(stem), systemNameScope(parentID, locationID), excludeID)
+	mint := systemMint(stem)
+	mint.under = outerName
+	return generateName(ctx, tx, mint, systemNameScope(locationID), excludeID)
 }
 
 // stemForSystemType resolves the stem a system classified by this system_type

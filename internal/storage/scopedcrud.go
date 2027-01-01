@@ -47,7 +47,6 @@ const (
 	idxComponentLocationName = "component_location_name_key"
 	idxComponentOrphanName   = "component_orphan_name_key"
 
-	idxSystemParentName   = "system_parent_name_key"
 	idxSystemLocationName = "system_location_name_key"
 	idxSystemOrphanName   = "system_orphan_name_key"
 )
@@ -281,7 +280,7 @@ func addressKindTable(k AddressKind) (scopeTable, bool) {
 // other kind of structural miss.
 func resolveTreeRoot(ctx context.Context, q querier, tbl scopeTable, name string) (string, error) {
 	var id string
-	err := q.QueryRow(ctx, `select id from `+string(tbl)+` where parent_id is null and name = $1`, name).Scan(&id)
+	err := q.QueryRow(ctx, `select id from `+string(tbl)+` where `+tbl.parentOf(string(tbl))+` is null and name = $1`, name).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -297,7 +296,7 @@ func resolveTreeRoot(ctx context.Context, q querier, tbl scopeTable, name string
 // system_parent_name_key).
 func resolveTreeChild(ctx context.Context, q querier, tbl scopeTable, parentID, name string) (string, error) {
 	var id string
-	err := q.QueryRow(ctx, `select id from `+string(tbl)+` where parent_id = $1 and name = $2`, parentID, name).Scan(&id)
+	err := q.QueryRow(ctx, `select id from `+string(tbl)+` where `+tbl.parentOf(string(tbl))+` = $1 and name = $2`, parentID, name).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -317,11 +316,11 @@ func resolvePlaneRoot(ctx context.Context, q querier, tbl scopeTable, locID *str
 	var err error
 	if locID != nil {
 		err = q.QueryRow(ctx,
-			`select id from `+string(tbl)+` where parent_id is null and location_id = $1 and name = $2`,
+			`select id from `+string(tbl)+` where `+tbl.parentOf(string(tbl))+` is null and location_id = $1 and name = $2`,
 			*locID, name).Scan(&id)
 	} else {
 		err = q.QueryRow(ctx,
-			`select id from `+string(tbl)+` where parent_id is null and location_id is null and name = $1`,
+			`select id from `+string(tbl)+` where `+tbl.parentOf(string(tbl))+` is null and location_id is null and name = $1`,
 			name).Scan(&id)
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -907,7 +906,7 @@ func scopedDelete[T any](ctx context.Context, p *PG, cfg scopedConfig[T], actorI
 	// the row's own primary key, the audit row included.
 	beforeID := cfg.idOf(before)
 	var childCount int
-	if err := tx.QueryRow(ctx, `select count(*) from `+string(cfg.table)+` where parent_id = $1`, beforeID).Scan(&childCount); err != nil {
+	if err := tx.QueryRow(ctx, `select count(*) from `+string(cfg.table)+` where `+cfg.table.parentOf(string(cfg.table))+` = $1`, beforeID).Scan(&childCount); err != nil {
 		return fmt.Errorf("storage: count %s children: %w", cfg.table, err)
 	}
 	if childCount > 0 {

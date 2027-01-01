@@ -58,9 +58,8 @@ var deleteBlockerArcs = map[string][]blockerArc{
 		{"component", componentTable, `select id, name, coalesce(nullif(label, ''), name), id from component where parent_id = $1 order by name`},
 		{"endpoint", componentTable, `select id, name, coalesce(nullif(label, ''), name), component from endpoint where component = $1 order by name`},
 	},
-	"system": {
-		{"system", systemTable, `select id, name, coalesce(nullif(label, ''), name), id from system where parent_id = $1 order by name`},
-	},
+	// A system is not refused for what is in it: those memberships go with it.
+	"system": {},
 	"location": {
 		{"location", locationTable, `select id, name, coalesce(nullif(label, ''), name), id from location where parent_id = $1 order by name`},
 		{"system", systemTable, `select id, name, coalesce(nullif(label, ''), name), id from system where location_id = $1 order by name`},
