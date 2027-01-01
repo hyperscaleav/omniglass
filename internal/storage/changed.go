@@ -102,11 +102,12 @@ func rerunEventRules(p *PG, ctx context.Context, tx pgx.Tx, c dataChange) error 
 // only the changed ports' series run it. every is set for a key some rule reads
 // any other way (the list's length, another port's name): it runs on every
 // series of the component. It is read once for a statement, so a rule's
-// bindings are not gathered again for each series.
+// bindings are not gathered again for each series. Only a binding with criteria
+// of its own can say anything, and an index holds just those.
 const portRulesSQL = `select r.sample_key, r.sample_lane,
 		bool_or(replace(c.said, 'instance in component.connection_ports', '') like '%connection_ports%') as every
 	from component_event_rule r cross join lateral (select concat(r.fire_criteria::text, r.clear_criteria::text,
-		(select string_agg(concat(b.fire_criteria::text, b.clear_criteria::text), '') from component_event_rule_binding b where b.rule_id = r.id)) as said) c
+		(select string_agg(concat(b.fire_criteria::text, b.clear_criteria::text), '') from component_event_rule_binding b where b.rule_id = r.id and (b.fire_criteria is not null or b.clear_criteria is not null))) as said) c
 	where r.enabled and c.said like '%connection_ports%'
 	group by r.sample_key, r.sample_lane`
 
@@ -114,7 +115,7 @@ const portRulesSQL = `select r.sample_key, r.sample_lane,
 // ports on.
 const portLanesSQL = `select distinct r.sample_lane from component_event_rule r
 	where r.enabled and concat(r.fire_criteria::text, r.clear_criteria::text,
-		(select string_agg(concat(b.fire_criteria::text, b.clear_criteria::text), '') from component_event_rule_binding b where b.rule_id = r.id)) like '%connection_ports%'
+		(select string_agg(concat(b.fire_criteria::text, b.clear_criteria::text), '') from component_event_rule_binding b where b.rule_id = r.id and (b.fire_criteria is not null or b.clear_criteria is not null))) like '%connection_ports%'
 	order by 1`
 
 func rerunPortRules(p *PG, ctx context.Context, tx pgx.Tx, c dataChange) error {

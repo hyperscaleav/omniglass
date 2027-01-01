@@ -13,7 +13,8 @@ import (
 
 // reportingSwitch is a switch, sw, with 48 ports that each keep history rows of
 // a port property and of a port metric, a rule on each that reads the ports,
-// and a component, tv, to cable to it.
+// and a component, tv, to cable to it. Each rule is also bound to history other
+// components that change nothing about it.
 func reportingSwitch(t testing.TB, db *querycost.DB, history int) *storage.PG {
 	t.Helper()
 	ctx := context.Background()
@@ -34,6 +35,9 @@ func reportingSwitch(t testing.TB, db *querycost.DB, history int) *storage.PG {
 		}
 		bindComponents(t, gw, r.Name, "sw")
 	}
+	db.Exec(t, `insert into component (name, product_id) select 'other-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, history)
+	db.Exec(t, `insert into component_event_rule_binding (rule_id, component_id)
+		select r.id, c.id from component_event_rule r, component c where c.name like 'other-%'`)
 	db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
 		select now() - n * interval '1 second', 'component', c.id, t.id, 'ge' || p, to_jsonb(case when n % 2 = 0 then 'up' else 'down' end), 'observed', 'feed'
 		from component c, property_type t, generate_series(1, 48) p, generate_series(1, $1::int) n
@@ -50,7 +54,8 @@ func reportingSwitch(t testing.TB, db *querycost.DB, history int) *storage.PG {
 }
 
 // Connecting and ending one cable reads each port's newest value, not what the
-// port has ever said: the cost does not grow with the history a switch keeps.
+// port has ever said: the cost does not grow with the history a switch keeps,
+// nor with the components a rule is bound to.
 func TestQueryCostOfCablingASwitchWithHistory(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -62,7 +67,8 @@ func TestQueryCostOfCablingASwitchWithHistory(t *testing.T) {
 			r := querycost.Check(t, querycost.Path{
 				Name:         c.name,
 				LogEveryPlan: true,
-				// Items is the rows of history each of the 48 ports keeps.
+				// Items is the rows of history each of the 48 ports keeps, and the
+				// other components each rule is bound to.
 				Items: 2000,
 				Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 					ctx := context.Background()
@@ -98,7 +104,7 @@ func TestQueryCostOfCablingASwitchWithHistory(t *testing.T) {
 			}
 			for sql, large := range r.Large.Costs {
 				if small := r.Small.Costs[sql]; large.Read > 2*small.Read+100 {
-					t.Errorf("reads %d rows with %d rows of history a port and %d with %d, want no growth: %s\n%s",
+					t.Errorf("reads %d rows with %d rows of history a port and %d with %d (bindings a rule too), want no growth: %s\n%s",
 						small.Read, r.Small.Items, large.Read, r.Large.Items, sql, large.Plan)
 				}
 			}
