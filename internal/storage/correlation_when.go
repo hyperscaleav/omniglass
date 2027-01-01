@@ -183,13 +183,22 @@ func asked(rs []correlate.Rule) map[string]*askedAt {
 			*to = append(*to, f)
 		}
 	}
-	// above is the keys a way up from key passes, itself among them.
+	// up is the keys one step up from each key, and above the keys a way up from
+	// key passes, itself among them.
+	up, stepped := map[string][]string{}, map[[2]string]bool{}
+	for _, r := range rs {
+		if step := [2]string{r.Event, r.Related}; !r.Downstream && !stepped[step] {
+			stepped[step] = true
+			up[r.Event] = append(up[r.Event], r.Related)
+		}
+	}
 	above := func(key string) []string {
-		keys := []string{key}
+		keys, seen := []string{key}, map[string]bool{key: true}
 		for i := 0; i < len(keys); i++ {
-			for _, r := range rs {
-				if !r.Downstream && r.Event == keys[i] && !slices.Contains(keys, r.Related) {
-					keys = append(keys, r.Related)
+			for _, next := range up[keys[i]] {
+				if !seen[next] {
+					seen[next] = true
+					keys = append(keys, next)
 				}
 			}
 		}
@@ -207,17 +216,29 @@ func asked(rs []correlate.Rule) map[string]*askedAt {
 			passing[key] = append(passing[key], x.Event)
 		}
 	}
+	type valueOfForm struct {
+		form correlationForm
+		key  string
+	}
+	climbed, reached := map[valueOfForm]bool{}, map[valueOfForm]bool{}
 	for _, r := range rs {
 		if r.Downstream {
 			add(&at(r.Event).event, formOf(r))
 			add(&at(r.Related).related, formOf(r))
 			continue
 		}
-		for _, key := range above(r.Related) {
-			add(&at(key).related, formOf(r))
+		// A rule's pairs share their values, so each is walked once a form.
+		if up := (valueOfForm{formOf(r), r.Related}); !climbed[up] {
+			climbed[up] = true
+			for _, key := range above(r.Related) {
+				add(&at(key).related, up.form)
+			}
 		}
-		for _, event := range passing[r.Event] {
-			add(&at(event).event, formOf(r))
+		if under := (valueOfForm{formOf(r), r.Event}); !reached[under] {
+			reached[under] = true
+			for _, event := range passing[r.Event] {
+				add(&at(event).event, under.form)
+			}
 		}
 	}
 	return out

@@ -296,10 +296,6 @@ func checkCorrelationRule(ctx context.Context, q querier, r *CorrelationRule, in
 	return checkRelatedWhen(ctx, q, r)
 }
 
-// MaxCorrelationEvents is the most entries one list of a rule holds. Every entry
-// of one list is paired with every entry of the other.
-const MaxCorrelationEvents = 16
-
 // ruleEntry is one entry of one of a rule's two lists: side says which, and at
 // is what a refusal calls it, such as related_event 2.
 type ruleEntry struct {
@@ -349,10 +345,6 @@ func checkCorrelationShape(r *CorrelationRule) error {
 		return invalidCorrelation("event: name at least one")
 	case len(r.Related) == 0:
 		return invalidCorrelation("related_event: name at least one")
-	case len(r.Event) > MaxCorrelationEvents:
-		return invalidCorrelation("event: name at most %d", MaxCorrelationEvents)
-	case len(r.Related) > MaxCorrelationEvents:
-		return invalidCorrelation("related_event: name at most %d", MaxCorrelationEvents)
 	}
 	for _, e := range entries {
 		switch {

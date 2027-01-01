@@ -109,12 +109,6 @@ func TestARefusalNamesTheEntry(t *testing.T) {
 		change func(*storage.CorrelationRuleSpec)
 		want   string
 	}{
-		{"too many events", func(s *storage.CorrelationRuleSpec) {
-			s.Event = slices.Repeat(s.Event[:1], storage.MaxCorrelationEvents+1)
-		}, "event: name at most 16"},
-		{"too many related events", func(s *storage.CorrelationRuleSpec) {
-			s.Related = slices.Repeat(s.Related[:1], storage.MaxCorrelationEvents+1)
-		}, "related_event: name at most 16"},
 		{"no event", func(s *storage.CorrelationRuleSpec) { s.Event = nil }, "event: name at least one"},
 		{"no related event", func(s *storage.CorrelationRuleSpec) { s.Related = nil }, "related_event: name at least one"},
 		{"an entry with nothing", func(s *storage.CorrelationRuleSpec) { s.Related[1] = storage.CorrelationRelated{} }, "related_event 2"},
