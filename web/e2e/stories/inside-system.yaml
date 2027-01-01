@@ -1,0 +1,32 @@
+title: A system made inside another is its member
+description: Make a system inside another, leave its name empty, and see it listed in the outer system.
+setup:
+  - post: /systems
+    body: { name: boardroom, label: Boardroom, location: hq-tower-2, system_type_id: meeting }
+steps:
+  - goto: /locations/hq-tower-2
+    caption: Floor 2 has a system called boardroom.
+  - click: { role: button, name: New, exact: true }
+    caption: Make something new here.
+  - click: { role: button, name: System, exact: true }
+    caption: A system.
+  - click: 'role=button[name=/Inside system/]'
+    caption: The new Inside system field.
+  - click: 'role=option[name=/Boardroom/]'
+    caption: Put it inside the boardroom.
+  - click: 'role=button[name=/^Type/]'
+    caption: Pick what it is for.
+  - click: 'role=option[name=/Huddle/]'
+    caption: A huddle system. Leave the name empty.
+  - click: { role: button, name: Create system }
+    caption: Create it.
+  - wait: { text: Floor 2 Huddle }
+    caption: The new system is here.
+  - cli: { run: "omniglass system list | grep boardroom", shows: boardroom-huddle }
+    caption: Its name starts with the outer system's name.
+  - goto: /systems/boardroom
+    caption: Now open the boardroom.
+  - wait: { text: Floor 2 Huddle }
+    caption: The new system is listed in it.
+    hold: 1500
+    poster: true

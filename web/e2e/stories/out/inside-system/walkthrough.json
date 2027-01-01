@@ -1,0 +1,86 @@
+{
+  "id": "inside-system",
+  "title": "A system made inside another is its member",
+  "description": "Make a system inside another, leave its name empty, and see it listed in the outer system.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "Floor 2 has a system called boardroom.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "click",
+      "caption": "Make something new here.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "click",
+      "caption": "A system.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "click",
+      "caption": "The new Inside system field.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "click",
+      "caption": "Put it inside the boardroom.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "click",
+      "caption": "Pick what it is for.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "click",
+      "caption": "A huddle system. Leave the name empty.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "click",
+      "caption": "Create it.",
+      "still": "step-08.png"
+    },
+    {
+      "n": 9,
+      "kind": "wait",
+      "caption": "The new system is here.",
+      "still": "step-09.png"
+    },
+    {
+      "n": 10,
+      "kind": "cli",
+      "caption": "Its name starts with the outer system's name.",
+      "still": "step-10.png"
+    },
+    {
+      "n": 11,
+      "kind": "goto",
+      "caption": "Now open the boardroom.",
+      "still": "step-11.png"
+    },
+    {
+      "n": 12,
+      "kind": "wait",
+      "caption": "The new system is listed in it.",
+      "still": "step-12.png"
+    }
+  ],
+  "poster": "step-12.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 58.8,
+    "bytes": 851223,
+    "previewBytes": 734604
+  }
+}
