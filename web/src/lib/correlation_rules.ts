@@ -19,7 +19,8 @@ import { entityNameError } from "./names";
 // thin typed wrappers over /correlation-rules, its :preview, and an alarm's
 // :correlation read, plus the words and the draft the page and its form use. A
 // correlation rule says one event caused another, on two components a
-// connection joins.
+// connection joins, or (type related_to, #4198) only shows two events on each
+// other.
 
 export type CorrelationRule = CorrelationRuleBody;
 export type CorrelationPreview = PreviewCorrelationRuleOutputBody;
@@ -89,10 +90,28 @@ export function eventChoices(rules: readonly EventRule[]): EventChoice[] {
 
 export const eventName = (choices: readonly EventChoice[], key: string): string => choices.find((c) => c.key === key)?.name ?? key;
 
-export type Side = "upstream" | "downstream";
+// What a rule says of its two events.
+export type CorrelationType = "caused_by" | "related_to";
+export const TYPES: { type: CorrelationType; label: string; means: string }[] = [
+  { type: "caused_by", label: "Caused by", means: "the alarm is grouped under its cause" },
+  { type: "related_to", label: "Related to", means: "each is shown on the other" },
+];
+export const typeOf = (t: string) => TYPES.find((x) => x.type === t) ?? TYPES[0]!;
+
+// eventWords is one side of a rule as a person knows it: the event rule's name
+// over the value it reads, or an event type's name.
+export function eventWords(choices: readonly EventChoice[], ref: { sample_key?: string; event_type?: string }): { name: string; under: string } {
+  if (ref.event_type) return { name: ref.event_type, under: "event type" };
+  const key = ref.sample_key ?? "";
+  const name = eventName(choices, key);
+  return { name, under: name === key ? "" : key };
+}
+
+export type Side = "upstream" | "downstream" | "same_system";
 export const SIDES: { side: Side; label: string; means: string }[] = [
   { side: "upstream", label: "Upstream", means: "something it depends on" },
   { side: "downstream", label: "Downstream", means: "something that depends on it" },
+  { side: "same_system", label: "Same system", means: "on one component, or two in one system" },
 ];
 export const sideOf = (s: string) => SIDES.find((x) => x.side === s) ?? SIDES[0]!;
 
@@ -122,8 +141,13 @@ export type CorrelationDraft = {
   name: string;
   label: string;
   description: string;
+  type: CorrelationType;
+  // Each side is named by the value its event rule reads, or, for a Related to
+  // rule, by an event type: one of the two.
   eventKey: string;
+  eventType: string;
   relatedKey: string;
+  relatedType: string;
   effect: string;
   side: Side;
   protocols: string[];
@@ -135,7 +159,7 @@ export type CorrelationDraft = {
 };
 
 export function emptyCorrelationDraft(): CorrelationDraft {
-  return { name: "", label: "", description: "", eventKey: "", relatedKey: "", effect: "outage", side: "upstream", protocols: [], samePort: false, timeLimit: "10m", when: "", copyOf: "" };
+  return { name: "", label: "", description: "", type: "caused_by", eventKey: "", eventType: "", relatedKey: "", relatedType: "", effect: "outage", side: "upstream", protocols: [], samePort: false, timeLimit: "10m", when: "", copyOf: "" };
 }
 
 export function correlationDraftFrom(r: CorrelationRule): CorrelationDraft {
@@ -143,8 +167,11 @@ export function correlationDraftFrom(r: CorrelationRule): CorrelationDraft {
     name: r.name,
     label: r.label ?? "",
     description: r.description ?? "",
+    type: typeOf(r.type).type,
     eventKey: r.event.sample_key ?? "",
+    eventType: r.event.event_type ?? "",
     relatedKey: r.related_event.sample_key ?? "",
+    relatedType: r.related_event.event_type ?? "",
     effect: r.related_event.alarm_effect ?? "",
     side: sideOf(r.relationship.side).side,
     protocols: [...(r.relationship.protocols ?? [])],
@@ -171,22 +198,24 @@ export function correlationDraftErrors(d: CorrelationDraft, editing = false): Co
     const bad = name ? entityNameError(name) : "Name it: the API and CLI address a rule by its name.";
     if (bad) out.name = bad;
   }
-  if (!d.eventKey) out.eventKey = "Pick the event.";
-  if (!d.relatedKey) out.relatedKey = "Pick what causes it.";
-  if (d.protocols.length === 0) out.protocols = "Pick at least one.";
+  if (!d.eventKey && !d.eventType) out.eventKey = "Pick the event.";
+  if (!d.relatedKey && !d.relatedType) out.relatedKey = d.type === "related_to" ? "Pick the other event." : "Pick what causes it.";
+  if (d.side !== "same_system" && d.protocols.length === 0) out.protocols = "Pick at least one.";
   if (!d.timeLimit.trim() || readDuration(d.timeLimit)) out.timeLimit = "A duration like 10m or 1h.";
   return out;
 }
 
-// The parts the server replaces whole. Downstream explains an alarm about a
-// port by what is plugged into it, which is only a cause when something else
-// caused its alarm, so it says both (the server refuses it without them).
+// The parts the server replaces whole. A downstream cause explains an alarm
+// about a port by what is plugged into it, which is only a cause when something
+// else caused its alarm, so it says both (the server refuses it without them).
+// Same system joins nothing, so it names no protocol.
 function parts(d: CorrelationDraft) {
-  const down = d.side === "downstream";
+  const cause = d.type === "caused_by" && d.side === "downstream";
+  const side = (key: string, type: string) => (type ? { event_type: type } : { sample_key: key });
   return {
-    event: { sample_key: d.eventKey },
-    related_event: { sample_key: d.relatedKey, ...(d.effect ? { alarm_effect: d.effect } : {}), ...(down ? { caused: true } : {}) },
-    relationship: { side: d.side, protocols: d.protocols, ...(down || d.samePort ? { same_port: true } : {}) },
+    event: side(d.eventKey, d.eventType),
+    related_event: { ...side(d.relatedKey, d.relatedType), ...(d.effect && !d.relatedType ? { alarm_effect: d.effect } : {}), ...(cause ? { caused: true } : {}) },
+    relationship: d.side === "same_system" ? { side: d.side } : { side: d.side, protocols: d.protocols, ...(cause || d.samePort ? { same_port: true } : {}) },
   };
 }
 
@@ -197,7 +226,7 @@ export function createCorrelationBody(d: CorrelationDraft): CreateCorrelationRul
     ...(d.description.trim() ? { description: d.description.trim() } : {}),
     ...parts(d),
     time_limit: d.timeLimit.trim(),
-    type: "caused_by",
+    type: d.type,
     ...(d.when.trim() ? { when: d.when.trim() } : {}),
     ...(d.copyOf ? { copy_of: d.copyOf } : {}),
   };
@@ -216,8 +245,10 @@ export function updateCorrelationBody(d: CorrelationDraft, was: CorrelationRule)
   const now = parts(d);
   if (d.label.trim() !== (was.label ?? "")) body.label = d.label.trim();
   if (d.description.trim() !== (was.description ?? "")) body.description = d.description.trim();
+  const retyped = d.type !== was.type;
+  if (retyped) body.type = d.type;
   for (const k of ["event", "related_event", "relationship"] as const) {
-    if (JSON.stringify(now[k]) !== JSON.stringify(before[k])) Object.assign(body, { [k]: now[k] });
+    if (retyped || JSON.stringify(now[k]) !== JSON.stringify(before[k])) Object.assign(body, { [k]: now[k] });
   }
   if (d.timeLimit.trim() !== withinWords(was.time_limit)) body.time_limit = d.timeLimit.trim();
   if (d.when.trim() !== (was.when ?? "")) body.when = d.when.trim();
@@ -229,6 +260,10 @@ export function updateCorrelationBody(d: CorrelationDraft, was: CorrelationRule)
 export function originalOf(r: Pick<CorrelationRule, "copy_of">, all: readonly CorrelationRule[]): CorrelationRule | undefined {
   return r.copy_of ? all.find((x) => x.official && x.name === r.copy_of && x.enabled) : undefined;
 }
+
+// linksOnly is a change whose rule only links events, before and after: it moves
+// no alarm, and the preview says nothing of links (#4579), so none is asked.
+export const linksOnly = (r: Pick<CorrelationRule, "type">, change: { type?: string }): boolean => r.type === "related_to" && (change.type ?? r.type) === "related_to";
 
 // ---- why an alarm is not grouped -----------------------------------------
 

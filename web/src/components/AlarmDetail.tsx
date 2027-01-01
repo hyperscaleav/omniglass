@@ -18,6 +18,7 @@ import AlarmInstance from "./AlarmInstance";
 import AlarmTimeline from "./AlarmTimeline";
 import KVStacked from "./KVStacked";
 import LocationPath from "./LocationPath";
+import RelatedList from "./RelatedList";
 import SeverityBadge from "./SeverityBadge";
 import { SnoozedBadge } from "./SnoozeButton";
 import Time from "./Time";
@@ -189,6 +190,7 @@ export default function AlarmDetail(props: {
           {(r) => <KVStacked label="Was caused by" value={<span class="text-xs">{r().component_label || r().component || r().message}, still failing after it cleared</span>} />}
         </Show>
       </div>
+      <RelatedList related={a().related} />
       {/* A system's alarm has no such read, and a caused or cleared one nothing to explain. */}
       <Show when={!sys() && a().component_id && !a().caused && !a().cleared_at}>
         <WhyNotGrouped alarm={a()} />

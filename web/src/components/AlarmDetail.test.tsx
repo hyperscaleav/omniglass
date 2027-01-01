@@ -147,4 +147,20 @@ describe("an alarm in the side panel", () => {
     await mount({ ...onComponent, caused: true } as Alarm);
     expect(screen.getByTestId("alarm-root").textContent).toBe("an upstream outage");
   });
+
+  it("lists what a Related to rule linked it to, apart from its cause", async () => {
+    const OID = "55555555-5555-4555-8555-555555555555";
+    const related = [
+      { rule: "firmware", rule_id: uuidFor("c-3"), event_id: "7", event_type: "firmware-changed", message: "firmware 2.1 installed", received_at: base.raised_at, component: "codec-1", component_label: "Codec", component_id: OID },
+      { rule: "same-room", rule_id: uuidFor("c-4"), event_id: "9", event_type: "reachability-lost", message: "Display gone", received_at: base.raised_at, alarm_id: uuidFor("a-9"), severity: "high", system: "boardroom", system_id: SID },
+    ];
+    await mount(onComponent, { component: [{ ...onComponent, related }] });
+    const box = await screen.findByTestId("related");
+    expect(box.textContent).toContain("firmware 2.1 installed");
+    expect(box.textContent).toContain("firmware-changed");
+    expect(screen.getByRole("link", { name: "Codec" }).getAttribute("href")).toBe(`/components/${OID}`);
+    expect(screen.getByRole("link", { name: "boardroom" }).getAttribute("href")).toBe(`/systems/${SID}`);
+    expect(screen.getByRole("link", { name: "Display gone" }).getAttribute("href")).toContain(`open=${uuidFor("a-9")}`);
+    expect(screen.queryByText("Caused by")).toBeNull();
+  });
 });

@@ -9,16 +9,16 @@ import { entityLabel } from "../lib/entities";
 import { PILL_NEUTRAL } from "../lib/subscriptions";
 
 // The correlation rules that can apply to an event rule's alarm (#3759): those
-// that explain it, and those that name it as a cause. Rules match on the value
+// that explain it, those that name it as a cause, and those that only relate it. Rules match on the value
 // an event rule reads, so this is a match on that value. Nothing is drawn where
 // there are none.
-const HINT = "Rules that match the value this rule reads. Caused by: they can group its alarm under another. Can cause: they can group another under it.";
+const HINT = "Rules that match the value this rule reads. Caused by: they can group its alarm under another. Can cause: they can group another under it. Related to: they show another event beside it.";
 
 export default function CorrelationUses(p: { sampleKey: string }): JSX.Element {
   const rules = useRead(correlationRulesQuery);
   const named = () => (rules.data ?? []).filter((r) => r.event.sample_key === p.sampleKey || r.related_event.sample_key === p.sampleKey);
   const side = (r: CorrelationRule) =>
-    r.event.sample_key !== p.sampleKey ? "Can cause" : r.related_event.sample_key !== p.sampleKey ? "Caused by" : "Both";
+    r.type === "related_to" ? "Related to" : r.event.sample_key !== p.sampleKey ? "Can cause" : r.related_event.sample_key !== p.sampleKey ? "Caused by" : "Both";
   const word = (r: CorrelationRule) => (r.enabled ? <span class="badge badge-soft badge-success badge-sm">on</span> : <span class={PILL_NEUTRAL}>off</span>);
   return (
     <Show when={named().length > 0}>

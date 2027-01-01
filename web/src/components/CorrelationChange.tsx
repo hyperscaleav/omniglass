@@ -4,7 +4,8 @@ import type { CorrelationMoveBody } from "../api/api.gen";
 import ConfirmDialog from "./ui/ConfirmDialog";
 import Eyebrow from "./Eyebrow";
 import SeverityBadge from "./SeverityBadge";
-import { previewCorrelationRule, type CorrelationChange, type CorrelationOutcome, type CorrelationPreview, type CorrelationRule } from "../lib/correlation_rules";
+import AlarmInstance from "./AlarmInstance";
+import { linksOnly, previewCorrelationRule, type CorrelationChange, type CorrelationOutcome, type CorrelationPreview, type CorrelationRule } from "../lib/correlation_rules";
 import { entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 import { withBase } from "../lib/base";
@@ -17,7 +18,7 @@ import { PILL_NEUTRAL } from "../lib/subscriptions";
 // person ticks that.
 
 export const PREVIEW_HINTS = {
-  open: "A change is for the alarms that open after it. The open ones stay as they are unless you include them. Notifies names who is told of an alarm while it stands alone: once it is grouped, whoever can open its root is not.",
+  open: "A change is for new alarms. The open ones stay as they are unless you include them. Notifies names who hears of an alarm once it comes apart.",
   closed: "What the change would have done to the alarms that cleared lately, by the connections there were then.",
   notSaved: "A value is saved as an alarm opens, and only once a rule that is on reads it. These opened before that, so the rule cannot check them.",
 } as const;
@@ -35,8 +36,6 @@ const PAST_WORDS: Record<CorrelationMoveBody["change"], string> = {
   moved: "would have moved",
   relinked: "would have got a new cause",
 };
-const SHOWN = 4;
-
 const total = (o: CorrelationOutcome) => o.grouped + o.apart + o.moved + o.relinked;
 
 // Counts is what one outcome does, as pills. apart is shown at zero when the
@@ -71,7 +70,9 @@ const End = (p: { word: string; end: { component: string; component_id: string }
 );
 
 function Move(p: { m: CorrelationMoveBody }): JSX.Element {
-  const told = () => [...new Set((p.m.told ?? []).map((t) => (t.personal ? (t.recipient ?? "a person") : (t.target ?? t.channel))))];
+  // Grouping holds messages back, so only an alarm that comes apart names who is
+  // notified, and one that is grouped says nothing of who was.
+  const told = () => (p.m.change === "apart" ? [...new Set((p.m.told ?? []).map((t) => (t.personal ? (t.recipient ?? "a person") : (t.target ?? t.channel))))] : []);
   return (
     <li class="flex flex-col gap-0.5 px-3 py-2">
       <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -79,7 +80,7 @@ function Move(p: { m: CorrelationMoveBody }): JSX.Element {
         <a class="min-w-0 break-all font-medium hover:underline" href={withBase(`/components/${p.m.component_id}`)}>{p.m.component}</a>
       </span>
       <span class="flex items-center justify-between gap-2">
-        <span class="min-w-0 truncate text-[12px] text-muted">{p.m.message}</span>
+        <span class="min-w-0 truncate text-[12px] text-muted">{p.m.message}<AlarmInstance instance={p.m.instance} /></span>
         <span class={`${PILL_NEUTRAL} flex-none`}>{CHANGE_WORDS[p.m.change]}</span>
       </span>
       <span class="flex flex-wrap gap-x-3 text-[12px] text-faint">
@@ -87,7 +88,7 @@ function Move(p: { m: CorrelationMoveBody }): JSX.Element {
         <Show when={p.m.from?.component_id !== p.m.to?.component_id && p.m.from}>{(e) => <End word="from" end={e()} />}</Show>
         <Show when={p.m.to}>{(e) => <End word="under" end={e()} />}</Show>
         <Show when={told().length > 0}><span class="break-all">Notifies {told().join(", ")}</span></Show>
-        <Show when={p.m.already_told}><span>already told</span></Show>
+        <Show when={p.m.change !== "grouped" && p.m.already_told}><span>already told</span></Show>
       </span>
     </li>
   );
@@ -112,11 +113,12 @@ export function PreviewResult(p: { preview: CorrelationPreview; include?: JSX.El
           <Counts o={open()} stopping={stopping()} />
           <NotSaved n={open().not_saved} />
           <Show when={moves().length > 0}>
-            <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300">
-              <For each={moves().slice(0, SHOWN)} keyed={(m) => m.alarm_id}>{(m) => <Move m={m()} />}</For>
+            {/* Every alarm the server listed: nobody agrees to a change they can't see. */}
+            <ul class="flex max-h-72 flex-col divide-y divide-base-300 overflow-y-auto rounded-box border border-base-300" tabindex="0" aria-label="Alarms this change moves">
+              <For each={moves()} keyed={(m) => m.alarm_id}>{(m) => <Move m={m()} />}</For>
             </ul>
-            <Show when={total(open()) > Math.min(SHOWN, moves().length)}>
-              <span class="text-[12px] text-faint">and {total(open()) - Math.min(SHOWN, moves().length)} more</span>
+            <Show when={total(open()) > moves().length}>
+              <span class="text-[12px] text-faint">and {total(open()) - moves().length} more</span>
             </Show>
           </Show>
           {p.include}
@@ -129,6 +131,18 @@ export function PreviewResult(p: { preview: CorrelationPreview; include?: JSX.El
           <Show when={closed().host_links_partial}><span class="text-[12px] text-faint">Removed host links are missing here.</span></Show>
         </section>
       </Show>
+    </div>
+  );
+}
+
+// LinksOnly stands where the preview would for a rule that only links events:
+// it says what is sure, and that the links themselves are not listed.
+function LinksOnly(p: { on: boolean; stopping: boolean }): JSX.Element {
+  return (
+    <div class="flex flex-col gap-1 text-sm text-muted" data-testid="links-only">
+      <p>No alarm is grouped or held back.</p>
+      <Show when={p.on}><p>Its links are not previewed.</p></Show>
+      <Show when={p.stopping}><p>Links already made stay.</p></Show>
     </div>
   );
 }
@@ -159,6 +173,10 @@ export default function CorrelationChangeDialog(p: {
   const [asked, setAsked] = createSignal(0);
   let seq = 0;
 
+  // A shipped original it turns off groups alarms, so that is previewed.
+  const links = () => linksOnly(rule, change) && !turnOff();
+  const on = () => !change.delete && (change.enabled ?? rule.enabled);
+
   createEffect(
     () => [turnOff(), asked()] as const,
     ([off]) => {
@@ -166,6 +184,7 @@ export default function CorrelationChangeDialog(p: {
       setPreview(null);
       setFailed(null);
       setInclude(false);
+      if (linksOnly(rule, change) && !off) return;
       previewCorrelationRule({ name: rule.id, ...change, ...(off ? { turn_off_original: true } : {}) }).then(
         (answer) => n === seq && setPreview(() => answer),
         (e) => n === seq && setFailed(describeError(e)),
@@ -177,13 +196,13 @@ export default function CorrelationChangeDialog(p: {
 
   async function apply() {
     const shown = preview();
-    if (!shown) return;
+    if (!shown && !links()) return;
     setBusy(true);
     setRefused(null);
     try {
       await p.onApply({
         turnOffOriginal: turnOff(),
-        ...(include() && shown.preview ? { include: { include_open_alarms: true as const, preview: shown.preview } } : {}),
+        ...(include() && shown?.preview ? { include: { include_open_alarms: true as const, preview: shown.preview } } : {}),
       });
     } catch (e) {
       setRefused(describeError(e));
@@ -202,7 +221,7 @@ export default function CorrelationChangeDialog(p: {
       tone={change.delete ? "danger" : "action"}
       onConfirm={() => void apply()}
       busy={busy()}
-      disabled={!preview()}
+      disabled={!preview() && !links()}
       error={refused()}
     >
       <div class="flex flex-col gap-4">
@@ -217,7 +236,10 @@ export default function CorrelationChangeDialog(p: {
         <Show when={failed()}>
           <div role="alert" class="alert alert-error alert-soft text-sm"><span>{failed()}</span></div>
         </Show>
-        <Show when={preview()} fallback={<Show when={!failed()}><p class="text-sm text-faint">Checking alarms…</p></Show>}>
+        <Show when={links()}>
+          <LinksOnly on={on()} stopping={rule.enabled && !on()} />
+        </Show>
+        <Show when={preview()} fallback={<Show when={!failed() && !links()}><p class="text-sm text-faint">Checking alarms…</p></Show>}>
           {(shown) => (
             <PreviewResult
               preview={shown()}

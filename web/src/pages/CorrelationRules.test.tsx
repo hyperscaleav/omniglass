@@ -22,6 +22,10 @@ const shipped: CorrelationRule = {
 const own: CorrelationRule = {
   ...shipped, id: uuidFor("c-2"), name: "my-power", label: "My power rule", namespace: "local", official: false, enabled: false, copy_of: "upstream-power-lost",
 };
+const linked: CorrelationRule = {
+  ...shipped, id: uuidFor("c-3"), name: "firmware", label: "Firmware beside power", namespace: "local", official: false, enabled: false,
+  event: { sample_key: "power-state" }, related_event: { event_type: "firmware-changed" }, relationship: { side: "same_system" }, type: "related_to",
+};
 const eventRule = (sample_key: string, label: string): EventRule =>
   ({ id: uuidFor(label), name: label.toLowerCase().replaceAll(" ", "-"), label, namespace: "builtin", official: true, sample_key, severity: "high" }) as EventRule;
 
@@ -160,6 +164,52 @@ describe("CorrelationRules", () => {
     expect(within(box).getByText("would get a new cause")).toBeTruthy();
   });
 
+  it("lists every alarm a change moves, and says who is notified only where one comes apart", async () => {
+    const end = { alarm_id: uuidFor("a-0"), component: "ups-1", component_id: uuidFor("cmp-ups") };
+    const told = [{ personal: true, recipient: "ada", channel: "inbox" }];
+    const move = (n: number, change: "grouped" | "apart", instance: string) => ({
+      alarm_id: uuidFor(`m-${n}`), component: "display-1", component_id: uuidFor("cmp-d"), severity: "high", message: "Reachability lost", instance,
+      change, ...(change === "grouped" ? { to: end } : { from: end }), told, already_told: true, raised_at: at,
+    });
+    const alarms = [move(1, "apart", "wss"), move(2, "grouped", "https"), ...[3, 4, 5, 6].map((n) => move(n, "grouped", `port-${n}`))];
+    const server = await mount(admin, { "POST /correlation-rules:preview": answer({ enabled_now: true, enabled: false, open_alarms: outcome({ apart: 1, grouped: 7, alarms }) }) });
+    fireEvent.click(screen.getByRole("switch", { name: "Upstream power lost on" }));
+    const box = await dialog();
+    await server.settle();
+    const rows = within(box).getAllByRole("listitem");
+    expect(rows.length).toBe(6);
+    expect(within(box).getByText("and 2 more")).toBeTruthy();
+    expect(rows[0]!.textContent).toContain("Reachability lost on wss");
+    expect(rows[0]!.textContent).toContain("Notifies ada");
+    expect(rows[1]!.textContent).toContain("Reachability lost on https");
+    expect(rows[1]!.textContent).not.toContain("Notifies");
+    expect(rows[1]!.textContent).not.toContain("already told");
+  });
+
+  it("lists a Related to rule by its type, its events and where they sit", async () => {
+    await mount(admin, { "/correlation-rules": { correlation_rules: [linked] } });
+    expect(screen.getByText("Related to")).toBeTruthy();
+    expect(screen.getByText("firmware-changed")).toBeTruthy();
+    expect(screen.getByText("event type")).toBeTruthy();
+    expect(screen.getByText("Same system")).toBeTruthy();
+  });
+
+  it("switches a Related to rule without claiming to know what it would link", async () => {
+    const server = await mount(admin, {
+      "/correlation-rules": { correlation_rules: [linked] },
+      "PATCH /correlation-rules/{namespace}/{name}": { ...linked, enabled: true },
+    });
+    fireEvent.click(screen.getByRole("switch", { name: "Firmware beside power on" }));
+    const box = await dialog();
+    await server.settle();
+    expect(server.callsTo("POST", "/correlation-rules:preview").length).toBe(0);
+    expect(within(box).getByTestId("links-only").textContent).toContain("not previewed");
+    expect(within(box).queryByText("No change")).toBeNull();
+    fireEvent.click(within(box).getByRole("button", { name: "Turn on" }));
+    await server.settle();
+    expect(server.callsTo("PATCH", "/correlation-rules/local/firmware")[0]!.body).toEqual({ enabled: true });
+  });
+
   it("offers a shipped rule Copy and no Edit or Delete", async () => {
     await mount();
     const blade = await openBlade("Upstream power lost");
@@ -210,6 +260,22 @@ describe("correlation rule drafts", () => {
     const d = correlationDraftFrom(own);
     expect(updateCorrelationBody(d, own)).toEqual({});
     expect(updateCorrelationBody({ ...d, timeLimit: "1h" }, own)).toEqual({ time_limit: "1h" });
+  });
+
+  it("writes a Related to rule with an event type and no connection", () => {
+    const body = createCorrelationBody(correlationDraftFrom(linked));
+    expect(body).toMatchObject({ type: "related_to", related_event: { event_type: "firmware-changed" }, relationship: { side: "same_system" } });
+    expect(body.related_event).toEqual({ event_type: "firmware-changed" });
+    expect(body.relationship).toEqual({ side: "same_system" });
+  });
+
+  it("sends every part when the type changes", () => {
+    const d = correlationDraftFrom(own);
+    const change = updateCorrelationBody({ ...d, type: "related_to" }, own);
+    expect(change).toMatchObject({ type: "related_to" });
+    expect(change).toHaveProperty("event");
+    expect(change).toHaveProperty("related_event");
+    expect(change).toHaveProperty("relationship");
   });
 
   it("says caused and same port for a downstream rule", () => {
