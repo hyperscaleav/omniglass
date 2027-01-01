@@ -37,6 +37,7 @@ func TestScanNamesInFence(t *testing.T) {
 		// A correlation rule's type is one of a few fixed words. A name spelled so is
 		// still refused.
 		{"omniglass correlation-rule create --type caused_by", 0, "a correlation rule's type"},
+		{"omniglass correlation-rule create --type related_to", 0, "the other type"},
 		{"omniglass correlation-rule create --name caused_by", 1, "the same word as a name"},
 
 		// Not name positions: a label is free text and a description is prose, so

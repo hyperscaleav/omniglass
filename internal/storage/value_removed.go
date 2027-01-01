@@ -378,12 +378,14 @@ func (r removedValues) lost(owner string, in rules.TypedInput) []string {
 	return slices.Sorted(maps.Keys(r[owner][in.KeyID]))
 }
 
-// calcBefore is what a calc rule's last computation on an owner knew: when it was, and
-// which inputs had no value because it was removed. known is false when there was
+// calcBefore is what a calc rule's last computation on an owner knew: when it was,
+// which inputs had no value because it was removed, and which components gave each
+// input its value (fedBy, a system's rule only). known is false when there was
 // none, or it did not get that far.
 type calcBefore struct {
 	at      time.Time
 	removed []string
+	fedBy   map[string][]string
 	known   bool
 }
 
@@ -414,7 +416,7 @@ func calcStateBefore(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner
 
 // calcStatesBefore is calcStateBefore by owner, with an entry for each the rule has a state on.
 func calcStatesBefore(ctx context.Context, tx pgx.Tx, t calcTier, rule string, owners []string) (map[string]calcBefore, error) {
-	rows, err := tx.Query(ctx, `select `+t.ownerCol+`::text, computed_at, removed from `+t.state+` where rule_id = $1::uuid and `+t.ownerCol+` = any($2::uuid[])`, rule, owners)
+	rows, err := tx.Query(ctx, `select `+t.ownerCol+`::text, computed_at, removed, fed_by from `+t.state+` where rule_id = $1::uuid and `+t.ownerCol+` = any($2::uuid[])`, rule, owners)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read calc states: %w", err)
 	}
@@ -423,11 +425,37 @@ func calcStatesBefore(ctx context.Context, tx pgx.Tx, t calcTier, rule string, o
 	for rows.Next() {
 		var o string
 		var b calcBefore
-		if err := rows.Scan(&o, &b.at, &b.removed); err != nil {
+		if err := rows.Scan(&o, &b.at, &b.removed, &b.fedBy); err != nil {
 			return nil, fmt.Errorf("storage: read calc states: %w", err)
 		}
 		b.known = b.removed != nil
 		out[o] = b
 	}
 	return out, rows.Err()
+}
+
+// feederLeft is whether a system's input with no value lost it to a component that
+// left (#4546): one of those that gave it is no longer read, and none of those read
+// now ever had it, whatever a link took from them. One that had it and says nothing
+// now still gives it, and the rule waits for it.
+func feederLeft(ctx context.Context, q querier, fed []string, members []calcMember, in rules.TypedInput, removed removedValues) (bool, error) {
+	read := map[string]bool{}
+	for _, m := range members {
+		read[m.id] = true
+	}
+	if !slices.ContainsFunc(fed, func(id string) bool { return !read[id] }) {
+		return false, nil
+	}
+	var ask goneAsk
+	for _, m := range members {
+		lost := removed.lost(m.id, in)
+		switch {
+		case in.Instance == "":
+			ask.any(m.id, in.KeyID, lost)
+		case len(lost) == 0:
+			ask.one(m.id, in.KeyID, in.Instance)
+		}
+	}
+	had, err := hadValues(ctx, q, ask)
+	return !had, err
 }

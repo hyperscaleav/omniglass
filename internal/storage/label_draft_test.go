@@ -454,6 +454,36 @@ func TestTheDraftSystemLabelRendersWithinTheCallersReadScope(t *testing.T) {
 	}
 }
 
+// A system made inside another takes the outer one's location, and its stored
+// label with it, even for a caller who may not open that location: the preview
+// says what the create stores (#4569, #702).
+func TestTheDraftOfAnInnerSystemIsWhatItsCreateStores(t *testing.T) {
+	t.Parallel()
+	gw, ctx := seededGateway(t)
+	if _, err := gw.SetLabelRule(ctx, "", "system", "{{.LocationLabel}} {{.TypeName}}"); err != nil {
+		t.Fatalf("set the system rule: %v", err)
+	}
+	theirs := makeRoomWithLabel(t, gw, ctx, "room-theirs", "Theirs")
+	mine := makeRoomWithLabel(t, gw, ctx, "room-mine", "Mine")
+	outer, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "outer", LocationName: &theirs.Name}, all, all, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	narrow := scope.Set{IDs: []string{mine.ID}}
+	boardType := "board"
+	draft, err := gw.RenderSystemDraftLabel(ctx, storage.SystemLabelDraft{SystemTypeRef: boardType, Name: "board-x", ParentName: outer.Name}, all, all, narrow)
+	if err != nil {
+		t.Fatalf("draft: %v", err)
+	}
+	made, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "board-x", SystemTypeID: &boardType, ParentName: &outer.Name}, all, all, narrow)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if draft.Label != made.Label || !strings.HasPrefix(made.Label, "Theirs ") {
+		t.Errorf("draft %q, stored %q, want both to name Theirs", draft.Label, made.Label)
+	}
+}
+
 // TestTheDraftComponentLabelReadsTheSystemWithinScope closes the second half of
 // the component leak: SystemTypeLabel comes off a SYSTEM row, and a system the
 // caller cannot read must not answer either.

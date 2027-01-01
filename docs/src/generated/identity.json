@@ -274,6 +274,12 @@
       "labelled": false
     },
     {
+      "table": "correlation_link",
+      "shape": "id only",
+      "reason": "a link a related_to rule made between two events (#4198), read only beside one of its ends; never named",
+      "labelled": false
+    },
+    {
       "table": "correlation_rule",
       "shape": "key-bearing",
       "reason": "switch-port-down, a rule an alarm names as what linked it to its cause",
@@ -381,6 +387,12 @@
       "table": "location",
       "shape": "key-bearing",
       "labelled": true
+    },
+    {
+      "table": "location_health_recount_due",
+      "shape": "id only",
+      "reason": "a location the #4569 upgrade listed to have its health recounted once at boot (#4061); a work list, never named",
+      "labelled": false
     },
     {
       "table": "location_type",
@@ -680,6 +692,18 @@
       "table": "record_value_move",
       "shape": "id only",
       "reason": "what a change of link still has to do to a record's stored values (#3820), a row a lane or a series; worked through and deleted, never addressed by name",
+      "labelled": false
+    },
+    {
+      "table": "related_candidate",
+      "shape": "id only",
+      "reason": "a recent event a related_to rule may still link (#4198), pruned once past every rule's time limit; never named",
+      "labelled": false
+    },
+    {
+      "table": "related_state",
+      "shape": "id only",
+      "reason": "one row, how far the related_to pass has read and under which version of the rules (#4198); never named",
       "labelled": false
     },
     {

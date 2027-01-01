@@ -34,7 +34,8 @@ refs: [4174, 2895, 3737, 3752, 3869, 4196, 3635, 3638, 4166, 4197, 4198, 4574]
      `downstream`, and `cause: false`. Taken and ignored, one would link alarms its writer meant to keep apart.
      **Amended (#4166):** `caused` and the side `downstream` are read now, together
      ([ADR-4166](/developer/architecture/decisions/adr-4166/)). **Amended (#4197):** `when` is read now, and
-     `type: caused_by` replaces the `cause` switch ([ADR-4197](/developer/architecture/decisions/adr-4197/)).
+     `type: caused_by` replaces the `cause` switch ([ADR-4197](/developer/architecture/decisions/adr-4197/)). **Amended (#4198):** `event_type` is read
+     now, on a `related_to` rule only ([ADR-4198](/developer/architecture/decisions/adr-4198/)).
   6. **When a rule cannot be asked, there is no link.** An error or a read that takes too long leaves the
      alarm on its own, and people are told. An alarm must never be lost because a rule was slow.
      **Amended (#4413):** the check is not dropped. The alarm that opened, or whose raise was being told, is marked, and the rule sweep runs

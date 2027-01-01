@@ -16,11 +16,11 @@ import (
 // A rule, so it rides rule:* as an action rule does: read on the viewer floor,
 // written on an all-scope grant, since one list serves the whole platform.
 
-// correlationEventBody names an event by the value its event rule reads. The
-// key a rule may not name yet is read here so that the refusal can say so.
+// correlationEventBody names an event by the value its event rule reads, or,
+// for a related_to rule, by its type.
 type correlationEventBody struct {
-	SampleKey string `json:"sample_key,omitempty" required:"false" doc:"The property or metric the event's rule reads"`
-	EventType string `json:"event_type,omitempty" required:"false" hidden:"true"`
+	SampleKey string `json:"sample_key,omitempty" required:"false" doc:"The property or metric the event's rule reads: it names an alarm. Give this or event_type"`
+	EventType string `json:"event_type,omitempty" required:"false" doc:"The type of event, by name: any event, whether or not it opened an alarm. Type related_to only"`
 }
 
 func (b correlationEventBody) spec() storage.CorrelationEvent {
@@ -28,8 +28,8 @@ func (b correlationEventBody) spec() storage.CorrelationEvent {
 }
 
 type correlationRelatedBody struct {
-	SampleKey   string `json:"sample_key,omitempty" required:"false" doc:"The property or metric the related event's rule reads"`
-	EventType   string `json:"event_type,omitempty" required:"false" hidden:"true"`
+	SampleKey   string `json:"sample_key,omitempty" required:"false" doc:"The property or metric the related event's rule reads: it names an alarm. Give this or event_type"`
+	EventType   string `json:"event_type,omitempty" required:"false" doc:"The type of the related event, by name: any event, whether or not it opened an alarm. Type related_to only"`
 	AlarmEffect string `json:"alarm_effect,omitempty" required:"false" doc:"What the related event's alarm does to its component: outage or degraded, as its severity level says; absent for either"`
 	Caused      *bool  `json:"caused,omitempty" required:"false" doc:"That the related event's alarm must itself have a cause, and one that is not the alarm being explained. Side downstream needs it and side upstream refuses it"`
 }
@@ -39,8 +39,8 @@ func (b correlationRelatedBody) spec() storage.CorrelationRelated {
 }
 
 type correlationRelationshipBody struct {
-	Side      string   `json:"side" doc:"Where the related event's component is from the event's: upstream, a component the event's depends on, or downstream, a component that depends on it. Downstream needs related_event.caused and same_port"`
-	Protocols []string `json:"protocols" doc:"What the connection between the two carries: one or more protocols of the connection catalog, any of which will do"`
+	Side      string   `json:"side" doc:"Where the related event's component is from the event's: upstream, a component the event's depends on, or downstream, a component that depends on it. A caused_by rule's downstream needs related_event.caused and same_port. A related_to rule may also say same_system: one component, or two in one system"`
+	Protocols []string `json:"protocols,omitempty" required:"false" doc:"What the connection between the two carries: one or more protocols of the connection catalog, any of which will do. Needed for upstream and downstream, and left out for same_system"`
 	SamePort  bool     `json:"same_port,omitempty" required:"false" doc:"Whether the alarm on the component depended on must be about the very port the connection comes from: the related event's on side upstream, the event's on side downstream. It never fits when either port is not known"`
 }
 
@@ -58,7 +58,7 @@ type correlationRuleBody struct {
 	Relationship correlationRelationshipBody `json:"relationship" doc:"What joins the two events' components"`
 	TimeLimit    string                      `json:"time_limit" doc:"The longest time allowed between the two events, such as 10m0s"`
 	When         string                      `json:"when,omitempty" doc:"An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value[\"battery-charge\"] < 0.1. Those values are the ones saved as each alarm opened. Each of the two also has powers, the components that run on its power alone, and network_peers, the others on its switch: lists of members with down and answers, read as the rule is checked. all() of an empty list fits nothing. A value that is missing, or an expression that fails, never fits"`
-	Type         string                      `json:"type" doc:"What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone"`
+	Type         string                      `json:"type" doc:"What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification"`
 	Enabled      bool                        `json:"enabled" doc:"Whether the rule is on. A change to it is for the alarms that open after it, unless its writer chose to include the open ones"`
 	Namespace    string                      `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official     bool                        `json:"official" doc:"Shipped with Omniglass by the boot seed: only its enabled switch is the operator's, and it cannot be deleted"`
@@ -68,8 +68,8 @@ type correlationRuleBody struct {
 
 func toCorrelationRuleBody(r *storage.CorrelationRule) correlationRuleBody {
 	return correlationRuleBody{ID: r.ID, Name: r.Name, Label: r.Label, Description: r.Description,
-		Event:        correlationEventBody{SampleKey: r.Event.SampleKey},
-		RelatedEvent: correlationRelatedBody{SampleKey: r.Related.SampleKey, AlarmEffect: r.Related.AlarmEffect, Caused: r.Related.Caused},
+		Event:        correlationEventBody{SampleKey: r.Event.SampleKey, EventType: r.Event.EventType},
+		RelatedEvent: correlationRelatedBody{SampleKey: r.Related.SampleKey, EventType: r.Related.EventType, AlarmEffect: r.Related.AlarmEffect, Caused: r.Related.Caused},
 		Relationship: correlationRelationshipBody{Side: r.Relationship.Side, Protocols: r.Relationship.Protocols, SamePort: r.Relationship.SamePort},
 		TimeLimit:    r.TimeLimit.String(), When: r.When, Type: r.Type, Enabled: r.Enabled, Official: r.Official, Namespace: catalogNamespaceOf(r.Official),
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
@@ -95,9 +95,9 @@ type createCorrelationRuleInput struct {
 		Description  string                      `json:"description,omitempty" required:"false" doc:"What it says happened, and why"`
 		Event        correlationEventBody        `json:"event" doc:"The event being explained"`
 		RelatedEvent correlationRelatedBody      `json:"related_event" doc:"The event that explains it"`
-		Relationship correlationRelationshipBody `json:"relationship" doc:"What joins the two events' components"`
+		Relationship correlationRelationshipBody `json:"relationship,omitempty" required:"false" doc:"What joins the two events' components. A related_to rule may leave it out, which is side same_system"`
 		TimeLimit    string                      `json:"time_limit" minLength:"1" doc:"The longest time allowed between the two events, from 1m to 168h, such as 10m. An event may also be noticed up to five minutes before its cause, and never more than this"`
-		Type         string                      `json:"type" minLength:"1" doc:"What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is"`
+		Type         string                      `json:"type" minLength:"1" doc:"What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification"`
 		Enabled      bool                        `json:"enabled,omitempty" required:"false" doc:"Leave it out: a new rule starts off, and true is a 422. Preview it, then switch it on with an update"`
 		When         string                      `json:"when,omitempty" required:"false" doc:"An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value[\"battery-charge\"] < 0.1. Those values are the ones saved as each alarm opened. Each of the two also has powers, the components that run on its power alone, and network_peers, the others on its switch: lists of members with down and answers, read as the rule is checked. all() of an empty list fits nothing. A value that is missing, or an expression that fails, never fits"`
 	}
@@ -112,7 +112,7 @@ type CorrelationRuleChanges struct {
 	RelatedEvent *correlationRelatedBody      `json:"related_event,omitempty" required:"false" doc:"The event that explains it (replaces it)"`
 	Relationship *correlationRelationshipBody `json:"relationship,omitempty" required:"false" doc:"What joins the two events' components (replaces it)"`
 	TimeLimit    *string                      `json:"time_limit,omitempty" required:"false" doc:"The longest time allowed between the two events, from 1m to 168h, such as 10m"`
-	Type         *string                      `json:"type,omitempty" required:"false" doc:"What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is"`
+	Type         *string                      `json:"type,omitempty" required:"false" doc:"What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification"`
 	Enabled      *bool                        `json:"enabled,omitempty" required:"false" doc:"Whether the rule is on"`
 	When         *string                      `json:"when,omitempty" required:"false" doc:"The expression that narrows what the other fields picked (empty clears it)"`
 }

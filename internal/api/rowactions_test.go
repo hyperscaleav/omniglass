@@ -6,10 +6,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/jackc/pgx/v5"
 )
 
 // TestRowActionsAPI proves the read side computes per-row `actions` from the same
@@ -106,5 +108,69 @@ func TestRowActionsAPI(t *testing.T) {
 	}
 	if !reflect.DeepEqual(da["child"], []string{"create", "update"}) {
 		t.Fatalf("deploy child actions = %v, want [create update] (no delete in the role)", da["child"])
+	}
+}
+
+// A system's row says move where the caller holds system:move, which the move
+// route asks for and update does not give (#4569).
+func TestASystemRowSaysWhereItMayBeMoved(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dsn := seededDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	defer gw.Close()
+	// The server reads the roles when it is built, so they go in first.
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer conn.Close(ctx)
+	for name, perms := range map[string][]string{"row-mover": {"system:read,move"}, "row-updater": {"system:read,update"}} {
+		if _, err := conn.Exec(ctx, `insert into role (name, official, permissions, inherits) values ($1, false, $2, '{}')`, name, perms); err != nil {
+			t.Fatalf("insert role %s: %v", name, err)
+		}
+	}
+	srv := httptest.NewServer(api.NewHandler(gw))
+	defer srv.Close()
+	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
+	ownerTok := userWithGrants(t, ctx, dsn, "owner-move", []grant{{role: "owner", scopeKind: "all"}})
+	c.do(ownerTok, "POST", "/systems", map[string]any{"name": "hall"}, http.StatusCreated)
+	actions := func(tok, name string) []string {
+		t.Helper()
+		_, b := c.send(tok, "GET", "/systems", nil)
+		var env struct {
+			Systems []struct {
+				Name    string   `json:"name"`
+				Actions []string `json:"actions"`
+			} `json:"systems"`
+		}
+		if err := json.Unmarshal(b, &env); err != nil {
+			t.Fatalf("list systems: %v (%s)", err, b)
+		}
+		for _, s := range env.Systems {
+			if s.Name == name {
+				return s.Actions
+			}
+		}
+		t.Fatalf("no %s in %s", name, b)
+		return nil
+	}
+	if got := actions(ownerTok, "hall"); !slices.Contains(got, "move") {
+		t.Errorf("owner actions = %v, want move among them", got)
+	}
+	// Move on one system and only update on another: each row says its own.
+	c.do(ownerTok, "POST", "/systems", map[string]any{"name": "booth"}, http.StatusCreated)
+	tok := userWithGrants(t, ctx, dsn, "split", []grant{
+		{role: "row-mover", scopeKind: "system", scopeID: entityID(t, c, ownerTok, "/systems", "hall")},
+		{role: "row-updater", scopeKind: "system", scopeID: entityID(t, c, ownerTok, "/systems", "booth")},
+	})
+	if got := actions(tok, "hall"); !reflect.DeepEqual(got, []string{"move"}) {
+		t.Errorf("hall actions = %v, want move alone", got)
+	}
+	if got := actions(tok, "booth"); !reflect.DeepEqual(got, []string{"update"}) {
+		t.Errorf("booth actions = %v, want update and no move", got)
 	}
 }

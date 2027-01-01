@@ -142,12 +142,18 @@ func TestALandingAgainstABlackHoledDatabaseIsBoundedAndFreesItsSlot(t *testing.T
 			t.Fatalf("request %d answered %q, want %q", i, w, collection.AckRetry)
 		}
 	}
-	// The short deadline is only for the black hole. Once the network is back a
-	// landing may wait some 15 seconds for a pool connection (pgx holds a dead
-	// one's place while it tries to cancel its query) and then has to open a new
-	// one, which a busy machine cannot always do in 500 ms (#4531).
+	// The short deadline is only for the black hole (#4531).
 	restore()
+	// Lifting the black hole is not enough for a connection that was in use
+	// during it. The relay threw its query away, so it waits on an answer that
+	// cannot come, for as long as the query's own deadline: minutes, for the
+	// server's housekeeping. Enough of those hold the whole pool, and the landing
+	// gets no connection. Real TCP would send the lost bytes again, and a proxy or
+	// firewall that lost its state would drop the connection, which is what Down
+	// does here.
 	relay.Blackhole(false)
+	relay.Down(true)
+	relay.Down(false)
 	deadline := time.Now().Add(time.Minute)
 	for {
 		w, _ := ledgerRequest(t, r, nc, "hole-0", "1", time.Minute)

@@ -2784,11 +2784,10 @@ func TestQueryCostOfRecordingTheHealthOfManyComponents(t *testing.T) {
 	})
 }
 
-// A system inside another with no location of its own is where the nearest
-// system above it with one is (#4030). Every placed system here has two such
-// systems, one inside the other, and the reader may open every system and no
-// location: the one statement that lists the systems works out where they all
-// are, however many there are.
+// Every placed system here has two systems inside it, one inside the other,
+// each placed where it is, and the reader may open every system and no
+// location: the one statement that lists the systems works out what is above
+// them all, however many there are.
 func TestQueryCostOfPlacingSystemsInsideOthersInTheFleetView(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
@@ -2803,8 +2802,8 @@ func TestQueryCostOfPlacingSystemsInsideOthersInTheFleetView(t *testing.T) {
 			db.Exec(t, `insert into location (name, label, location_type, parent_id) select 'b-' || n, 'Building ' || n, t.id, l.id
 				from generate_series(1, $1::int) n, location_type t, location l where t.name = 'building' and l.name = 'top'`, items)
 			db.Exec(t, `insert into system (name, location_id) select 'outer-' || name, id from location where name like 'b-%'`)
-			db.Exec(t, `insert into system (name, parent_id) select 'mid-' || name, id from system where name like 'outer-%'`)
-			db.Exec(t, `insert into system (name, parent_id) select 'inner-' || name, id from system where name like 'mid-%'`)
+			db.Exec(t, `insert into system (name, parent_id, location_id) select 'mid-' || name, id, location_id from system where name like 'outer-%'`)
+			db.Exec(t, `insert into system (name, parent_id, location_id) select 'inner-' || name, id, location_id from system where name like 'mid-%'`)
 			db.Exec(t, `analyze`)
 			return func() error {
 				v, err := gw.FleetProjection(ctx, scope.Set{}, all, scope.Set{})
@@ -2818,8 +2817,8 @@ func TestQueryCostOfPlacingSystemsInsideOthersInTheFleetView(t *testing.T) {
 					if s.Name == storage.PlatformSystemName {
 						continue
 					}
-					if s.LocationInherited == strings.HasPrefix(s.Name, "outer-") || len(s.Above) != 2 || s.Above[0].Name != "top" {
-						return fmt.Errorf("system %s sits under %v, want the two locations above the outer system", s.Name, s.Above)
+					if len(s.Above) != 2 || s.Above[0].Name != "top" {
+						return fmt.Errorf("system %s sits under %v, want the two locations above it", s.Name, s.Above)
 					}
 				}
 				return nil
@@ -2930,11 +2929,11 @@ func TestQueryCostOfNamingTheLocationsAboveComponents(t *testing.T) {
 }
 
 // The same person opens Alarms, every row at a location of its own: half are on
-// components, and half on systems that are where the system around them is.
+// components, and half on systems inside another.
 func TestQueryCostOfNamingTheLocationsAboveAlarms(t *testing.T) {
 	t.Parallel()
 	locationsAboveCost(t, "list alarms and the locations above them",
-		`insert into system (name, parent_id) select 'inner-' || name, id from system where name like 'sys-r-%';
+		`insert into system (name, parent_id, location_id) select 'inner-' || name, id, location_id from system where name like 'sys-r-%';
 		insert into alarm (component_id, severity, message, dedup_key) select id, 'high', 'down', 'k' from component where name like 'comp-r-%' and right(name, 1) in ('0', '2', '4', '6', '8');
 		insert into alarm (owner_kind, system_id, severity, message, dedup_key) select 'system', id, 'high', 'down', 'k' from system where name like 'inner-%' and right(name, 1) in ('1', '3', '5', '7', '9')`,
 		func(ctx context.Context, gw *storage.PG, items int) ([]string, error) {
@@ -4478,4 +4477,91 @@ func TestQueryCostOfCountingWhatLosesItsNetwork(t *testing.T) {
 			t.Errorf("it read %d pages among %d links and %d among %d, want no growth: %s", small.Pages, r.Small.Items, large.Pages, r.Large.Items, sql)
 		}
 	}
+}
+
+// relatedCost is a fleet of boxes that each had a firmware change, under a
+// related_to rule already caught up, and what lands a button press on each.
+func relatedCost(t testing.TB, db *querycost.DB, items int) (*storage.PG, func()) {
+	ctx, all := context.Background(), scope.Set{All: true}
+	gw := db.Gateway(t)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"test-firmware-changed", "test-button-pressed"} {
+		if _, err := gw.CreateEventType(ctx, "", storage.EventTypeSpec{Name: n}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Exec(t, `insert into component (name, product_id) select 'box-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+	if _, err := gw.CreateCorrelationRule(ctx, "", storage.CorrelationRuleSpec{Name: "after-firmware", Type: storage.CorrelationRelatedTo,
+		Event: storage.CorrelationEvent{EventType: "test-button-pressed"}, Related: storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{EventType: "test-firmware-changed"}},
+		TimeLimit: 10 * time.Minute}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	if _, err := gw.UpdateCorrelationRule(ctx, "", "after-firmware", storage.CorrelationRulePatch{Enabled: &on}, storage.CorrelationInclude{Read: all}, all); err != nil {
+		t.Fatal(err)
+	}
+	land := func(typ string) {
+		db.Exec(t, `insert into event (owner_kind, component_id, event_type_id, origin, ts, message, provenance)
+			select 'component', c.id, (select id from event_type where name = $1), 'caught', now(), 'x', 'observed' from component c where c.name like 'box-%'`, typ)
+	}
+	land("test-firmware-changed")
+	if err := gw.LinkRelated(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return gw, func() { land("test-button-pressed") }
+}
+
+// The pass that links related events takes a new event on every box.
+func TestQueryCostOfLinkingRelatedEvents(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "link a new related event on each of many components",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw, press := relatedCost(t, db, items)
+			press()
+			return func() error { return gw.LinkRelated(context.Background()) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var links int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from correlation_link`).Scan(&links); err != nil {
+				t.Fatal(err)
+			}
+			if links != items {
+				t.Errorf("the pass made %d links, want %d", links, items)
+			}
+		},
+	})
+}
+
+// A read of many events with what each is related to.
+func TestQueryCostOfReadingRelatedEvents(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "read what many events are related to",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw, press := relatedCost(t, db, items)
+			press()
+			if err := gw.LinkRelated(ctx); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := db.Conn.Query(ctx, `select event_id from correlation_link`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+			if err != nil {
+				t.Fatal(err)
+			}
+			return func() error {
+				got, err := gw.ListRelated(ctx, nil, ids, all, all)
+				if err == nil && len(got.Events) != items {
+					err = fmt.Errorf("read %d related events, want %d", len(got.Events), items)
+				}
+				return err
+			}
+		},
+	})
 }

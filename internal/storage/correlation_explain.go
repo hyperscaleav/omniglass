@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -124,6 +125,12 @@ func (p *PG) explainAloneTx(ctx context.Context, tx pgx.Tx, alarmID string, read
 	if err != nil {
 		return nil, err
 	}
+	// The question is why the alarm is not grouped, and a related_to rule groups
+	// nothing. One that was caused_by when the alarm opened still answers.
+	rules = slices.DeleteFunc(rules, func(r CorrelationRule) bool {
+		_, asked := said[r.ID]
+		return r.Type != CorrelationCausedBy && !asked
+	})
 	out := make([]CorrelationVerdict, 0, len(rules))
 	for _, r := range rules {
 		v, asked := said[r.ID]

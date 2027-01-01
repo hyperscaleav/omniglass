@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -147,7 +146,7 @@ type standardClaim struct{ SystemID, LineID string }
 // made. A loop is refused however it is made (ErrConnectionLoop).
 //
 // It returns the connections that ended, and the one made.
-func writeConnection(ctx context.Context, tx pgx.Tx, actorID string, spec connectionSpec) ([]Relationship, *Relationship, error) {
+func (p *PG) writeConnection(ctx context.Context, tx pgx.Tx, actorID string, spec connectionSpec) ([]Relationship, *Relationship, error) {
 	kind, ok := connection.KindByName(spec.Kind)
 	if !ok {
 		return nil, nil, fmt.Errorf("%w: %q is no kind of connection", ErrConnectionInvalid, spec.Kind)
@@ -174,7 +173,7 @@ func writeConnection(ctx context.Context, tx pgx.Tx, actorID string, spec connec
 		return nil, nil, ErrConnectionExists
 	}
 	for _, old := range there {
-		if err := endConnection(ctx, tx, old.ID); err != nil {
+		if err := p.endConnection(ctx, tx, old.ID); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -219,6 +218,9 @@ func writeConnection(ctx context.Context, tx pgx.Tx, actorID string, spec connec
 	made, err := readRelationship(ctx, tx, relationship.TypeConnection, id)
 	if err != nil {
 		return nil, nil, fmt.Errorf("storage: read the connection made: %w", err)
+	}
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedPorts, components: []string{made.UpstreamID}, ports: []string{made.UpstreamInstance}}); err != nil {
+		return nil, nil, err
 	}
 	if err := recordConnectionWrite(ctx, tx, actorID, there, made); err != nil {
 		return nil, nil, err
@@ -275,23 +277,31 @@ func connectionsInTheWay(ctx context.Context, tx pgx.Tx, spec connectionSpec, pr
 // endConnection ends a live connection: its row stays, stamped, and its claims
 // and derived rows go. ErrRelationshipEnded when it is not live, as when
 // another transaction ended it first.
-func endConnection(ctx context.Context, tx pgx.Tx, id string) error {
+func (p *PG) endConnection(ctx context.Context, tx pgx.Tx, id string) error {
 	// A transaction can start before the one that made the connection, so its
 	// clock is held to no earlier than that.
-	tag, err := tx.Exec(ctx, `update connection_relationship set ended_at = greatest(created_at, now()) where id = $1::uuid and ended_at is null`, id)
+	var from, port string
+	err := tx.QueryRow(ctx, `update connection_relationship set ended_at = greatest(created_at, now()) where id = $1::uuid and ended_at is null
+		returning from_component_id::text, coalesce(from_port, '')`, id).Scan(&from, &port)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrRelationshipEnded
+	}
 	if err != nil {
 		return fmt.Errorf("storage: end a connection: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrRelationshipEnded
 	}
 	if _, err := tx.Exec(ctx, `delete from connection_claim where connection_id = $1::uuid`, id); err != nil {
 		return fmt.Errorf("storage: end a connection's claims: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `delete from connection_edge where connection_id = $1::uuid`, id); err != nil {
+	var network bool
+	if err := tx.QueryRow(ctx, `with gone as (delete from connection_edge where connection_id = $1::uuid returning protocol)
+		select coalesce(bool_or(protocol = $2), false) from gone`, id, connection.ProtocolNetwork).Scan(&network); err != nil {
 		return fmt.Errorf("storage: end what a connection joins: %w", err)
 	}
-	return nil
+	c := dataChange{kind: changedPorts, components: []string{from}, ports: []string{port}}
+	if network && port != "" {
+		c.lost = c.ports
+	}
+	return p.rerunRules(ctx, tx, c)
 }
 
 // recordConnectionWrite writes a connection write's audit rows and tells the
@@ -381,14 +391,14 @@ func (spec *RelationshipSpec) validConnection() error {
 
 // createConnection makes the connection spec asks for between two components
 // already resolved, and withdraws any pending proposal of the same one.
-func createConnection(ctx context.Context, tx pgx.Tx, actorID, upID, downID string, spec RelationshipSpec) (*Relationship, error) {
+func (p *PG) createConnection(ctx context.Context, tx pgx.Tx, actorID, upID, downID string, spec RelationshipSpec) (*Relationship, error) {
 	// The proposal source's lock first, as an approval and a discovery pass take
 	// it: a create then withdraws a proposal an approval may hold, and without
 	// one order the two deadlock.
 	if err := lockProposals(ctx, tx, SourceSwitchTables); err != nil {
 		return nil, err
 	}
-	_, made, err := writeConnection(ctx, tx, actorID, connectionSpec{Kind: spec.Kind, FromID: upID, FromPort: spec.UpstreamInstance, ToID: downID, By: spec.By})
+	_, made, err := p.writeConnection(ctx, tx, actorID, connectionSpec{Kind: spec.Kind, FromID: upID, FromPort: spec.UpstreamInstance, ToID: downID, By: spec.By})
 	if err != nil {
 		return nil, err
 	}
@@ -397,48 +407,11 @@ func createConnection(ctx context.Context, tx pgx.Tx, actorID, upID, downID stri
 
 // endConnectionRow ends a connection lockRelationshipToEnd holds, with its
 // audit row.
-func endConnectionRow(ctx context.Context, tx pgx.Tx, actorID string, before *Relationship) error {
-	if err := endConnection(ctx, tx, before.ID); err != nil {
+func (p *PG) endConnectionRow(ctx context.Context, tx pgx.Tx, actorID string, before *Relationship) error {
+	if err := p.endConnection(ctx, tx, before.ID); err != nil {
 		return err
 	}
 	return recordConnectionEnd(ctx, tx, actorID, before)
-}
-
-// rejudgePortRules evaluates every enabled rule on a port's link again for the
-// port a network link leaves from (#2895), after its write commits: a rule
-// reading component.connection_ports decides differently once something is
-// connected to the port or taken off it, and a port whose link holds sends no
-// further reading to evaluate it by. One that fails is logged; the reconcile
-// takes the series from there, and the connection stands.
-func (p *PG) rejudgePortRules(ctx context.Context, r *Relationship) {
-	if r == nil || r.UpstreamInstance == "" || !carriesNetwork(r.Kind) {
-		return
-	}
-	port := r.UpstreamInstance
-	rows, err := p.pool.Query(ctx, `select id::text, name from component_event_rule where enabled and sample_key = $1`, PortLinkKey)
-	if err != nil {
-		slog.Warn("a port's rules could not be read to judge again", "facility", "rules", "port", port, "error", err.Error())
-		return
-	}
-	cands, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ruleCandidate, error) {
-		c := ruleCandidate{component: r.UpstreamID, instance: port}
-		return c, row.Scan(&c.rule.ID, &c.rule.Name)
-	})
-	if err != nil {
-		slog.Warn("a port's rules could not be read to judge again", "facility", "rules", "port", port, "error", err.Error())
-		return
-	}
-	for _, c := range cands {
-		if err := p.rejudgeSeries(ctx, c, false); err != nil {
-			slog.Warn("a port's rule could not be judged again after its connection changed; the event rule reconcile takes it from here",
-				"facility", "rules", "rule", c.rule.Name, "port", port, "error", err.Error())
-		}
-	}
-}
-
-func carriesNetwork(kind string) bool {
-	k, _ := connection.KindByName(kind)
-	return slices.ContainsFunc(k.Carries, func(c connection.Carried) bool { return c.Protocol == connection.ProtocolNetwork })
 }
 
 // PortLinkKey is the property a switch reports each port's link on, one

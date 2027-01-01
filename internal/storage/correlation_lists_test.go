@@ -334,3 +334,18 @@ func TestWhatIsBehindAReleasedAlarmFollowsIt(t *testing.T) {
 		t.Errorf("box-1 = %q, want it under sw-2", got)
 	}
 }
+
+// A related_to rule is not checked with the lists, so one that reads them is
+// refused as it is saved: it would never fit.
+func TestARelatedToRuleThatReadsAListIsRefused(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	_, err := r.gw.CreateCorrelationRule(r.ctx, "", storage.CorrelationRuleSpec{Name: "own-link",
+		Event:        storage.CorrelationEvent{SampleKey: correlate.ReachableKey},
+		Related:      storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: correlate.ReachableKey}},
+		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"ac_power"}},
+		TimeLimit:    10 * time.Minute, Type: storage.CorrelationRelatedTo, When: `any(related_event.powers, .down)`}, r.all, r.all)
+	if !errors.Is(err, storage.ErrCorrelationRuleInvalid) || !strings.Contains(err.Error(), "powers") {
+		t.Errorf("err = %v, want the rule refused, naming the lists", err)
+	}
+}

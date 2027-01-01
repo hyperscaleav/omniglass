@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -102,44 +103,122 @@ func (p *PG) wakeOwners(ctx context.Context, tx pgx.Tx, comps, systems []string)
 		return fmt.Errorf("storage: read the systems of components whose values changed hands: %w", err)
 	}
 	reading := slices.Compact(slices.Sorted(slices.Values(slices.Concat(systems, in))))
-	if err := settleCalcOwnersOf(ctx, tx, componentCalc, comps, ""); err != nil {
-		return err
-	}
-	if err := settleCalcOwnersOf(ctx, tx, systemCalc, reading, ""); err != nil {
-		return err
-	}
-	if err := p.markStandardRulesDue(ctx, tx, reading...); err != nil {
-		return err
-	}
-	return p.wakeComponents(ctx, tx, comps)
+	return p.rerunRules(ctx, tx, dataChange{kind: changedValues, components: comps, systems: reading})
 }
 
-// wakeComponents marks due, and wakes, every series of the components an event
-// rule reads, at its newest value.
-func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps []string) error {
+// wakeComponents evaluates again, on the newest value each series of comps says
+// now, the series that enabled event rules read, in the write's transaction:
+// each is marked due, and woken after the commit. With nil ports that is every
+// series a rule reads. Otherwise the write changed what is connected to those
+// ports, and only what port-reading rules need for them is read (portRulesSQL).
+// lost is the ports that lost a network link, noted on the marks so the
+// evaluation can close what the link was the cause of.
+func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps, ports, lost []string) error {
 	if len(comps) == 0 {
 		return nil
 	}
-	days, err := p.metricLaneOf(ctx, tx)
-	if err != nil {
-		return err
+	var err error
+	// A port change (ports is not nil) reads only for the rules that read ports.
+	portChange := ports != nil
+	args := []any{comps}
+	if portChange {
+		args = append(args, ports)
 	}
-	const read = `exists (select 1 from component_event_rule r where r.enabled and r.sample_key = t.name and r.sample_lane = `
-	rows, err := tx.Query(ctx, `
+	// read is whether a rule of the lane reads the series at alias.
+	read := func(alias, lane string) string {
+		if portChange {
+			return `exists (select 1 from ruled d where d.sample_key = t.name and d.sample_lane = '` + lane + `'
+				and (` + alias + `.instance = any($2::text[]) or d.every))`
+		}
+		return `exists (select 1 from component_event_rule r where r.enabled and r.sample_key = t.name and r.sample_lane = '` + lane + `')`
+	}
+	// The property series a record's values are on are the ones stamped
+	// observed. A port's rules also read a calculated property, which no batch
+	// stamps, so for them the series are the rows' own.
+	// Only a value something still reports is evaluated again, as a rule's other
+	// reads count it (liveSampleSQL): one whose endpoint is gone is stored still,
+	// and evaluating it would open an alarm from a reading nobody makes.
+	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
+	properties := `select o.owner_id::text, 'property', t.name, o.instance, n.source, n.ts, 0, coalesce(n.value #>> '{}', '')
+		from property_observed o join property_type_in_effect() t on t.id = o.property_type_id
+		cross join lateral (select p.source, p.ts, p.value, p.upstream_component_id, p.record_id from property p
+			where p.component_id = o.owner_id and p.property_type_id = o.property_type_id and p.instance = o.instance
+				and p.provenance = o.provenance and ` + observerStampSQL("p.source", "p.upstream_component_id") + ` = o.observer
+				and ` + rowStandsSQL("p", rules.OwnerComponent) + `
+			order by p.ts desc, p.id desc limit 1) n
+		where o.owner_id = any($1::uuid[]) and o.provenance in ('observed', 'calculated') and ` + read("o", "property") + `
+			and (o.provenance <> 'observed' or ` + liveInstanceSQL("o.instance", "n.source", "n.upstream_component_id", "n.record_id", "n.ts",
+		"'component'", "o.owner_id", transports, "t.name", native) + `)`
+	if portChange {
+		// Inside a write's transaction the cost must not grow with what a series
+		// has ever said, so each step is one index probe: the instances of the
+		// property, each instance's observers (observerWalkSQL), and each
+		// observer's newest row, with the newest row no observer reported.
+		const of = `p.component_id = w.component_id and p.property_type_id = w.type_id`
+		const its = `x.component_id = s.component_id and x.property_type_id = s.type_id and x.instance = s.instance`
+		properties = `(with recursive want as (select c.id as component_id, t.id as type_id, t.name
+				from unnest($1::uuid[]) c(id) cross join property_type_in_effect() t
+				where exists (select 1 from ruled d where d.sample_key = t.name and d.sample_lane = 'property')),
+			walk as (
+				select w.component_id, w.type_id, w.name, f.instance from want w cross join lateral (
+					select p.instance from property p where ` + of + ` order by p.instance limit 1) f
+				union all
+				select w.component_id, w.type_id, w.name, f.instance from walk w cross join lateral (
+					select p.instance from property p where ` + of + ` and p.instance > w.instance order by p.instance limit 1) f)
+			select s.component_id::text, 'property', t.name, s.instance, n.source, n.ts, 0, coalesce(n.value #>> '{}', '')
+			from walk s cross join lateral (select s.name) t cross join lateral (
+				` + observerWalkSQL("s.component_id", "s.type_id", "s.instance") + `
+				select o.source, o.ts, o.value from src cross join lateral (select q.source, q.ts, q.value from (
+						` + newestObservedSQL("component_id", "s.component_id", "s.type_id", "s.instance", "src.source", "value") + `) q
+					where ` + linkStandsSQL("q.upstream_component_id", "q.record_id", "q.ts", "'component'", "s.component_id") + `
+						and ` + notOverSQL("q.upstream_component_id", "s.component_id", "s.type_id", "q.ts") + `
+						and ` + liveInstanceSQL("s.instance", "q.source", "q.upstream_component_id", "q.record_id", "q.ts", "'component'", "s.component_id", transports, "s.name", native) + `
+					order by q.ts desc, q.id desc limit 1) o
+				union all
+				-- A calculated value, under whatever was declared since. A calc
+				-- rule writes its component's own value alone.
+				select u.source, u.ts, u.value from (select * from property x where ` + its + ` and x.provenance = 'calculated'
+						and s.instance = '' and exists (select 1 from component_calc_rule cr where cr.output_property_type_id = s.type_id)
+					order by x.ts desc, x.id desc limit 1) u
+					where ` + rowStandsSQL("u", rules.OwnerComponent) + `) n
+			where ` + read("s", "property") + `)`
+	}
+
+	// A port change reads only the lanes a port rule is on: planning a read of
+	// the metric lane locks every one of its partitions for the rest of the write.
+	lanes := []string{string(rules.LaneMetric), string(rules.LaneProperty)}
+	if portChange {
+		if lanes, err = collectStrings(ctx, tx, portLanesSQL); err != nil {
+			return fmt.Errorf("storage: read which rules read ports: %w", err)
+		}
+	}
+	var reads []string
+	if slices.Contains(lanes, string(rules.LaneMetric)) {
+		days, err := p.metricLaneOf(ctx, tx)
+		if err != nil {
+			return err
+		}
+		reads = append(reads, `
 		select s.owner_id::text, 'metric', t.name, s.instance, s.source, n.ts, n.value, ''
 		from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 		cross join lateral (`+metricNewestSQL("s.id", days)+`) n
-		where s.owner_id = any($1::uuid[]) and s.owner_kind = 'component' and s.provenance in ('observed', 'calculated') and `+read+`'metric')
-			and `+seriesStandsSQL("s", "n.ts")+`
+		where s.owner_id = any($1::uuid[]) and s.owner_kind = 'component' and s.provenance in ('observed', 'calculated') and `+read("s", "metric")+`
+			and `+seriesStandsSQL("s", "n.ts")+` and `+liveSampleSQL(transports, native))
+	}
+	if slices.Contains(lanes, string(rules.LaneProperty)) {
+		reads = append(reads, properties)
+	}
+	if len(reads) == 0 {
+		return nil
+	}
+	query := strings.Join(reads, `
 		union all
-		select o.owner_id::text, 'property', t.name, o.instance, n.source, n.ts, 0, coalesce(n.value #>> '{}', '')
-		from property_observed o join property_type_in_effect() t on t.id = o.property_type_id
-		cross join lateral (select p.source, p.ts, p.value from property p
-			where p.component_id = o.owner_id and p.property_type_id = o.property_type_id and p.instance = o.instance
-				and p.provenance = o.provenance and `+observerStampSQL("p.source", "p.upstream_component_id")+` = o.observer
-				and `+rowStandsSQL("p", rules.OwnerComponent)+`
-			order by p.ts desc, p.id desc limit 1) n
-		where o.owner_id = any($1::uuid[]) and o.provenance in ('observed', 'calculated') and `+read+`'property')`, comps)
+		`)
+	if portChange {
+		query = `with ruled as materialized (` + portRulesSQL + `)
+		select * from (` + query + `) q`
+	}
+	rows, err := tx.Query(ctx, query, args...)
 	if err != nil {
 		return fmt.Errorf("storage: read what components say now: %w", err)
 	}
@@ -170,8 +249,16 @@ func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps []string) erro
 	}
 	slices.SortFunc(series, compareMarks)
 	c, ln, k, in, sr, tss := markColumns(series, func(m seriesMark) time.Time { return newest[m].ts })
-	if _, err := tx.Exec(ctx, dueMarkInsertSQL, c, ln, k, in, sr, tss); err != nil {
+	if _, err := tx.Exec(ctx, dueMarkAnywaySQL, c, ln, k, in, sr, tss); err != nil {
 		return fmt.Errorf("storage: mark what components say now due: %w", err)
+	}
+	if len(lost) > 0 {
+		// The rows the insert above wrote, and holds.
+		if _, err := tx.Exec(ctx, `update component_event_due d set lost_ports = array(select distinct unnest(coalesce(d.lost_ports, '{}') || $6::text[]))
+			from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[]) k(c, l, k, i, s)
+			where d.component_id = k.c and d.lane = k.l and d.key = k.k and d.instance = k.i and d.source = k.s`, c, ln, k, in, sr, lost); err != nil {
+			return fmt.Errorf("storage: note the ports that lost a link: %w", err)
+		}
 	}
 	wakes := make([]Wake, len(series))
 	for i, m := range series {

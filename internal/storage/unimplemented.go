@@ -647,6 +647,12 @@ func (UnimplementedGateway) OpenCommandRuns(context.Context, string) ([]CommandR
 	return nil, nil
 }
 func (UnimplementedGateway) SweepCommandSettlements(context.Context) error { return nil }
+
+func (UnimplementedGateway) LinkRelated(context.Context) error { return nil }
+
+func (UnimplementedGateway) ListRelated(context.Context, []string, []int64, scope.Set, scope.Set) (RelatedTo, error) {
+	return RelatedTo{}, nil
+}
 func (UnimplementedGateway) GetSimImpairment(context.Context, string) (impair.Impairment, error) {
 	return impair.Impairment{}, nil
 }
@@ -1987,4 +1993,14 @@ func (UnimplementedGateway) SetSystemConnectionChoice(context.Context, string, s
 }
 func (UnimplementedGateway) ApplySystemConnections(context.Context, string, string, scope.Set, scope.Set, scope.Set, ConnectionScopes) ([]SystemConnection, error) {
 	return nil, nil
+}
+
+func (UnimplementedGateway) ListMemberSystems(context.Context, string, scope.Set) ([]MemberSystem, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) AddMemberSystem(context.Context, string, string, string, scope.Set, scope.Set) error {
+	return nil
+}
+func (UnimplementedGateway) RemoveMemberSystem(context.Context, string, string, string, scope.Set, scope.Set) error {
+	return nil
 }
