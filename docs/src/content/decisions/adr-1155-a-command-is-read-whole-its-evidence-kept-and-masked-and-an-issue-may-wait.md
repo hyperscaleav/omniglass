@@ -1,7 +1,7 @@
 ---
 title: "A command is read whole, its evidence kept and masked, and an issue may wait"
 date: 2026-10-25
-status: "Accepted, amended by ADR-1630"
+status: "Accepted, amended by ADR-1630 and ADR-3753"
 summary: "A command reads back from issue to settlement (#1155): GET /components/{name}/commands and /commands/{id}, gated command:read on the component tier with the read and action split, carrying each transition's time, the in-flight phase (derived, never stored), the settle mode, the evidence and a reason. The row keeps the reply, masked of the dispatched endpoint's secrets and of credential-labeled pairs before it is stored, and what decided the outcome; each terminal status lands command-settled, command-failed or command-timed-out, joining command-lifecycle. An issue may wait (1 to 120 seconds, 64 waiters, 4 a principal, a 429 before anything is issued), judging the command at its deadline"
 refs: [1155]
 ---
@@ -78,3 +78,5 @@ refs: [1155]
   component the operator does not control, so it is masked before it is ever stored rather than at
   each read, and the wait holds a request open, so it is bounded in time and in count before it
   writes anything.
+- **Amended by [ADR-3753](/developer/architecture/decisions/adr-3753/):** `settled_by` also takes
+  `check`, for a power cycle the server did not send.

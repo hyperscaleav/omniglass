@@ -33,6 +33,9 @@ var relatedReadExempt = map[string]struct{ route, why string }{
 	"renders":         {"", "the address (ADR-0089), open on #3040"},
 	"location_path":   {"/search", "the search hit's address (ADR-0089), open on #3040"},
 	"location_labels": {"/search", "the search hit's address as words (ADR-0089), open on #3040"},
+	// Why a component cannot be power cycled is a sentence that names the PDU
+	// or switch by name and says nothing else of it (#3753).
+	"refusal": {"/components/{name}/power", "a refusal gives a closed feeder's name (#3753)"},
 }
 
 // readRowFacts are the fields that share a name-only reference's prefix and

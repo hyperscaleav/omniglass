@@ -206,7 +206,11 @@ function Detail(props: { c: Command; asked: string; id: string; href?: string })
               {(via) => (
                 <KVStacked
                   label="Sent via"
-                  hint="The component that manages this one and passed the command on to it. The endpoint, outpost and driver below are that component's."
+                  hint={
+                    via().relationship_type === "connection"
+                      ? "The PDU or switch that feeds this component, which switched it. The endpoint, outpost and driver below are that component's."
+                      : "The component that manages this one and passed the command on to it. The endpoint, outpost and driver below are that component's."
+                  }
                   value={<SentVia via={via()} />}
                 />
               )}
