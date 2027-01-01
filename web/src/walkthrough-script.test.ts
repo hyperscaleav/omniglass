@@ -282,6 +282,11 @@ describe("walkthrough setup", () => {
       { method: "PAUSE", seconds: 60 },
     ]);
   });
+  // A correlation rule is saved off and only a PATCH switches it on (#3759).
+  it("takes a patch beside them", () => {
+    const w = ok([{ wait: { text: "x" }, caption: "a" }], { setup: [{ patch: "/correlation-rules/local/x", body: { enabled: true } }] });
+    expect(w.setup).toEqual([{ method: "PATCH", path: "/correlation-rules/local/x", body: { enabled: true } }]);
+  });
   it("refuses an until without a read or a text, and a pause past five minutes", () => {
     const m = bad({
       title: "T",
