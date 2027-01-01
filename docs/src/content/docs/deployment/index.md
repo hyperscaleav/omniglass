@@ -25,6 +25,7 @@ brings up a working omniglass with a simulated fleet; it is for learning, not pr
 - **[Running in production](/deployment/production/)** covers sizing PostgreSQL, backups, upgrades and
   what is still to come.
 - **[Running a simulator](/deployment/simulator/)** serves a simulated fleet to an outpost.
+- **[Security](/deployment/security/)** says how to report a vulnerability and what the project scans.
 - **[PR preview environments](/developer/contributing/pr-previews/)** give a pull request a live copy of the console.
 
 Once a server is up, managing accounts and access moves to the [Admin Guide](/admin-guide/).
