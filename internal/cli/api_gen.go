@@ -7681,7 +7681,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <name>",
 					Short:   "Delete a metric type",
-					Long:    "Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. A metric type that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on, and after a change to the rule until the open alarms that still go by it have cleared, and for ten minutes at least. The answer says which alarms those are. Gated by metric_type:delete. metric_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
+					Long:    "Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. A metric type that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on. After the rule changes, it holds for about twenty minutes more, counted from the change or from when the last open alarm from before it cleared, whichever is later. The answer says which alarms those are. Gated by metric_type:delete. metric_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass metric-type delete <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -9519,7 +9519,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <name>",
 					Short:   "Delete a property",
-					Long:    "Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one relationships use as their record's key is a 409 counting them. A property that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on, and after a change to the rule until the open alarms that still go by it have cleared, and for ten minutes at least. The answer says which alarms those are. Gated by property_type:delete. property_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
+					Long:    "Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one relationships use as their record's key is a 409 counting them. A property that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on. After the rule changes, it holds for about twenty minutes more, counted from the change or from when the last open alarm from before it cleared, whichever is later. The answer says which alarms those are. Gated by property_type:delete. property_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass property-type delete <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {

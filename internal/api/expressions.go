@@ -134,7 +134,7 @@ func registerExpressionRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		var err error
 		if site.Name == rules.SiteCorrelation {
 			// Its bindings are the keys it reads, so the check answers them.
-			c, failed := gw.CheckCorrelationWhen(ctx, in.Body.Source)
+			c, failed := gw.CheckCorrelationWhen(ctx, in.Body.Source, a.scopeFor(ctx, "component", "read").All)
 			if failed != nil {
 				return nil, huma.Error500InternalServerError("checking the expression failed")
 			}

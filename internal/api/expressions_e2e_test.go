@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/expression"
@@ -130,6 +132,33 @@ func TestValidateExpression(t *testing.T) {
 	if parts := validate(viewer, map[string]any{"site": "correlation", "source": `event.value["interface-oper-status"] == "down"`}, http.StatusOK); parts.OK {
 		t.Fatalf("a when that names no part of a value that has several: %+v, want a refusal", parts)
 	}
+
+	// A value every component reports by parts is refused as creating the rule is, for who
+	// may read them all. Anyone else is not told what the components report, by either.
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	var comp string
+	if err := conn.QueryRow(ctx, `insert into component (name, product_id) select 'two-packs', id from product order by name limit 1 returning id::text`).Scan(&comp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, `insert into property_type (name, label, data_type) values ('pack-state', 'Pack state', 'string')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, `insert into property_observed (component_id, property_type_id, instance, provenance, observer, observed_at)
+		select $1::uuid, t.id, i, 'observed', i, now() from property_type t, unnest('{one,two}'::text[]) i where t.name = 'pack-state'`, comp); err != nil {
+		t.Fatal(err)
+	}
+	const packs = `event.value["pack-state"] == "ok"`
+	if whole := validate(ownerTok, map[string]any{"site": "correlation", "source": packs}, http.StatusOK); whole.OK {
+		t.Error("a value that comes in parts compiles for a reader of every component, want it refused as the create is")
+	}
+	c.do(ownerTok, http.MethodPost, "/correlation-rules", map[string]any{"name": "packs", "event": map[string]any{"sample_key": "video-signal"}, "related_event": map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"},
+		"relationship": map[string]any{"side": "upstream", "protocols": []string{"ac_power"}}, "time_limit": "10m", "type": "caused_by", "when": packs}, http.StatusUnprocessableEntity)
+	part := userWithGrants(t, ctx, dsn, "expr-part", []grant{{role: "viewer", scopeKind: "component", scopeID: comp}})
+	c.do(part, http.MethodPost, "/expressions:validate", map[string]any{"site": "correlation", "source": packs}, http.StatusOK)
 
 	validate(viewer, map[string]any{"site": "nope", "source": "true", "key": "room-temperature"}, http.StatusUnprocessableEntity)
 	validate(viewer, map[string]any{"site": "criteria", "source": "true", "key": "no-such-key"}, http.StatusUnprocessableEntity)

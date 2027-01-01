@@ -501,7 +501,7 @@ func insertPastRule(ctx context.Context, tx pgx.Tx, r *CorrelationRule, version 
 }
 
 // tendPastCorrelationRules asks again what a change that took in the open alarms may
-// have missed, and removes the earlier forms of rules that no open alarm opened under.
+// have missed, and removes the earlier forms of rules that no open alarm goes by.
 // One replaced a moment ago stays, and so does one that a transaction still open may
 // have read as a rule in force: an alarm may have opened under it and not have
 // committed. So a form goes only when the look before this one saw it, and every
@@ -510,10 +510,11 @@ func insertPastRule(ctx context.Context, tx pgx.Tx, r *CorrelationRule, version 
 // The sweep calls it. It asks at every sweep, and looks for what may go only once in
 // pastRulesEvery, since that reads every open alarm.
 func (p *PG) tendPastCorrelationRules(ctx context.Context) error {
-	// The versions open alarms opened at are read once, however many forms are kept.
+	// The versions open alarms opened at are read once, however many forms are kept. A form
+	// is for the alarms about its own event alone.
 	const (
-		held = `with held as materialized (select distinct coalesce(a.correlation_version, 0) as version from alarm a where a.cleared_at is null and a.component_id is not null) `
-		done = `p.replaced_at < now() - interval '10 minutes' and p.id = any($1::uuid[]) and ` + oldestRunningSQL + ` >= $2 and (p.included or not exists (select 1 from held where held.version >= p.since and held.version < p.until))`
+		held = `with held as materialized (select distinct coalesce(a.correlation_version, 0) as version, r.sample_key as key from alarm a join component_event_rule r on r.id = a.raised_by_rule_id where a.cleared_at is null and a.component_id is not null) `
+		done = `p.replaced_at < now() - interval '10 minutes' and p.id = any($1::uuid[]) and ` + oldestRunningSQL + ` >= $2 and (p.included or not exists (select 1 from held where held.key = p.event_sample_key and held.version >= p.since and held.version < p.until))`
 	)
 	now := time.Now()
 	look := now.Sub(time.Unix(0, p.pastRulesLooked.Load())) >= pastRulesEvery
@@ -547,8 +548,12 @@ func (p *PG) tendPastCorrelationRules(ctx context.Context) error {
 		if !look {
 			return nil, nil
 		}
-		_, err := tx.Exec(ctx, held+`delete from past_correlation_rule p where `+done, seen...)
-		return nil, err
+		// What committed since the last ask by the clock is asked as the trace goes.
+		if _, err := tx.Exec(ctx, held+`, due as (delete from past_correlation_rule p where `+done+` returning p.included, p.until, p.replaced_at)
+			`+markLateSQL+` and due.included`, seen...); err != nil {
+			return nil, fmt.Errorf("storage: remove the earlier forms of correlation rules: %w", err)
+		}
+		return nil, nil
 	})
 	if err == nil && look {
 		return p.sawPastRules(ctx, now)
@@ -627,20 +632,11 @@ func brokenWhens(ctx context.Context, q querier) (map[whenReader]bool, error) {
 // keepsWhens runs remove, which takes key out of the catalog, and refuses it when a
 // correlation rule reads key: the rule would go on showing as on and link nothing, and
 // an open alarm would lose the rule it opened under. It holds the version of the rules,
-// as every write to them does, so none is written beside it. An earlier form that no open
-// alarm can be asked by goes first: the sweep keeps one for any alarm that opened in its
-// time, where only those about its event go by it.
+// as every write to them does, so none is written beside it.
 func keepsWhens(ctx context.Context, tx pgx.Tx, key string, remove func() error) error {
 	// A statement of its own: what is read next must see the write it waited for.
 	if _, err := tx.Exec(ctx, `select 1 from correlation_rule_version for update`); err != nil {
 		return fmt.Errorf("storage: hold the correlation rules: %w", err)
-	}
-	// One replaced a moment ago stays: an alarm may have opened under it and not have
-	// committed.
-	if _, err := tx.Exec(ctx, `delete from past_correlation_rule p where not p.included and p."when" <> '' and p.replaced_at < now() - $1::interval
-		and not exists (select 1 from alarm a join component_event_rule r on r.id = a.raised_by_rule_id where a.cleared_at is null and a.component_id is not null
-			and r.sample_key = p.event_sample_key and coalesce(a.correlation_version, 0) >= p.since and coalesce(a.correlation_version, 0) < p.until)`, pastRulesEvery); err != nil {
-		return fmt.Errorf("storage: drop the earlier forms of rules no alarm goes by: %w", err)
 	}
 	before, err := brokenWhens(ctx, tx)
 	if err != nil {
@@ -681,9 +677,9 @@ type KeyReadByWhenError struct {
 
 func (e *KeyReadByWhenError) Error() string {
 	if len(e.Rules) == 0 {
-		return fmt.Sprintf("%s was read by a correlation rule before it was changed or deleted: %s. Open alarms still go by that. It can be deleted once those alarms have cleared, and ten minutes after the change", e.Key, strings.Join(e.Earlier, ", "))
+		return fmt.Sprintf("%s can't be deleted yet: open alarms may still be checked by an older version of a correlation rule that reads it: %s. Try again about twenty minutes after the rule was changed, or after the last of those alarms cleared, whichever is later", e.Key, strings.Join(e.Earlier, ", "))
 	}
-	return fmt.Sprintf("%s is read by the when of a correlation rule that is on: %s. Switch the rule off or change it first. If that change includes the open alarms, the key can be deleted at once. If not, wait until the alarms that still go by the rule have cleared, and ten minutes after the change", e.Key, strings.Join(e.Rules, ", "))
+	return fmt.Sprintf("%s is read by the when of a correlation rule that is on: %s. Switch the rule off or change it first. If that change includes the open alarms, the key can be deleted at once. If not, wait about twenty minutes after the change, or after the last alarm from before it has cleared, whichever is later", e.Key, strings.Join(e.Rules, ", "))
 }
 
 // pastRulesEvery is how often a server looks for earlier forms that may go. It is the
@@ -693,10 +689,17 @@ const pastRulesEvery = 10 * time.Minute
 // The alarms a change could not see are asked again four times: at the next sweep, then
 // 15 seconds, a minute and ten minutes after the change. A round waits 5 seconds for
 // what it reads (correlationWait), so the second finds all but the odd one.
+// One that commits later still is asked as the trace of the change goes, once every
+// transaction of its time has ended.
 const (
 	askIncludedTimes = `case when p.replaced_at > now() - interval '15 seconds' then 1 when p.replaced_at > now() - interval '1 minute' then 2
 		when p.replaced_at >= now() - interval '10 minutes' then 3 else 4 end`
 	askIncludedDue = `(p.included and p.asked < ` + askIncludedTimes + `)`
+	// Of the changes in due, the alarms to ask again.
+	markLateSQL = `insert into alarm_root_recheck_due (component_id)
+		select distinct a.component_id from due join alarm a on coalesce(a.correlation_version, 0) < due.until
+			and a.updated_at > due.replaced_at - interval '10 minutes' and a.updated_at <> due.replaced_at
+		where a.cleared_at is null and a.promoted_at is null and a.root_alarm_id is not null and a.component_id is not null`
 )
 
 // askIncludedAgain marks, for the sweep's root check, the alarms that were put under a
@@ -706,10 +709,7 @@ const (
 func askIncludedAgain(ctx context.Context, tx pgx.Tx) error {
 	if _, err := tx.Exec(ctx, `with due as (
 			update past_correlation_rule p set asked = `+askIncludedTimes+` where `+askIncludedDue+` returning p.until, p.replaced_at)
-		insert into alarm_root_recheck_due (component_id)
-		select distinct a.component_id from due join alarm a on coalesce(a.correlation_version, 0) < due.until
-			and a.updated_at > due.replaced_at - interval '10 minutes' and a.updated_at <> due.replaced_at
-		where a.cleared_at is null and a.promoted_at is null and a.root_alarm_id is not null and a.component_id is not null`); err != nil {
+		`+markLateSQL); err != nil {
 		return fmt.Errorf("storage: mark the alarms a changed correlation rule left: %w", err)
 	}
 	return nil

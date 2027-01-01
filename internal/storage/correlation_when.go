@@ -385,14 +385,14 @@ type CorrelationWhenCheck struct {
 }
 
 // CheckCorrelationWhen checks a when as saving a rule does, and saves nothing. It asks
-// the catalog and the drivers which values come in several parts, and never what the
-// components report, which not every reader of rules may know.
-func (p *PG) CheckCorrelationWhen(ctx context.Context, when string) (*CorrelationWhenCheck, error) {
+// the catalog and the drivers which values come in several parts, and with fleet, for a
+// caller who may read every component, what the components report too (severalValues).
+func (p *PG) CheckCorrelationWhen(ctx context.Context, when string, fleet bool) (*CorrelationWhenCheck, error) {
 	catalog, err := catalogEnvSpec(ctx, p.pool, nil)
 	if err != nil {
 		return nil, err
 	}
-	spec, failed := savedCorrelationSpec(ctx, p.pool, catalog, false)
+	spec, failed := savedCorrelationSpec(ctx, p.pool, catalog, fleet)
 	var out CorrelationWhenCheck
 	out.Env, out.Diagnostics, out.Refused = rules.CheckCorrelation(spec, when)
 	if *failed != nil {

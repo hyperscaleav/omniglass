@@ -54,7 +54,7 @@ func TestAKeyACorrelationRuleReadsCannotBeDeleted(t *testing.T) {
 				}
 			}
 			// A rule that is off, or gone, cannot be switched off: the refusal says what to wait for.
-			const waits = "have cleared"
+			const waits = "about twenty minutes after"
 			earlier := func(when string) {
 				t.Helper()
 				refused(when, waits)
@@ -101,19 +101,20 @@ func TestAKeyIsHeldOnlyForTheAlarmsThatGoByTheRule(t *testing.T) {
 	if err := r.gw.DeleteCorrelationRule(r.ctx, "", "camera-lost-power", storage.CorrelationInclude{}, r.all); err != nil {
 		t.Fatal(err)
 	}
-	clearAll := `update alarm set cleared_at = now() where id in ('` + strip.ID + `', '` + c1.ID + `')`
 	r.exec(t, `update past_correlation_rule set replaced_at = '2026-01-02 03:04:05Z'`)
 	err := r.gw.DeletePropertyType(r.ctx, "", "own-key")
 	if err == nil || !strings.Contains(err.Error(), "camera-lost-power (alarms about "+powerRule("").Event.SampleKey+" from before 2026-01-02 03:04 UTC)") {
 		t.Errorf("with one of its alarms open: %v, want a refusal that says which alarms hold it", err)
 	}
 	// Just after the change an alarm may still be opening under it, unseen.
-	r.exec(t, clearAll+`; update past_correlation_rule set replaced_at = now()`)
+	r.exec(t, `update alarm set cleared_at = now() where id in ('`+strip.ID+`', '`+c1.ID+`'); update past_correlation_rule set replaced_at = now()`)
+	r.gw.ExportLookAtPastRulesAgain()
+	r.sweep(t)
 	var held *storage.KeyReadByWhenError
 	if err := r.gw.DeletePropertyType(r.ctx, "", "own-key"); !errors.As(err, &held) {
 		t.Errorf("a moment after the change: %v, want it refused still", err)
 	}
-	r.exec(t, `update past_correlation_rule set replaced_at = now() - interval '11 minutes'`)
+	r.cleanedUp(t, r.conn)
 	if err := r.gw.DeletePropertyType(r.ctx, "", "own-key"); err != nil {
 		t.Errorf("with only a worn lamp's alarm open: %v", err)
 	}
@@ -217,6 +218,71 @@ func TestAnEarlierFormWaitsForTheTransactionsOfItsTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.cleanedUp(t, beside)
+}
+
+// The key such a form reads stays too: the alarm that is opening would come apart.
+func TestAKeyWaitsForAnAlarmStillOpeningUnderAnEarlierForm(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.cameras(t, map[string]float64{"c1": -1})
+	r.exec(t, `insert into property_type (name, label, data_type) values ('own-key', 'Own key', 'string')`)
+	r.own(t, powerRule(`!event.has["own-key"]`))
+	strip := r.down(t, "strip-1")
+	r.sweep(t)
+	r.lateBelow(t, "c1", strip)
+	beside := r.second(t)
+	if err := r.gw.DeleteCorrelationRule(r.ctx, "", "camera-lost-power", storage.CorrelationInclude{}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{`update alarm set cleared_at = now() where id = '` + strip.ID + `'`, `update past_correlation_rule set replaced_at = now() - interval '1 hour'`} {
+		if _, err := beside.Exec(r.ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 3 {
+		r.gw.ExportLookAtPastRulesAgain()
+		r.sweep(t)
+	}
+	var held *storage.KeyReadByWhenError
+	if err := r.gw.DeletePropertyType(r.ctx, "", "own-key"); !errors.As(err, &held) {
+		t.Errorf("with an alarm still opening: %v, want it refused", err)
+	}
+}
+
+// An alarm that commits under a root long after a change took in the open alarms is asked
+// once more, before the trace of the change goes: the change could not see it.
+func TestAnAlarmThatCommitsLongAfterAChangeIsAskedAgain(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.cameras(t, map[string]float64{"c1": -1})
+	r.own(t, powerRule(""))
+	strip := r.down(t, "strip-1")
+	r.sweep(t)
+	tx, late := r.lateBelow(t, "c1", strip)
+	if _, err := tx.Exec(r.ctx, `update alarm set correlation_version = (select correlation_version from alarm where id = $1::uuid) where id = $2::uuid`, strip.ID, late.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.include(t, "camera-lost-power", false)
+	beside := r.second(t)
+	// Every ask by the clock is over.
+	if _, err := beside.Exec(r.ctx, `update past_correlation_rule set replaced_at = replaced_at - interval '1 minute', asked = 4`); err != nil {
+		t.Fatal(err)
+	}
+	r.sweep(t)
+	if err := tx.Commit(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.sweep(t)
+	if got := r.root(t, late); got != "strip-1" {
+		t.Fatalf("it is under %q before the last look, so this proves nothing", got)
+	}
+	r.cleanedUp(t, r.conn)
+	for range 3 {
+		r.sweep(t)
+	}
+	if got := r.root(t, late); got != "" {
+		t.Errorf("it is under %q, want it on its own: the rule was switched off for the open alarms too", got)
+	}
 }
 
 // The same for a transaction that began after the change did, and before it was

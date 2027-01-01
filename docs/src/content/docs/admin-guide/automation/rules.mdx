@@ -751,9 +751,10 @@ omniglass correlation-rule update battery-ran-out --enabled
 
 Switching a rule on checks it once more. If a value it reads is no longer in the catalog, you are told which one
 and the rule stays off. A property or a metric cannot be deleted while a rule that is on reads it. After you
-switch that rule off, change it or delete it, wait ten minutes, and until the open alarms that still go by it have
-cleared. If you try sooner, you are told which alarms those are. If the change includes the open alarms, there is
-nothing to wait for.
+switch that rule off, change it or delete it, the open alarms from before are still checked by its older
+version. Wait about twenty minutes after the change, or after the last of those alarms has cleared, whichever
+is later. If you try sooner, you are told which alarms those are. If the change includes the open alarms,
+there is nothing to wait for.
 
 To include the open alarms, send the `preview` value from the preview's answer. What the preview
 listed is then what happens. If the alarms have changed since, nothing is changed and you preview again:
@@ -766,7 +767,7 @@ omniglass correlation-rule update battery-ran-out --enabled \
 Only someone who may read every component can include them, since the change can move alarms anywhere.
 
 The alarms that stay as they are go on by the rule they opened under, so the server keeps that earlier form of
-it. A form goes some twenty minutes after the last alarm that opened under it has cleared.
+it. A form goes some twenty minutes after the last alarm that is checked by it has cleared.
 
 ### When a rule groups too much
 

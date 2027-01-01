@@ -1727,7 +1727,7 @@ type Gateway interface {
 	UpdateCorrelationRule(ctx context.Context, actorID, ref string, patch CorrelationRulePatch, include CorrelationInclude, action scope.Set) (*CorrelationRule, error)
 	DeleteCorrelationRule(ctx context.Context, actorID, ref string, include CorrelationInclude, action scope.Set) error
 	PreviewCorrelationRule(ctx context.Context, change CorrelationRuleChange, read scope.Set, people *RecipientView) (*CorrelationRulePreview, error)
-	CheckCorrelationWhen(ctx context.Context, when string) (*CorrelationWhenCheck, error)
+	CheckCorrelationWhen(ctx context.Context, when string, fleet bool) (*CorrelationWhenCheck, error)
 	// The action rule (#618): reads catalog-shaped, writes all-scope.
 	ListActionRules(ctx context.Context) ([]ActionRule, error)
 	// UpsertNotificationTarget and UpsertActionRule install the shipped
