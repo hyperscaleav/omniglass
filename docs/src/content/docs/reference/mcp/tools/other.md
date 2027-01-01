@@ -103,10 +103,10 @@ Shows what a change to a correlation rule would do, writing nothing: a saved rul
 | `delete` | boolean | no | Preview deleting the saved rule |
 | `description` | string | no | What it says happened, and why |
 | `enabled` | boolean | no | Whether the rule is on |
-| `event` | object | no |  |
+| `event` | array | no | The events being explained (replaces the whole list) |
 | `label` | string | no | A human label (empty clears it) |
 | `name` | string | no | The saved rule to preview a change to, by name or uuid: its own fields stand in for any the body leaves out, enabled among them. Absent for a new rule, which is previewed as switched on |
-| `related_event` | object | no |  |
+| `related_event` | array | no | The events that explain them (replaces the whole list) |
 | `relationship` | object | no |  |
 | `time_limit` | string | no | The longest time allowed between the two events, from 1m to 168h, such as 10m |
 | `turn_off_original` | boolean | no | Also switch off the shipped rule this one was copied from (copy_of), in the same write, so that both are never on or off by a failure between two. It goes with a change that leaves this rule on, on a rule that is a copy (a 422 otherwise) |

@@ -207,6 +207,7 @@ type alarmCauseBody struct {
 	Rule           string                 `json:"rule,omitempty" doc:"The correlation rule that linked the two alarms, by name; absent once that rule is deleted"`
 	RuleLabel      string                 `json:"rule_label,omitempty" doc:"That rule's label"`
 	RuleID         string                 `json:"rule_id,omitempty" doc:"That rule's uuid"`
+	Pair           *correlationPairBody   `json:"pair,omitempty" doc:"The entry of each side of the rule that matched: event is what this alarm is about, related_event what the rule looked for at the other end of the relationship"`
 	Relationship   *alarmRelationshipBody `json:"relationship,omitempty" doc:"The relationship it went through, from this alarm's component to the one at its other end: the cause's own component, or one on the way to it that has no alarm. For a rule on side downstream, that is the component plugged into this alarm's port. Absent when the caller may not read that component (component:read)"`
 }
 
