@@ -692,6 +692,9 @@ components:
         component_label:
           description: That component's current label; absent when it has none
           type: string
+        pair:
+          $ref: "#/components/schemas/CorrelationPairBody"
+          description: "The entry of each side of the rule that matched: event is what this alarm is about, related_event what the rule looked for at the other end of the relationship"
         relationship:
           $ref: "#/components/schemas/AlarmRelationshipBody"
           description: "The relationship it went through, from this alarm's component to the one at its other end: the cause's own component, or one on the way to it that has no alarm. For a rule on side downstream, that is the component plugged into this alarm's port. Absent when the caller may not read that component (component:read)"
@@ -4140,6 +4143,9 @@ components:
         event_type:
           description: "The type of event, by name: any event, whether or not it opened an alarm. Type related_to only"
           type: string
+        same_port:
+          description: "Side downstream only, where this event is on the component depended on: it must be about the very port the connection comes from. It never fits when either port is not known. A caused_by rule needs it on every entry there"
+          type: boolean
         sample_key:
           description: "The property or metric the event's rule reads: it names an alarm. Give this or event_type"
           type: string
@@ -4170,6 +4176,9 @@ components:
           description: The root it is under now; absent when it stands alone
         message:
           type: string
+        pair:
+          $ref: "#/components/schemas/CorrelationPairBody"
+          description: The entry of each side of the rule that would link it; absent when it comes to stand alone
         raised_at:
           format: date-time
           type: string
@@ -4238,6 +4247,28 @@ components:
         - relinked
         - alarms
       type: object
+    CorrelationPairBody:
+      additionalProperties: false
+      properties:
+        event:
+          $ref: "#/components/schemas/CorrelationPairEventBody"
+          description: The entry of the rule's event that matched
+        related_event:
+          $ref: "#/components/schemas/CorrelationPairEventBody"
+          description: The entry of the rule's related_event that matched
+      required:
+        - event
+        - related_event
+      type: object
+    CorrelationPairEventBody:
+      additionalProperties: false
+      properties:
+        sample_key:
+          description: The property or metric the event's rule reads
+          type: string
+      required:
+        - sample_key
+      type: object
     CorrelationRelatedBody:
       additionalProperties: false
       properties:
@@ -4250,6 +4281,9 @@ components:
         event_type:
           description: "The type of the related event, by name: any event, whether or not it opened an alarm. Type related_to only"
           type: string
+        same_port:
+          description: "Side upstream only, where this event is on the component depended on: it must be about the very port the connection comes from. It never fits when either port is not known"
+          type: boolean
         sample_key:
           description: "The property or metric the related event's rule reads: it names an alarm. Give this or event_type"
           type: string
@@ -4264,11 +4298,8 @@ components:
           type:
             - array
             - "null"
-        same_port:
-          description: "Whether the alarm on the component depended on must be about the very port the connection comes from: the related event's on side upstream, the event's on side downstream. It never fits when either port is not known"
-          type: boolean
         side:
-          description: "Where the related event's component is from the event's: upstream, a component the event's depends on, or downstream, a component that depends on it. A caused_by rule's downstream needs related_event.caused and same_port. A related_to rule may also say same_system: one component, or two in one system"
+          description: "Where the related event's component is from the event's: upstream, a component the event's depends on, or downstream, a component that depends on it. A caused_by rule's downstream needs caused on every related_event and same_port on every event. A related_to rule may also say same_system: one component, or two in one system"
           type: string
       required:
         - side
@@ -4293,8 +4324,11 @@ components:
           description: Whether the rule is on. A change to it is for the alarms that open after it, unless its writer chose to include the open ones
           type: boolean
         event:
-          $ref: "#/components/schemas/CorrelationEventBody"
-          description: The event being explained
+          description: "The events being explained: any one of them pairs with any one related_event. At least one; the order has no meaning"
+          items:
+            $ref: "#/components/schemas/CorrelationEventBody"
+          minItems: 1
+          type: array
         id:
           description: The rule's uuid, the stable form of name
           type: string
@@ -4309,8 +4343,11 @@ components:
           description: "Shipped with Omniglass by the boot seed: only its enabled switch is the operator's, and it cannot be deleted"
           type: boolean
         related_event:
-          $ref: "#/components/schemas/CorrelationRelatedBody"
-          description: The event that explains it
+          description: "The events that explain them: any one of them pairs with any one event. At least one; the order has no meaning"
+          items:
+            $ref: "#/components/schemas/CorrelationRelatedBody"
+          minItems: 1
+          type: array
         relationship:
           $ref: "#/components/schemas/CorrelationRelationshipBody"
           description: What joins the two events' components
@@ -4382,6 +4419,9 @@ components:
             - loop
             - when
           type: string
+        pair:
+          $ref: "#/components/schemas/CorrelationPairBody"
+          description: The entry of each side of the rule that found that alarm; absent when the rule found none
         relationship:
           $ref: "#/components/schemas/AlarmRelationshipBody"
           description: The relationship the rule came closest along; absent when it found none
@@ -4770,8 +4810,11 @@ components:
           description: "Leave it out: a new rule starts off, and true is a 422. Preview it, then switch it on with an update"
           type: boolean
         event:
-          $ref: "#/components/schemas/CorrelationEventBody"
-          description: The event being explained
+          description: "The events being explained: any one of them pairs with any one related_event. At least one; the order has no meaning"
+          items:
+            $ref: "#/components/schemas/CorrelationEventBody"
+          minItems: 1
+          type: array
         label:
           description: A human label
           type: string
@@ -4784,8 +4827,11 @@ components:
           pattern: ^[a-z0-9][a-z0-9-]*$
           type: string
         related_event:
-          $ref: "#/components/schemas/CorrelationRelatedBody"
-          description: The event that explains it
+          description: "The events that explain them: any one of them pairs with any one event. At least one; the order has no meaning"
+          items:
+            $ref: "#/components/schemas/CorrelationRelatedBody"
+          minItems: 1
+          type: array
         relationship:
           $ref: "#/components/schemas/CorrelationRelationshipBody"
           description: What joins the two events' components. A related_to rule may leave it out, which is side same_system
@@ -14547,8 +14593,11 @@ components:
           description: Whether the rule is on
           type: boolean
         event:
-          $ref: "#/components/schemas/CorrelationEventBody"
-          description: The event being explained (replaces it)
+          description: The events being explained (replaces the whole list)
+          items:
+            $ref: "#/components/schemas/CorrelationEventBody"
+          minItems: 1
+          type: array
         label:
           description: A human label (empty clears it)
           type: string
@@ -14556,8 +14605,11 @@ components:
           description: "The saved rule to preview a change to, by name or uuid: its own fields stand in for any the body leaves out, enabled among them. Absent for a new rule, which is previewed as switched on"
           type: string
         related_event:
-          $ref: "#/components/schemas/CorrelationRelatedBody"
-          description: The event that explains it (replaces it)
+          description: The events that explain them (replaces the whole list)
+          items:
+            $ref: "#/components/schemas/CorrelationRelatedBody"
+          minItems: 1
+          type: array
         relationship:
           $ref: "#/components/schemas/CorrelationRelationshipBody"
           description: What joins the two events' components (replaces it)
@@ -22038,8 +22090,11 @@ components:
           description: Whether the rule is on
           type: boolean
         event:
-          $ref: "#/components/schemas/CorrelationEventBody"
-          description: The event being explained (replaces it)
+          description: The events being explained (replaces the whole list)
+          items:
+            $ref: "#/components/schemas/CorrelationEventBody"
+          minItems: 1
+          type: array
         include_open_alarms:
           description: Apply the change to the alarms already open too, as the preview listed. Left out, they stay exactly as they are, also when they are evaluated again. It needs preview, and the right to read every component
           type: boolean
@@ -22050,8 +22105,11 @@ components:
           description: "With include_open_alarms, the preview field of the answer to :preview for this very change. When the open alarms have changed since, the change is refused with a 409: preview it again"
           type: string
         related_event:
-          $ref: "#/components/schemas/CorrelationRelatedBody"
-          description: The event that explains it (replaces it)
+          description: The events that explain them (replaces the whole list)
+          items:
+            $ref: "#/components/schemas/CorrelationRelatedBody"
+          minItems: 1
+          type: array
         relationship:
           $ref: "#/components/schemas/CorrelationRelationshipBody"
           description: What joins the two events' components (replaces it)
