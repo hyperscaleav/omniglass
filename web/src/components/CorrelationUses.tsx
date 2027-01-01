@@ -12,26 +12,25 @@ import { PILL_NEUTRAL } from "../lib/subscriptions";
 // that explain it, and those that name it as a cause. Rules match on the value
 // an event rule reads, so this is a match on that value. Nothing is drawn where
 // there are none.
-const HINT = "Correlation rules that name the value this rule reads. Caused by: they can group this alarm under another. Can cause: they can group another under it.";
+const HINT = "Rules that match the value this rule reads. Caused by: they can group its alarm under another. Can cause: they can group another under it.";
 
 export default function CorrelationUses(p: { sampleKey: string }): JSX.Element {
   const rules = useRead(correlationRulesQuery);
-  const named = () => (rules.data ?? []).flatMap((r) => [
-    ...(r.event.sample_key === p.sampleKey ? [{ r, as: "Caused by" }] : []),
-    ...(r.related_event.sample_key === p.sampleKey ? [{ r, as: "Can cause" }] : []),
-  ]);
+  const named = () => (rules.data ?? []).filter((r) => r.event.sample_key === p.sampleKey || r.related_event.sample_key === p.sampleKey);
+  const side = (r: CorrelationRule) =>
+    r.event.sample_key !== p.sampleKey ? "Can cause" : r.related_event.sample_key !== p.sampleKey ? "Caused by" : "Both";
   const word = (r: CorrelationRule) => (r.enabled ? <span class="badge badge-soft badge-success badge-sm">on</span> : <span class={PILL_NEUTRAL}>off</span>);
   return (
     <Show when={named().length > 0}>
       <section class="flex flex-col gap-2" aria-label="Correlation rules">
         <Eyebrow label="Correlation rules" hint={HINT} />
         <ul class="flex flex-col gap-1">
-          <For each={named()} keyed={(u) => `${u.as}:${u.r.id}`}>
-            {(u) => (
+          <For each={named()} keyed={(r) => r.id}>
+            {(r) => (
               <li class="flex items-center gap-2 text-sm">
-                <span class="w-20 flex-none text-[12px] text-faint">{u().as}</span>
-                <span class="min-w-0 flex-1 truncate"><EntityLink kind="correlation_rule" entity={{ name: catalogAddress(u().r), label: entityLabel(u().r) }} /></span>
-                {word(u().r)}
+                <span class="w-20 shrink-0 text-faint">{side(r())}</span>
+                <span class="min-w-0 flex-1 truncate"><EntityLink kind="correlation_rule" entity={{ name: catalogAddress(r()), label: entityLabel(r()) }} /></span>
+                {word(r())}
               </li>
             )}
           </For>

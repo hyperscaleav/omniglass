@@ -26,16 +26,23 @@ const CHANGE_WORDS: Record<CorrelationMoveBody["change"], string> = {
   grouped: "would group",
   apart: "would come apart",
   moved: "would move",
-  relinked: "new cause",
+  relinked: "would get a new cause",
 };
-const SHOWN = 6;
+// The same, of the alarms that have cleared.
+const PAST_WORDS: Record<CorrelationMoveBody["change"], string> = {
+  grouped: "would have grouped",
+  apart: "would have come apart",
+  moved: "would have moved",
+  relinked: "would have got a new cause",
+};
+const SHOWN = 4;
 
 const total = (o: CorrelationOutcome) => o.grouped + o.apart + o.moved + o.relinked;
 
 // Counts is what one outcome does, as pills. apart is shown at zero when the
 // change stops a rule, which is the number a person asks about then.
 function Counts(p: { o: CorrelationOutcome; stopping: boolean; past?: boolean }): JSX.Element {
-  const words = (k: CorrelationMoveBody["change"]) => (p.past ? CHANGE_WORDS[k].replace("would ", "would have ").replace("have group", "have grouped").replace("have move", "have moved") : CHANGE_WORDS[k]);
+  const words = (k: CorrelationMoveBody["change"]) => (p.past ? PAST_WORDS : CHANGE_WORDS)[k];
   const shown = () =>
     (["grouped", "apart", "moved", "relinked"] as const).filter((k) => p.o[k] > 0 || (k === "apart" && p.stopping));
   return (
@@ -67,14 +74,17 @@ function Move(p: { m: CorrelationMoveBody }): JSX.Element {
   const told = () => [...new Set((p.m.told ?? []).map((t) => (t.personal ? (t.recipient ?? "a person") : (t.target ?? t.channel))))];
   return (
     <li class="flex flex-col gap-0.5 px-3 py-2">
-      <span class="flex min-w-0 items-center gap-2">
+      <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <SeverityBadge name={p.m.severity} size="xs" />
-        <a class="min-w-0 truncate font-medium hover:underline" href={withBase(`/components/${p.m.component_id}`)}>{p.m.component}</a>
-        <span class={`${PILL_NEUTRAL} ml-auto flex-none`}>{CHANGE_WORDS[p.m.change]}</span>
+        <a class="min-w-0 break-all font-medium hover:underline" href={withBase(`/components/${p.m.component_id}`)}>{p.m.component}</a>
       </span>
-      <span class="truncate text-[12px] text-muted">{p.m.message}</span>
+      <span class="flex items-center justify-between gap-2">
+        <span class="min-w-0 truncate text-[12px] text-muted">{p.m.message}</span>
+        <span class={`${PILL_NEUTRAL} flex-none`}>{CHANGE_WORDS[p.m.change]}</span>
+      </span>
       <span class="flex flex-wrap gap-x-3 text-[12px] text-faint">
-        <Show when={p.m.from}>{(e) => <End word="from" end={e()} />}</Show>
+        {/* A new cause under the same component names it once. */}
+        <Show when={p.m.from?.component_id !== p.m.to?.component_id && p.m.from}>{(e) => <End word="from" end={e()} />}</Show>
         <Show when={p.m.to}>{(e) => <End word="under" end={e()} />}</Show>
         <Show when={told().length > 0}><span class="break-all">Notifies {told().join(", ")}</span></Show>
         <Show when={p.m.already_told}><span>already told</span></Show>

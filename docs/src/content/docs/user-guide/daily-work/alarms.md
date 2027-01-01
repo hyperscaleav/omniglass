@@ -221,7 +221,7 @@ follows what the components are [connected to](/user-guide/basics/fleet/) or run
   port it is plugged into goes dark.
 - A component stops answering, so what it sends a picture or sound to has no signal. A control link does not count.
 
-To learn why an open alarm was not grouped, open it and then **Why not grouped**. Each rule about its event
+To learn why an open alarm was not grouped, open it and then **Not grouped**. Each rule about its event
 says the first thing that did not fit.
 
 Every other alarm keeps its own line and is sent as usual. A worn lamp on a display behind a dead switch is

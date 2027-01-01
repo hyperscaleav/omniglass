@@ -107,6 +107,7 @@ export function protocolWord(p: string): string {
   return known ? known.label : p;
 }
 
+export const EFFECT_WORDS: Record<string, string> = { outage: "Outage", degraded: "Degraded" };
 export const EFFECTS = [
   { value: "", label: "Any" },
   { value: "outage", label: "Outage" },

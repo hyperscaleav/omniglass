@@ -29,6 +29,7 @@ import { PILL_NEUTRAL } from "../lib/subscriptions";
 import { whenGone } from "../lib/leave_guard";
 import {
   EFFECTS,
+  EFFECT_WORDS,
   PROTOCOLS,
   SIDES,
   copyDraft,
@@ -104,19 +105,17 @@ const UiContext = createContext<Ui | null>(null);
 
 // EventCell is an event as a person knows it: the event rule's name, with the
 // value it reads small under it.
-function EventCell(p: { choices: EventChoice[]; sampleKey: string; note?: string }): JSX.Element {
+function EventCell(p: { choices: EventChoice[]; sampleKey: string }): JSX.Element {
   return (
     <span class="flex min-w-0 flex-col leading-snug">
       <Truncate class="text-[13px]" text={eventName(p.choices, p.sampleKey)} />
-      <span class="truncate text-[11px] text-faint">
-        <span class="font-data">{p.sampleKey}</span>
-        <Show when={p.note}> · {p.note}</Show>
-      </span>
+      {/* A value no event rule names shows once. */}
+      <Show when={eventName(p.choices, p.sampleKey) !== p.sampleKey}>
+        <span class="truncate font-data text-[11px] text-faint">{p.sampleKey}</span>
+      </Show>
     </span>
   );
 }
-
-const effectNote = (r: CorrelationRule) => (r.related_event.alarm_effect ? r.related_event.alarm_effect : undefined);
 
 function WhereCell(p: { rule: CorrelationRule }): JSX.Element {
   const protocols = () => (p.rule.relationship.protocols ?? []).map(protocolWord).join(", ");
@@ -201,9 +200,9 @@ export default function CorrelationRules(): JSX.Element {
 
   const columns: FlatColumn<CorrelationRule>[] = [
     identityColumn<CorrelationRule>(),
-    { key: "event", label: "Event", width: "150px", sortVal: (r) => eventName(choices(), r.event.sample_key ?? ""), cell: (r) => <EventCell choices={choices()} sampleKey={r.event.sample_key ?? ""} /> },
-    { key: "cause", label: "Caused by", width: "150px", sortVal: (r) => eventName(choices(), r.related_event.sample_key ?? ""), cell: (r) => <EventCell choices={choices()} sampleKey={r.related_event.sample_key ?? ""} note={effectNote(r)} /> },
-    { key: "where", label: "Where", width: "100px", sortVal: (r) => r.relationship.side, cell: (r) => <WhereCell rule={r} /> },
+    { key: "event", label: "Event", width: "145px", sortVal: (r) => eventName(choices(), r.event.sample_key ?? ""), cell: (r) => <EventCell choices={choices()} sampleKey={r.event.sample_key ?? ""} /> },
+    { key: "cause", label: "Caused by", width: "145px", sortVal: (r) => eventName(choices(), r.related_event.sample_key ?? ""), cell: (r) => <EventCell choices={choices()} sampleKey={r.related_event.sample_key ?? ""} /> },
+    { key: "where", label: "Where", width: "120px", sortVal: (r) => r.relationship.side, cell: (r) => <WhereCell rule={r} /> },
     { key: "within", label: "Within", width: "60px", cell: (r) => <span class="font-data text-[12px]">{withinWords(r.time_limit)}</span> },
     { key: "official", label: "Origin", width: "74px", sortVal: (r) => String(r.official), cell: (r) => (r.official ? <span class="badge badge-ghost badge-sm">official</span> : <span class="badge badge-outline badge-sm">custom</span>) },
     { key: "enabled", label: "On", width: "58px", sortVal: (r) => String(r.enabled), cell: (r) => <RuleSwitch rule={r} /> },
@@ -379,7 +378,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
             <KVStacked label="Where" hint={CORRELATION_HINTS.side} value={`${sideOf(r().relationship.side).label}: ${sideOf(r().relationship.side).means}`} />
             <KVStacked label="Joined by" hint={CORRELATION_HINTS.joined} value={(r().relationship.protocols ?? []).map(protocolWord).join(", ")} />
             <Show when={r().related_event.alarm_effect}>
-              {(e) => <KVStacked label="Cause's effect" hint={CORRELATION_HINTS.effect} value={e()} />}
+              {(e) => <KVStacked label="Cause's effect" hint={CORRELATION_HINTS.effect} value={EFFECT_WORDS[e()] || e()} />}
             </Show>
             <Show when={r().relationship.same_port}>
               <KVStacked label="Port" hint={CORRELATION_HINTS.samePort} value="the same port" />

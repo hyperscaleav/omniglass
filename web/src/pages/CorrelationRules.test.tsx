@@ -38,6 +38,7 @@ let current!: ReturnType<typeof serve>;
 async function mount(me: Me = admin, over: Table = {}) {
   const server = serve({
     "/auth/me": me,
+    "/severity-levels": { severity_levels: [] },
     "/metric-types": { metric_types: [] },
     "/property-types": { property_types: [] },
     "/correlation-rules": { correlation_rules: [shipped, own] },
@@ -137,6 +138,26 @@ describe("CorrelationRules", () => {
     fireEvent.click(within(box).getByRole("button", { name: "Turn on" }));
     await server.settle();
     expect(within(box).getByText(/the server said no/)).toBeTruthy();
+  });
+
+  it("names a value no event rule reads once", async () => {
+    await mount(admin, { "/event-rules": { event_rules: [] } });
+    // Two rules, each naming the value once for its event and once for its cause.
+    expect(screen.getAllByText("power-state").length).toBe(2);
+    expect(screen.getAllByText("ups-state").length).toBe(2);
+  });
+
+  it("names a component once when its cause stays under it", async () => {
+    const end = { component: "ups-1", component_id: uuidFor("cmp-ups") };
+    const move = { alarm_id: uuidFor("a-1"), component: "display-1", component_id: uuidFor("cmp-d"), severity: "high", message: "Power off", change: "relinked" as const, from: end, to: end, already_told: false, raised_at: at };
+    const server = await mount(admin, {
+      "POST /correlation-rules:preview": answer({ enabled_now: true, enabled: false, open_alarms: outcome({ relinked: 1, alarms: [move] }) }),
+    });
+    fireEvent.click(screen.getByRole("switch", { name: "Upstream power lost on" }));
+    const box = await dialog();
+    await server.settle();
+    expect(within(box).getAllByText("ups-1").length).toBe(1);
+    expect(within(box).getByText("would get a new cause")).toBeTruthy();
   });
 
   it("offers a shipped rule Copy and no Edit or Delete", async () => {
