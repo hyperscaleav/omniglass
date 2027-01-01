@@ -172,6 +172,9 @@ export default function AlarmDetail(props: {
             </span>
           } />
         </Show>
+        <Show when={a().caused && a().cause?.rule ? a().cause : undefined}>
+          {(c) => <KVStacked label="Grouped by" value={<span class="text-xs">{c().rule_label || c().rule}{c().pair ? `: ${c().pair!.event.sample_key} under ${c().pair!.related_event.sample_key}` : ""}</span>} />}
+        </Show>
         <Show when={a().promoted_at ? root() : undefined}>
           {(r) => <KVStacked label="Was caused by" value={<span class="text-xs">{r().component_label || r().component || r().message}, still failing after it cleared</span>} />}
         </Show>

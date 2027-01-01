@@ -934,13 +934,13 @@ rule says what it is about.
   person who can't open the root: it is in the message text and its facts, and a later rename does not
   change it.
 - **An alarm says how it was linked.** Every alarm read carries `cause`: the alarm that caused it
-  directly, the rule that linked the two, and the relationship from its own component (what the
+  directly, the rule that linked the two, the `pair` of the rule's events that matched, and the relationship from its own component (what the
   connection carries and the port it comes from). A reader who may not open the cause's component sees its name
-  and label, and not the rule. `GET /components/{name}/alarms/{id}:correlation` answers
+  and label, and not the rule. The console shows the rule and the pair on the alarm, under **Grouped by**. `GET /components/{name}/alarms/{id}:correlation` answers
   why an alarm is grouped. For one that stands alone it names each rule and the first thing that did not fit:
   the rule is `off`, it is `newer` than the alarm, the alarm is about another `event`, no such `relationship` is there, no
   `related_event` is open, its `alarm_effect` is too mild, it is not itself `caused` by something else, it is not the `same_port`, the `time_limit` has
-  passed, the link would be a `loop`, or the rule's `when` is not true. It is evaluated from what you may open: a component you may not open is left out
+  passed, the link would be a `loop`, or the rule's `when` is not true. Where it got as far as an alarm, it names the `pair` it looked by. It is evaluated from what you may open: a component you may not open is left out
   before the rules are asked.
 - **Alarm reads carry it.** Every alarm read (a component's, a system's, the fleet queue, the API, the
   CLI) carries `caused` and `root_alarm` (its id, component and label, message and times). A reader who

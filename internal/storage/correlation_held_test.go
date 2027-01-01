@@ -103,7 +103,7 @@ func TestAKeyIsHeldOnlyForTheAlarmsThatGoByTheRule(t *testing.T) {
 	}
 	r.exec(t, `update past_correlation_rule set replaced_at = '2026-01-02 03:04:05Z'`)
 	err := r.gw.DeletePropertyType(r.ctx, "", "own-key")
-	if err == nil || !strings.Contains(err.Error(), "camera-lost-power (alarms about "+powerRule("").Event.SampleKey+" from before 2026-01-02 03:04 UTC)") {
+	if err == nil || !strings.Contains(err.Error(), "camera-lost-power (alarms about "+powerRule("").Event[0].SampleKey+" from before 2026-01-02 03:04 UTC)") {
 		t.Errorf("with one of its alarms open: %v, want a refusal that says which alarms hold it", err)
 	}
 	// Just after the change an alarm may still be opening under it, unseen.

@@ -4169,7 +4169,7 @@ export type CorrelationRelationshipBody = {
 };
 
 /**
- * A rule that says one event caused another (`caused_by`) or only that two are related (`related_to`), by what the two events are, the relationship between their components and the longest time between them, and when it needs to, by an expression that narrows them.
+ * A rule that says one event caused another (`caused_by`) or only that two are related (`related_to`), by the events on each side (any one of one list with any one of the other), the relationship between their components and the longest time between them, and when it needs to, by an expression that narrows them.
  */
 export type CorrelationRuleBody = {
   /** A URL to the JSON Schema for this object. */

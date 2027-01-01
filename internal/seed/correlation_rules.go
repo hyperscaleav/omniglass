@@ -18,24 +18,31 @@ import (
 //go:embed correlation_rules.yaml
 var correlationRulesYAML []byte
 
+// correlationEventDoc is one entry of a rule's event, and correlationRelatedDoc
+// one of its related_event.
+type correlationEventDoc struct {
+	SampleKey string `yaml:"sample_key" json:"sample_key"`
+	SamePort  bool   `yaml:"same_port" json:"same_port,omitempty"`
+}
+
+type correlationRelatedDoc struct {
+	SampleKey   string `yaml:"sample_key" json:"sample_key"`
+	AlarmEffect string `yaml:"alarm_effect" json:"alarm_effect,omitempty"`
+	Caused      *bool  `yaml:"caused" json:"caused,omitempty"`
+	SamePort    bool   `yaml:"same_port" json:"same_port,omitempty"`
+}
+
 // correlationRuleDoc is one rule as correlation_rules.yaml says it, and as the
 // docs table reads it.
 type correlationRuleDoc struct {
-	Name        string `yaml:"name" json:"name"`
-	Label       string `yaml:"label" json:"label"`
-	Description string `yaml:"description" json:"description"`
-	Event       struct {
-		SampleKey string `yaml:"sample_key" json:"sample_key"`
-	} `yaml:"event" json:"event"`
-	Related struct {
-		SampleKey   string `yaml:"sample_key" json:"sample_key"`
-		AlarmEffect string `yaml:"alarm_effect" json:"alarm_effect"`
-		Caused      *bool  `yaml:"caused" json:"caused,omitempty"`
-	} `yaml:"related_event" json:"related_event"`
+	Name         string                  `yaml:"name" json:"name"`
+	Label        string                  `yaml:"label" json:"label"`
+	Description  string                  `yaml:"description" json:"description"`
+	Event        []correlationEventDoc   `yaml:"event" json:"event"`
+	Related      []correlationRelatedDoc `yaml:"related_event" json:"related_event"`
 	Relationship struct {
 		Side      string   `yaml:"side" json:"side"`
 		Protocols []string `yaml:"protocols" json:"protocols"`
-		SamePort  bool     `yaml:"same_port" json:"same_port"`
 	} `yaml:"relationship" json:"relationship"`
 	TimeLimit string `yaml:"time_limit" json:"time_limit"`
 	When      string `yaml:"when" json:"when,omitempty"`
@@ -68,10 +75,17 @@ func CorrelationRules() ([]storage.CorrelationRuleSpec, error) {
 		if err != nil {
 			return nil, fmt.Errorf("seed: correlation_rule %s: time_limit: %w", r.Name, err)
 		}
-		out[i] = storage.CorrelationRuleSpec{Name: r.Name, Label: r.Label, Description: r.Description,
-			Event:        storage.CorrelationEvent{SampleKey: r.Event.SampleKey},
-			Related:      storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: r.Related.SampleKey}, AlarmEffect: r.Related.AlarmEffect, Caused: r.Related.Caused},
-			Relationship: storage.CorrelationRelationship{Side: r.Relationship.Side, Protocols: r.Relationship.Protocols, SamePort: r.Relationship.SamePort},
+		var event []storage.CorrelationEvent
+		for _, e := range r.Event {
+			event = append(event, storage.CorrelationEvent{SampleKey: e.SampleKey, SamePort: e.SamePort})
+		}
+		var related []storage.CorrelationRelated
+		for _, x := range r.Related {
+			related = append(related, storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: x.SampleKey, SamePort: x.SamePort},
+				AlarmEffect: x.AlarmEffect, Caused: x.Caused})
+		}
+		out[i] = storage.CorrelationRuleSpec{Name: r.Name, Label: r.Label, Description: r.Description, Event: event, Related: related,
+			Relationship: storage.CorrelationRelationship{Side: r.Relationship.Side, Protocols: r.Relationship.Protocols},
 			TimeLimit:    limit, When: r.When, Type: r.Type, Enabled: true}
 	}
 	return out, nil

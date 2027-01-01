@@ -43,7 +43,7 @@ var (
 // and switches it on.
 func (f *linkFixture) rule(t *testing.T, name string, event, related storage.CorrelationEvent, change ...func(*storage.CorrelationRuleSpec)) {
 	t.Helper()
-	spec := storage.CorrelationRuleSpec{Name: name, Event: event, Related: storage.CorrelationRelated{CorrelationEvent: related},
+	spec := storage.CorrelationRuleSpec{Name: name, Event: []storage.CorrelationEvent{event}, Related: []storage.CorrelationRelated{{CorrelationEvent: related}},
 		TimeLimit: 10 * time.Minute, Type: storage.CorrelationRelatedTo}
 	for _, c := range change {
 		c(&spec)
@@ -461,34 +461,35 @@ func TestChangingARulesType(t *testing.T) {
 func TestWhatEachTypeOfRuleMayName(t *testing.T) {
 	t.Parallel()
 	f := newLinkFixture(t)
-	ok := storage.CorrelationRuleSpec{Name: "x", Event: noSignalEvent, Related: storage.CorrelationRelated{CorrelationEvent: noSignalEvent},
+	ok := storage.CorrelationRuleSpec{Name: "x", Event: []storage.CorrelationEvent{noSignalEvent}, Related: []storage.CorrelationRelated{{CorrelationEvent: noSignalEvent}},
 		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"network"}}, TimeLimit: time.Minute, Type: storage.CorrelationCausedBy}
 	for name, c := range map[string]struct {
 		change func(*storage.CorrelationRuleSpec)
 		says   string
 	}{
-		"an event type in caused_by": {func(s *storage.CorrelationRuleSpec) { s.Related.CorrelationEvent = firmwareEvent }, "Use type related_to"},
+		"an event type in caused_by": {func(s *storage.CorrelationRuleSpec) { s.Related[0].CorrelationEvent = firmwareEvent }, "Use type related_to"},
 		"same_system in caused_by": {func(s *storage.CorrelationRuleSpec) {
 			s.Relationship = storage.CorrelationRelationship{Side: "same_system"}
 		}, "takes a connection"},
 		"no relationship in caused_by": {func(s *storage.CorrelationRuleSpec) { s.Relationship = storage.CorrelationRelationship{} }, "side"},
 		"both names": {func(s *storage.CorrelationRuleSpec) {
-			s.Type, s.Event = storage.CorrelationRelatedTo, storage.CorrelationEvent{SampleKey: correlate.SignalKey, EventType: "test-button-pressed"}
+			s.Type, s.Event[0] = storage.CorrelationRelatedTo, storage.CorrelationEvent{SampleKey: correlate.SignalKey, EventType: "test-button-pressed"}
 		}, "one of the two"},
 		"an unknown event type": {func(s *storage.CorrelationRuleSpec) {
-			s.Type, s.Event = storage.CorrelationRelatedTo, storage.CorrelationEvent{EventType: "no-such"}
+			s.Type, s.Event[0] = storage.CorrelationRelatedTo, storage.CorrelationEvent{EventType: "no-such"}
 		}, "not a registered event type"},
 		"a value of an event type": {func(s *storage.CorrelationRuleSpec) {
-			s.Type, s.Related.CorrelationEvent, s.When = storage.CorrelationRelatedTo, firmwareEvent, `related_event.value["signal-state"] == "x"`
+			s.Type, s.Related[0].CorrelationEvent, s.When = storage.CorrelationRelatedTo, firmwareEvent, `related_event.value["signal-state"] == "x"`
 		}, "saved as an alarm opens"},
 		"caused in related_to": {func(s *storage.CorrelationRuleSpec) {
-			s.Type, s.Related.Caused = storage.CorrelationRelatedTo, new(true)
+			s.Type, s.Related[0].Caused = storage.CorrelationRelatedTo, new(true)
 		}, "caused is read by a caused_by rule alone"},
 		"protocols with same_system": {func(s *storage.CorrelationRuleSpec) {
 			s.Type, s.Relationship = storage.CorrelationRelatedTo, storage.CorrelationRelationship{Side: "same_system", Protocols: []string{"network"}}
 		}, "takes no protocols"},
 	} {
 		spec := ok
+		spec.Event, spec.Related = slices.Clone(ok.Event), slices.Clone(ok.Related)
 		c.change(&spec)
 		_, err := f.gw.CreateCorrelationRule(f.ctx, "", spec, f.all, f.all)
 		if !errors.Is(err, storage.ErrCorrelationRuleInvalid) || !strings.Contains(err.Error(), c.says) {
@@ -496,8 +497,8 @@ func TestWhatEachTypeOfRuleMayName(t *testing.T) {
 		}
 	}
 	// The issue's own example: no relationship means same_system.
-	spec := storage.CorrelationRuleSpec{Name: "link-lost-after-firmware", Event: storage.CorrelationEvent{SampleKey: correlate.LinkKey},
-		Related: storage.CorrelationRelated{CorrelationEvent: firmwareEvent}, TimeLimit: 10 * time.Minute, Type: storage.CorrelationRelatedTo}
+	spec := storage.CorrelationRuleSpec{Name: "link-lost-after-firmware", Event: []storage.CorrelationEvent{{SampleKey: correlate.LinkKey}},
+		Related: []storage.CorrelationRelated{{CorrelationEvent: firmwareEvent}}, TimeLimit: 10 * time.Minute, Type: storage.CorrelationRelatedTo}
 	r, err := f.gw.CreateCorrelationRule(f.ctx, "", spec, f.all, f.all)
 	if err != nil || r.Relationship.Side != storage.CorrelationSameSystem {
 		t.Fatalf("the issue's example: %+v, %v, want side same_system", r, err)

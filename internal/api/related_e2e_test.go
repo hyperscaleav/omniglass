@@ -53,16 +53,16 @@ func TestRelatedEventsOverHTTP(t *testing.T) {
 	f.c.do(f.owner, http.MethodPost, "/event-types", map[string]any{"name": "test-firmware-changed"}, http.StatusCreated)
 	f.c.do(f.owner, http.MethodPost, "/relationships", connectBody("power-cord", "pdu-1", "3", "codec-1"), http.StatusCreated)
 
-	rule := map[string]any{"name": "unreachable-after-firmware", "event": map[string]any{"sample_key": "endpoint-reachable"},
-		"related_event": map[string]any{"event_type": "test-firmware-changed"},
+	rule := map[string]any{"name": "unreachable-after-firmware", "event": []any{map[string]any{"sample_key": "endpoint-reachable"}},
+		"related_event": []any{map[string]any{"event_type": "test-firmware-changed"}},
 		"relationship":  map[string]any{"side": "upstream", "protocols": []string{"ac_power"}}, "time_limit": "10m", "type": "related_to"}
 	made := string(f.c.do(f.owner, http.MethodPost, "/correlation-rules", rule, http.StatusCreated))
 	if !strings.Contains(made, `"event_type":"test-firmware-changed"`) || !strings.Contains(made, `"type":"related_to"`) {
 		t.Errorf("the created rule reads %s", made)
 	}
 	// Leaving the relationship out is same_system, as the issue's example does.
-	bare := map[string]any{"name": "same-box", "event": map[string]any{"sample_key": "link-state"},
-		"related_event": map[string]any{"event_type": "test-firmware-changed"}, "time_limit": "10m", "type": "related_to"}
+	bare := map[string]any{"name": "same-box", "event": []any{map[string]any{"sample_key": "link-state"}},
+		"related_event": []any{map[string]any{"event_type": "test-firmware-changed"}}, "time_limit": "10m", "type": "related_to"}
 	if got := string(f.c.do(f.owner, http.MethodPost, "/correlation-rules", bare, http.StatusCreated)); !strings.Contains(got, `"side":"same_system"`) {
 		t.Errorf("a rule with no relationship reads %s", got)
 	}

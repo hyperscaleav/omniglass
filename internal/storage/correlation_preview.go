@@ -76,8 +76,11 @@ type CorrelationMove struct {
 	RaisedAt                                            time.Time
 	Change                                              string
 	From, To                                            *CorrelationEnd
-	Told                                                []CorrelationTold
-	AlreadyTold                                         bool
+	// EventKey and RelatedKey are the pair a rule would link it by, "" when it
+	// comes to stand alone.
+	EventKey, RelatedKey string
+	Told                 []CorrelationTold
+	AlreadyTold          bool
 }
 
 // CorrelationOutcome is what a change does to one set of alarms. Evaluated is how
@@ -127,10 +130,10 @@ func (s *ruleSet) with(ctx context.Context, q querier, before, after *Correlatio
 		}
 	}
 	if after.groups() {
-		r := chooserRule(after)
-		out = append(out, r)
+		pairs := chooserRules(after)
+		out = append(out, pairs...)
 		if after.When != "" {
-			texts[formOf(r)] = after.When
+			texts[formOf(pairs[0])] = after.When
 		}
 	}
 	whens, err := newCorrelationWhens(ctx, q, out, texts)
@@ -163,11 +166,17 @@ func (s *ruleSet) now() *ruleSet {
 	return next
 }
 
-// chooserRule is a saved rule as the chooser reads it, for every alarm.
-func chooserRule(r *CorrelationRule) correlate.Rule {
-	out := correlate.Rule{ID: r.ID, Name: r.Name, Shipped: r.Official, Event: r.Event.SampleKey, Related: r.Related.SampleKey, Effect: r.Related.AlarmEffect,
-		Protocols: r.Relationship.Protocols, SamePort: r.Relationship.SamePort, Downstream: r.Relationship.Side == "downstream",
-		Caused: r.Related.Caused != nil && *r.Related.Caused, TimeLimit: r.TimeLimit}
+// chooserRules is a saved rule as the chooser reads it, for every alarm: one for
+// each of its pairs, in the order readRuleSet has them.
+func chooserRules(r *CorrelationRule) []correlate.Rule {
+	var out []correlate.Rule
+	for _, e := range sortedEvents(r.Event) {
+		for _, x := range sortedRelated(r.Related) {
+			out = append(out, correlate.Rule{ID: r.ID, Name: r.Name, Shipped: r.Official, Event: e.SampleKey, Related: x.SampleKey, Effect: x.AlarmEffect,
+				Protocols: r.Relationship.Protocols, SamePort: e.SamePort || x.SamePort, Downstream: r.Relationship.Side == "downstream",
+				Caused: x.Caused != nil && *x.Caused, TimeLimit: r.TimeLimit})
+		}
+	}
 	return out
 }
 
@@ -186,7 +195,7 @@ func openWorldSQL(rules []correlate.Rule, whens bool, seen readFilter) string {
 	})
 	return withFilter(seen, `named_rule(id, key) as materialized (`+namedRulesSQL(rules)+`)`) + `
 	select distinct 'edge', d.dependent_component_id::text, d.provider_component_id::text, d.protocol, coalesce(d.provider_port, ''),
-		null::timestamptz, '', '', false, '', null::timestamptz, '', '', '', '', '', '', ` + port + `, 0::bigint
+		null::timestamptz, '', '', false, '', null::timestamptz, '', '', '', '', '', '', '', '', ` + port + `, 0::bigint
 	from connection_edge d where ` + anyOfSQL("d.protocol", protocols) + ` and ` + seen.Pred("d.dependent_component_id") + ` and ` + seen.Pred("d.provider_component_id") + `
 	union all
 	` + alarmRowsSQL(portSQL(rules), facts, "a.promoted_at is null") + `
@@ -273,11 +282,11 @@ func rootsAdmitted(ctx context.Context, tx pgx.Tx, round correlate.Round, read s
 // mark names what a change does, so that an apply can tell it is still what the
 // person was shown: the rule as it would be, and every alarm it moves.
 func (o *changeOutcome) mark(after *CorrelationRule) (string, error) {
-	type row struct{ Alarm, Root, Cause, Via, Protocol, Port string }
+	type row struct{ Alarm, Root, Cause, Via, Protocol, Port, Event, Related string }
 	var rows []row
 	for _, id := range slices.Sorted(maps.Keys(o.move)) {
 		x := o.move[id]
-		rows = append(rows, row{id, x.Root, x.Alarm, x.Via, x.Protocol, x.Port})
+		rows = append(rows, row{id, x.Root, x.Alarm, x.Via, x.Protocol, x.Port, x.Event, x.Related})
 	}
 	var form any
 	if after != nil {
@@ -483,6 +492,7 @@ func (p *PG) describeMoves(ctx context.Context, tx pgx.Tx, out *CorrelationOutco
 	for i := range out.Moves {
 		x := &out.Moves[i]
 		x.Change, x.From, x.To = what(x.AlarmID), ends[from[x.AlarmID]], ends[move[x.AlarmID].Root]
+		x.EventKey, x.RelatedKey = move[x.AlarmID].Event, move[x.AlarmID].Related
 		if people == nil {
 			x.AlreadyTold = false
 		} else if x.Change == CorrelationGrouped || x.Change == CorrelationApart {

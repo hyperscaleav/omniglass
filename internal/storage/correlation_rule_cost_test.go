@@ -73,8 +73,8 @@ func BenchmarkOwnCorrelationRules(b *testing.B) {
 				insert into connection_edge (connection_id, protocol, provider_component_id, dependent_component_id, reached_through)
 				select id, 'ac_power', from_component_id, to_component_id, false from made`, alarms, under)
 			for i := range c.own {
-				run(`insert into correlation_rule (namespace, name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side, protocols, same_port, time_limit, type, enabled, official, "when")
-					values ('local', $1, 'signal-state', 'endpoint-reachable', 'outage', null, 'upstream', '{ac_power}', false, interval '7 days', 'caused_by', true, false, $2)`,
+				run(`insert into correlation_rule (namespace, name, events, related_events, side, protocols, time_limit, type, enabled, official, "when")
+					values ('local', $1, '[{"sample_key": "signal-state"}]', '[{"sample_key": "endpoint-reachable", "alarm_effect": "outage"}]', 'upstream', '{ac_power}', interval '7 days', 'caused_by', true, false, $2)`,
 					fmt.Sprintf("own-%d", i), fmt.Sprintf(`event.value["battery-charge"] < %v && related_event.type != "x"`, map[bool]float64{false: 0.1, true: 0.9}[i == c.own-1]))
 			}
 			for i := range c.forms {
