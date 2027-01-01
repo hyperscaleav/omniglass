@@ -91,6 +91,9 @@ func readRuleSet(ctx context.Context, q querier) (*ruleSet, error) {
 	if err != nil {
 		return nil, err
 	}
+	if compiled, err = withRelatedSaves(ctx, q, compiled); err != nil {
+		return nil, err
+	}
 	set := newRuleSet(version, rules, compiled)
 	set.texts = whens
 	return set, nil

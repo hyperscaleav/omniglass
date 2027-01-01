@@ -81,6 +81,7 @@ type alarmBody struct {
 	PromotedAt *time.Time     `json:"promoted_at,omitempty" doc:"When this alarm stopped being a caused alarm and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise"`
 	RootAlarm  *alarmRootBody `json:"root_alarm,omitempty" doc:"The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. When the root's component is outside the caller's component:read, it names that component by component and component_label alone, with no id, message or times (ADR-3869). Absent for a root"`
 	// The direct cause, the rule that said so and the relationship (#4174).
+	Related []relatedBody   `json:"related,omitempty" doc:"What a related_to correlation rule linked this alarm to, newest first, at most 50: other alarms and events, each with the rule that linked them. It is apart from the cause and changes nothing else. Only what the caller may open is listed, with no count of the rest"`
 	Cause *alarmCauseBody `json:"cause,omitempty" doc:"What a component's alarm was put down to directly: the alarm that caused it, the correlation rule that linked the two and the relationship it went through. root_alarm names the start of the chain, which may be further up. Kept once the alarm stands on its own (promoted_at), as root_alarm is. Absent for an alarm nothing caused and for a system's own"`
 }
 
@@ -328,6 +329,11 @@ func rootBodyOf(a *storage.Alarm) *alarmRootBody {
 // It does the same for each service the alarm names that the caller may not
 // read, and for its direct cause.
 func (a *authenticator) scrubRoots(ctx context.Context, gw storage.Gateway, bodies []alarmBody) error {
+	// Every alarm read comes through here, so what each is related to is read
+	// here too, already cut to what the caller may open.
+	if err := a.relateAlarms(ctx, gw, bodies); err != nil {
+		return err
+	}
 	if err := a.scrubServices(ctx, gw, bodies); err != nil {
 		return err
 	}
