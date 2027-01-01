@@ -56,6 +56,20 @@ type relatedRule struct {
 // after is how long after an event its related one may be received.
 func (r *relatedRule) after() time.Duration { return min(r.TimeLimit, correlate.NoticeGap) }
 
+// relatedFollowsSQL carries events that changed component or system (given, in
+// moveRows) to the links and the candidates that hold where they are. An event
+// that is now on neither has no owner, and no read names one for it.
+const relatedFollowsSQL = `
+		candidates as (update related_candidate c set component_id = g.component_id, system_id = g.system_id from given g where c.event_id = g.id returning 1),
+		links as (update correlation_link l set
+				owner_id = case when a.id is null then l.owner_id else coalesce(a.component_id, a.system_id) end,
+				related_owner_id = case when b.id is null then l.related_owner_id else coalesce(b.component_id, b.system_id) end
+			from (select l2.rule_id, l2.event_id from correlation_link l2 join given g on g.id = l2.event_id
+				union select l3.rule_id, l3.event_id from correlation_link l3 join given g on g.id = l3.related_event_id) k
+			join correlation_link x on x.rule_id = k.rule_id and x.event_id = k.event_id
+			left join given a on a.id = x.event_id left join given b on b.id = x.related_event_id
+			where l.rule_id = k.rule_id and l.event_id = k.event_id returning 1),`
+
 // LinkRelated makes the links the related_to rules ask for among the events
 // written since the last call. It works in steps that each commit, so a pass cut
 // short keeps what it did and the next goes on from there.
@@ -488,14 +502,19 @@ func writeLinks(ctx context.Context, tx pgx.Tx, r *relatedRule, pairs []relatedP
 		events[i], related[i], after[i], gaps[i] = x.event, x.related, x.isAfter, x.gap
 		alarms[i], others[i] = derefOrEmpty(x.alarm), derefOrEmpty(x.relatedAlarm)
 	}
-	if _, err := tx.Exec(ctx, `insert into correlation_link as l (rule_id, rule_name, event_id, related_event_id, alarm_id, related_alarm_id, is_after, gap)
-		select $1::uuid, $2, t.event_id, t.related_event_id, nullif(t.alarm, '')::uuid, nullif(t.other, '')::uuid, t.is_after, t.gap
+	// Each end's component or system is kept on the link, so that a read finds
+	// the ones a reader may not open without reading every link.
+	if _, err := tx.Exec(ctx, `insert into correlation_link as l (rule_id, rule_name, event_id, related_event_id, alarm_id, related_alarm_id, is_after, gap, owner_id, related_owner_id)
+		select $1::uuid, $2, t.event_id, t.related_event_id, nullif(t.alarm, '')::uuid, nullif(t.other, '')::uuid, t.is_after, t.gap,
+			coalesce(e.component_id, e.system_id), coalesce(r.component_id, r.system_id)
 		from unnest($3::bigint[], $4::bigint[], $5::text[], $6::text[], $7::boolean[], $8::interval[]) as t(event_id, related_event_id, alarm, other, is_after, gap)
-		where exists (select 1 from event where id = t.event_id for key share) and exists (select 1 from event where id = t.related_event_id for key share)
-			and (t.alarm = '' or exists (select 1 from alarm where id = nullif(t.alarm, '')::uuid for key share))
+		join event e on e.id = t.event_id
+		join event r on r.id = t.related_event_id
+		where (t.alarm = '' or exists (select 1 from alarm where id = nullif(t.alarm, '')::uuid for key share))
 			and (t.other = '' or exists (select 1 from alarm where id = nullif(t.other, '')::uuid for key share))
+		for share of e, r
 		on conflict (rule_id, event_id) do update set rule_name = excluded.rule_name, related_event_id = excluded.related_event_id,
-			related_alarm_id = excluded.related_alarm_id, is_after = excluded.is_after, gap = excluded.gap, linked_at = now()
+			related_alarm_id = excluded.related_alarm_id, related_owner_id = excluded.related_owner_id, is_after = excluded.is_after, gap = excluded.gap, linked_at = now()
 		where (excluded.is_after, excluded.gap, excluded.related_event_id) < (l.is_after, l.gap, l.related_event_id)`,
 		r.ID, r.Name, events, related, alarms, others, after, gaps); err != nil {
 		return fmt.Errorf("storage: link rule %s: %w", r.Name, err)

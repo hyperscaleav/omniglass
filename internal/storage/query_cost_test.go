@@ -2739,11 +2739,10 @@ func TestQueryCostOfRecordingTheHealthOfManyComponents(t *testing.T) {
 	})
 }
 
-// A system inside another with no location of its own is where the nearest
-// system above it with one is (#4030). Every placed system here has two such
-// systems, one inside the other, and the reader may open every system and no
-// location: the one statement that lists the systems works out where they all
-// are, however many there are.
+// Every placed system here has two systems inside it, one inside the other,
+// each placed where it is, and the reader may open every system and no
+// location: the one statement that lists the systems works out what is above
+// them all, however many there are.
 func TestQueryCostOfPlacingSystemsInsideOthersInTheFleetView(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
@@ -2758,8 +2757,8 @@ func TestQueryCostOfPlacingSystemsInsideOthersInTheFleetView(t *testing.T) {
 			db.Exec(t, `insert into location (name, label, location_type, parent_id) select 'b-' || n, 'Building ' || n, t.id, l.id
 				from generate_series(1, $1::int) n, location_type t, location l where t.name = 'building' and l.name = 'top'`, items)
 			db.Exec(t, `insert into system (name, location_id) select 'outer-' || name, id from location where name like 'b-%'`)
-			db.Exec(t, `insert into system (name, parent_id) select 'mid-' || name, id from system where name like 'outer-%'`)
-			db.Exec(t, `insert into system (name, parent_id) select 'inner-' || name, id from system where name like 'mid-%'`)
+			db.Exec(t, `insert into system (name, parent_id, location_id) select 'mid-' || name, id, location_id from system where name like 'outer-%'`)
+			db.Exec(t, `insert into system (name, parent_id, location_id) select 'inner-' || name, id, location_id from system where name like 'mid-%'`)
 			db.Exec(t, `analyze`)
 			return func() error {
 				v, err := gw.FleetProjection(ctx, scope.Set{}, all, scope.Set{})
@@ -2773,8 +2772,8 @@ func TestQueryCostOfPlacingSystemsInsideOthersInTheFleetView(t *testing.T) {
 					if s.Name == storage.PlatformSystemName {
 						continue
 					}
-					if s.LocationInherited == strings.HasPrefix(s.Name, "outer-") || len(s.Above) != 2 || s.Above[0].Name != "top" {
-						return fmt.Errorf("system %s sits under %v, want the two locations above the outer system", s.Name, s.Above)
+					if len(s.Above) != 2 || s.Above[0].Name != "top" {
+						return fmt.Errorf("system %s sits under %v, want the two locations above it", s.Name, s.Above)
 					}
 				}
 				return nil
@@ -2885,11 +2884,11 @@ func TestQueryCostOfNamingTheLocationsAboveComponents(t *testing.T) {
 }
 
 // The same person opens Alarms, every row at a location of its own: half are on
-// components, and half on systems that are where the system around them is.
+// components, and half on systems inside another.
 func TestQueryCostOfNamingTheLocationsAboveAlarms(t *testing.T) {
 	t.Parallel()
 	locationsAboveCost(t, "list alarms and the locations above them",
-		`insert into system (name, parent_id) select 'inner-' || name, id from system where name like 'sys-r-%';
+		`insert into system (name, parent_id, location_id) select 'inner-' || name, id, location_id from system where name like 'sys-r-%';
 		insert into alarm (component_id, severity, message, dedup_key) select id, 'high', 'down', 'k' from component where name like 'comp-r-%' and right(name, 1) in ('0', '2', '4', '6', '8');
 		insert into alarm (owner_kind, system_id, severity, message, dedup_key) select 'system', id, 'high', 'down', 'k' from system where name like 'inner-%' and right(name, 1) in ('1', '3', '5', '7', '9')`,
 		func(ctx context.Context, gw *storage.PG, items int) ([]string, error) {

@@ -471,7 +471,7 @@ func (p *PG) ListEntityTags(ctx context.Context, ownerKind string, ownerName *st
 
 // ResolveTags returns the effective tags for a component: every key that
 // resolves onto it down the structural cascade (platform -> location tree ->
-// system tree -> component tree), keys unioning and values overriding
+// its primary system -> component tree), keys unioning and values overriding
 // most-specific-wins, with the shadowed candidates included so the surface can
 // teach the override. A non-propagating key resolves only from a binding on the
 // component itself. The component must be within the read scope; an out-of-scope
@@ -572,13 +572,6 @@ comp_chain(id, depth) as (
     from component c join comp_chain cc on c.id = cc.id
     where c.parent_id is not null
 ) cycle id set comp_cyc using comp_path,
-sys_chain(id, depth) as (
-    select id, 0 from seed_sys
-    union all
-    select s.parent_id, sc.depth + 1
-    from system s join sys_chain sc on s.id = sc.id
-    where s.parent_id is not null
-) cycle id set sys_cyc using sys_path,
 loc_chain(id, depth) as (
     select location_id, 0 from target where location_id is not null
     union all
@@ -589,7 +582,7 @@ loc_chain(id, depth) as (
 owners(owner_kind, owner_id, band, depth) as (
                 select 'platform',  null::uuid, 0, 0
     union all   select 'location',  id,         1, depth from loc_chain
-    union all   select 'system',    id,         2, depth from sys_chain
+    union all   select 'system',    id,         2, 0 from seed_sys
     union all   select 'component', id,         3, depth from comp_chain
 ),
 ranked as (
@@ -619,8 +612,8 @@ order by r.key, r.band desc, r.depth asc`
 // ids already filtered to the read scope by the list query (the same contract as
 // the rowActions batch), and this resolver adds no per-id scope check. Each kind
 // resolves the bands that apply to it: a component the full arc (platform, its
-// location tree, its system tree, its component tree); a system platform, its own
-// location tree, and its system tree (a system placed in a location inherits that
+// location tree, its primary system, its component tree); a system platform, its own
+// location tree, and itself (a system placed in a location inherits that
 // location's tags); a location platform and its own location tree. A non-propagating
 // key resolves only from the owner itself. Ids that are not valid uuids are
 // dropped. Owners with no effective tags are simply absent from the map.
@@ -692,13 +685,6 @@ comp_chain(target_id, id, depth) as (
     from component c join comp_chain cc on c.id = cc.id
     where c.parent_id is not null
 ) cycle id set comp_cyc using comp_path,
-sys_chain(target_id, id, depth) as (
-    select target_id, id, 0 from seed_sys
-    union all
-    select sc.target_id, s.parent_id, sc.depth + 1
-    from system s join sys_chain sc on s.id = sc.id
-    where s.parent_id is not null
-) cycle id set sys_cyc using sys_path,
 loc_chain(target_id, id, depth) as (
     select target_id, location_id, 0 from targets where location_id is not null
     union all
@@ -709,7 +695,7 @@ loc_chain(target_id, id, depth) as (
 owners(target_id, owner_kind, owner_id, band, depth) as (
                 select target_id, 'platform',  null::uuid, 0, 0 from targets
     union all   select target_id, 'location',  id, 1, depth from loc_chain
-    union all   select target_id, 'system',    id, 2, depth from sys_chain
+    union all   select target_id, 'system',    id, 2, 0 from seed_sys
     union all   select target_id, 'component', id, 3, depth from comp_chain
 ),
 ranked as (
@@ -754,13 +740,6 @@ with recursive
 targets as (
     select id as target_id, id, location_id from system where id = any($1)
 ),
-sys_chain(target_id, id, depth) as (
-    select target_id, id, 0 from targets
-    union all
-    select sc.target_id, s.parent_id, sc.depth + 1
-    from system s join sys_chain sc on s.id = sc.id
-    where s.parent_id is not null
-) cycle id set sys_cyc using sys_path,
 loc_chain(target_id, id, depth) as (
     select target_id, location_id, 0 from targets where location_id is not null
     union all
@@ -771,7 +750,7 @@ loc_chain(target_id, id, depth) as (
 owners(target_id, owner_kind, owner_id, band, depth) as (
                 select target_id, 'platform', null::uuid, 0, 0 from targets
     union all   select target_id, 'location', id, 1, depth from loc_chain
-    union all   select target_id, 'system',   id, 2, depth from sys_chain
+    union all   select target_id, 'system',   id, 2, 0 from targets
 ),
 ranked as (
     select o.target_id, t.name as key, b.value,

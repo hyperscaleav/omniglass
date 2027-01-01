@@ -832,8 +832,8 @@ rule says what it is about.
   of a cause against the severity of its impact is designed next: a root alarm ranks by the impact
   of its caused alarms and names what it took down (#3108). Its criteria read
   the component's `connection_ports.network.source` (its ports that a network link leaves from), so a port nothing is
-  plugged into raises nothing. The rule is judged again for the port when a connection naming it is
-  made or ended, since a port whose link holds sends no further reading: a dependent declared on
+  plugged into raises nothing. The rule is [evaluated again](/concepts/rules/#what-makes-a-rule-run-again) for the port when a connection
+  naming it is made or ended (an ended link also closes, as `link_ended`, an alarm whose cause it was), since a port whose link holds sends no further reading: a dependent declared on
   a port already dark raises the alarm after the sustain, and removing the last one clears it. The
   match is exact: a connection's port must be spelled as the switch names it (`ge2`, its `ifName`), the
   spelling a discovery proposal carries.
@@ -1007,8 +1007,9 @@ It only shows. It never groups an alarm, holds back or adds a notification, chan
 - **From when the rule is on.** A rule links events received since it was switched on or last changed. The related
   one can be older, as far back as the time limit.
 - **A link stays** if the rule is later changed, switched off or deleted. It goes when either event or alarm goes.
-- **You see only what you may open.** If you may not open the other end, nothing tells you it is there
-  ([ADR-4198](/developer/architecture/decisions/adr-4198/)).
+- **What you may not open is named only.** If you may not open the other event's component or system, you see its
+  name and label and nothing else: no link, time, severity, message or rule. One name stands for all its events,
+  and these come after the ends you may open ([ADR-4198](/developer/architecture/decisions/adr-4198/)).
 
 ## Namespacing
 

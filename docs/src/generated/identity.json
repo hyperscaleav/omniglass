@@ -389,6 +389,12 @@
       "labelled": true
     },
     {
+      "table": "location_health_recount_due",
+      "shape": "id only",
+      "reason": "a location the #4569 upgrade listed to have its health recounted once at boot (#4061); a work list, never named",
+      "labelled": false
+    },
+    {
       "table": "location_type",
       "shape": "key-bearing",
       "labelled": true

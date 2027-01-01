@@ -100,13 +100,10 @@ type FleetSystem struct {
 	ID    string
 	Name  string
 	Label string
-	// LocationID is where the system is (systemPlaceSQL): its own location or,
-	// where LocationInherited, that of the nearest system above it that has one,
-	// the system having none of its own. Nil when no system above it has one.
-	LocationID        *string
-	LocationInherited bool
-	Verdict           string
-	Dots              []FleetDot
+	// LocationID is the system's own location; nil when it has none.
+	LocationID *string
+	Verdict    string
+	Dots       []FleetDot
 	// Above is set only when the caller may not read the system's location (see
 	// FleetAbove).
 	Above []FleetAbove
@@ -173,8 +170,7 @@ var fleetLocationCols = `id, name, coalesce(label, '') as label,
 	location.location_type as location_type_id,
 	parent_id, ` + latestHealth("location_id", "location") + ` as verdict`
 
-var fleetSystemCols = `id, name, coalesce(label, '') as label, ` + systemPlaceSQL("system") + ` as place,
-	location_id is null as unplaced, ` + latestHealth("system_id", "system") + ` as verdict`
+var fleetSystemCols = `id, name, coalesce(label, '') as label, location_id, ` + latestHealth("system_id", "system") + ` as verdict`
 
 // FleetProjection reads the whole in-scope fleet as the canvas draws it.
 func (p *PG) FleetProjection(ctx context.Context, locRead, sysRead, compRead scope.Set) (*FleetView, error) {
@@ -506,11 +502,9 @@ func (p *PG) fleetSystems(ctx context.Context, read scope.Set) ([]FleetSystem, e
 	out := []FleetSystem{}
 	for rows.Next() {
 		var s FleetSystem
-		var unplaced bool
-		if err := rows.Scan(&s.ID, &s.Name, &s.Label, &s.LocationID, &unplaced, &s.Verdict); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.Label, &s.LocationID, &s.Verdict); err != nil {
 			return nil, fmt.Errorf("storage: scan fleet system: %w", err)
 		}
-		s.LocationInherited = unplaced && s.LocationID != nil
 		out = append(out, s)
 	}
 	return out, rows.Err()

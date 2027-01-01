@@ -274,7 +274,8 @@ health commit together or not at all:
 | change a slot's quorum, or one system's override of it | the same staffing crosses a different line |
 | create a system | its opening health starts its history |
 | change the standard a system conforms to | its inherited slot set is swapped, its staffing carried onto the slots that remain |
-| move a system to another location | the contribution moves, so both locations recompute |
+| move a system to another location, or inside another system or out of it | what each location counts can change, so the place it left and the place it is at recompute |
+| add a system to another with no slot, or take it out | a location may start or stop counting the inner one |
 | move a location under another parent | its subtree's contribution moves, so both ancestor chains recompute |
 | delete a system | the location it sat in may have just improved |
 
@@ -312,7 +313,16 @@ move and recomputes them together at its end, as a composite write does.
 A location's recorded health is the worst of its **direct children's recorded health**: the systems in
 it and the locations under it, one latest row each.
 That equals the worst over its whole subtree, because the rollup is worst-wins and each child location
-already holds the worst of its own. A write pays for the chain it touches, not for the fleet under each
+already holds the worst of its own.
+
+**A system inside another counts once.** A location counts a system placed there, unless a system around
+it is at that same location: its parent, or a system it is in, in a slot or not. Then only the outer one
+counts, so a fault the outer system rides through does not mark the location. An inner system the outer
+one has no slot for then counts toward no location's health, though the location still lists it. An inner system at a
+different location counts there. An outer system with no location of its own is where its parent is
+([ADR-4061](/developer/architecture/decisions/adr-4061/)).
+
+A write pays for the chain it touches, not for the fleet under each
 location. It holds only while every child is current, so a recompute locks its whole chain first, then
 rolls it up bottom-up. The health reads still fold the subtree live, and the tests hold the recorded tree
 equal to that fold after every kind of write.
@@ -393,7 +403,8 @@ reader sees what is hurting the system
 **A location's explanation** is its health plus every system beneath it with its own health: a map, not
 a duplicated explanation. The map follows the caller's system read scope, so it names exactly the
 systems the caller can list and open, while the health is the same for everyone who may read the
-location, folded over every system beneath it. **A component's** is the same envelope with no slots and no systems.
+location, folded over every system it counts beneath it. A system inside another is still listed with its
+own health. **A component's** is the same envelope with no slots and no systems.
 
 All three carry the **recorded transitions**, oldest first, one entry per change: the availability
 strip's data and the answer to "since when". The range is `since` and `until` (RFC 3339), defaulting to
@@ -412,7 +423,6 @@ reads as the grey of an unknown health
 - **Pages and the API show 90 days of history.** They read the copy on the property lane, which keeps changes for `retention.property_days`, 90 days by default. The older changes are kept, but nothing shows them. Tracked in [#4171](https://github.com/hyperscaleav/omniglass/issues/4171).
 - **A half-built system reads healthy.** A system with empty slots reads `healthy` while the Warning from `system-incomplete` is open, and the Warning can notify anyone who asked to hear about Warnings. A "not in service" state will stop that. Tracked in [#3648](https://github.com/hyperscaleav/omniglass/issues/3648).
 - **Stale and unmeasured members.** A stale or never-measured member does not show in its system's health: `unknown` is a reading on the component's own reads and never enters the rollup. Tracked in [#2608](https://github.com/hyperscaleav/omniglass/issues/2608).
-- **A location counts only the systems placed in it.** A system inside another, with no location of its own, shows at the outer system's location but is not in that location's health. Tracked in [#4061](https://github.com/hyperscaleav/omniglass/issues/4061).
 - **No alarm belongs to a location.** An alarm is owned by a component or a system; a location's health comes only from the systems under it. Tracked in [#3659](https://github.com/hyperscaleav/omniglass/issues/3659).
 - **No fleet top, service levels or KPIs.** The rollup ends at a top location. There is no `global` owner, no service level target (SLO, SLA) and no KPI set; availability over a window is a system rule's fold of experienced availability, with no attributable availability or minutes lost by root. Tracked in [#2607](https://github.com/hyperscaleav/omniglass/issues/2607).
 

@@ -751,8 +751,9 @@ omniglass component alarm list display-1
 omniglass component event list display-1
 ```
 
-Each lists `related`, with the rule, the other event and, if it opened one, the other alarm. A list holds the 50
-newest that you may open.
+Each lists `related`, with the rule, the other event and, if it opened one, the other alarm. A list holds at most
+50 entries: the newest that you may open, then the names of components and systems you may not
+([what you see of them](/concepts/health-and-alarms/alarms-actions/#two-events-that-are-related)).
 
 ### Narrow a rule with an expression
 

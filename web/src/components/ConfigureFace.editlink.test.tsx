@@ -61,6 +61,7 @@ const routes: Table = {
   "/components/{name}/reachability": { component: "mic", endpoints: [] },
   "/systems/{name}/health": { health: "healthy", transitions: [] },
   "/systems/{name}/slots": { slots: [] },
+  "/systems/{name}/member-systems": { members: [] },
 };
 
 const id: Record<ConfigureKind, string> = { component: comp, system: sys, location: room };

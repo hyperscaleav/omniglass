@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/jackc/pgx/v5"
 )
 
 // The pipeline's component event rules (#3309, #3249, ADR-3359): carried
@@ -132,6 +134,15 @@ var dueMarkInsertSQL = `insert into component_event_due (component_id, lane, key
 			set ts = greatest(component_event_due.ts, excluded.ts), eval_key = excluded.eval_key,
 				marked_at = ` + unparkedAtSQL
 
+// dueMarkAnywaySQL is dueMarkInsertSQL for marks to evaluate whatever was
+// evaluated before (wakeComponents): what a rule reads changed and no sample
+// did, so the mark says it, for the backstop to read if the wake is lost.
+var dueMarkAnywaySQL = strings.NewReplacer(
+	"marked_at, eval_key)", "marked_at, evaluate_anyway, eval_key)",
+	"k.t, now(), ", "k.t, now(), true, ",
+	"on conflict (component_id, lane, key, instance, source) do update\n\t\t\tset ", "on conflict (component_id, lane, key, instance, source) do update\n\t\t\tset evaluate_anyway = true, ",
+).Replace(dueMarkInsertSQL)
+
 // unparkedAtSQL is the marked_at a landing leaves on a due mark already there:
 // its own, unless the mark was parked, which the landing makes due now.
 const unparkedAtSQL = `case when component_event_due.marked_at = 'infinity' then now() else component_event_due.marked_at end`
@@ -158,9 +169,23 @@ var parkReleasedSQL = `insert into component_event_due (component_id, lane, key,
 		on conflict (component_id, lane, key, instance, source) do update
 			set ts = '-infinity', marked_at = 'infinity', eval_key = excluded.eval_key`
 
+// passRead is what a pass did with a series whose marks it spends.
+type passRead struct {
+	// evaluated: it locked the series' mark, then evaluated the series.
+	evaluated bool
+	// ports are the ones it read as having lost a link.
+	ports []string
+}
+
 // spendDue deletes the marks of the series given whose newest sample is no
 // newer than the one evaluated (a mark a later landing moved stays).
-func spendDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) error {
+//
+// A write of a link leaves marks only an evaluation may spend. read holds, for
+// each series a pass looked at, what it did with it: a mark asking to be
+// evaluated anyway stays unless the pass evaluated it, and one naming ports that
+// lost a link (lost_ports) stays unless the pass read them. A series read does
+// not hold is spent whatever its mark says: nothing is left to evaluate.
+func spendDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time, read map[seriesMark]passRead) error {
 	if len(spend) == 0 {
 		return nil
 	}
@@ -170,15 +195,24 @@ func spendDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) 
 	}
 	slices.SortFunc(marks, compareMarks)
 	comps, lanes, keys, insts, srcs, tss := markColumns(marks, func(m seriesMark) time.Time { return spend[m] })
+	saw, evaluated := make([]*string, len(marks)), make([]bool, len(marks))
+	for i, m := range marks {
+		if r, ok := read[m]; ok {
+			list, _ := json.Marshal(append([]string{}, r.ports...)) // strings always marshal
+			saw[i], evaluated[i] = new(string(list)), r.evaluated
+		}
+	}
 	// The marks are locked in compareMarks' order before the delete, which would
 	// otherwise take them in whatever order its join reads them.
 	if _, err := q.Exec(ctx, `delete from component_event_due d
 		using (select p.component_id, p.lane, p.key, p.instance, p.source from component_event_due p
-			join unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[]) as k(c, l, k, i, s, t)
+			join unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[], $7::text[], $8::boolean[]) as k(c, l, k, i, s, t, saw, evaluated)
 				on p.component_id = k.c and p.lane = k.l and p.key = k.k and p.instance = k.i and p.source = k.s and p.ts <= k.t and p.marked_at < 'infinity'
+				and (k.saw is null or ((k.evaluated or not p.evaluate_anyway)
+					and (p.lost_ports is null or p.lost_ports <@ array(select jsonb_array_elements_text(k.saw::jsonb)))))
 			order by `+dueMarkOrderSQL("p")+` for update of p) x
 		where d.component_id = x.component_id and d.lane = x.lane and d.key = x.key and d.instance = x.instance and d.source = x.source`,
-		comps, lanes, keys, insts, srcs, tss); err != nil {
+		comps, lanes, keys, insts, srcs, tss, saw, evaluated); err != nil {
 		return fmt.Errorf("storage: spend due marks: %w", err)
 	}
 	return nil
@@ -190,9 +224,13 @@ func spendDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) 
 // move takes them in (the rule rows, then the marks, then health: ownersMoved
 // and recomputeOrDefer), so the two never wait on each other in a cycle. The
 // marks are spent at the evaluation's end, still under these locks.
-func lockDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) error {
+//
+// It returns the marks it locked. What an evaluation reads after this covers
+// what those marks were written for, and no other: one written later may ask
+// about a link the evaluation never saw.
+func lockDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) (map[seriesMark]bool, error) {
 	if len(spend) == 0 {
-		return nil
+		return nil, nil
 	}
 	marks := make([]seriesMark, 0, len(spend))
 	for m := range spend {
@@ -200,14 +238,25 @@ func lockDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) e
 	}
 	slices.SortFunc(marks, compareMarks)
 	comps, lanes, keys, insts, srcs, tss := markColumns(marks, func(m seriesMark) time.Time { return spend[m] })
-	if _, err := q.Exec(ctx, `select 1 from component_event_due p
+	rows, err := q.Query(ctx, `select p.component_id::text, p.lane, p.key, p.instance, p.source from component_event_due p
 		join unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[]) as k(c, l, k, i, s, t)
 			on p.component_id = k.c and p.lane = k.l and p.key = k.k and p.instance = k.i and p.source = k.s and p.ts <= k.t and p.marked_at < 'infinity'
 		order by `+dueMarkOrderSQL("p")+` for update of p`,
-		comps, lanes, keys, insts, srcs, tss); err != nil {
-		return fmt.Errorf("storage: lock due marks: %w", err)
+		comps, lanes, keys, insts, srcs, tss)
+	if err != nil {
+		return nil, fmt.Errorf("storage: lock due marks: %w", err)
 	}
-	return nil
+	locked := map[seriesMark]bool{}
+	var m seriesMark
+	var lane string
+	if _, err := pgx.ForEachRow(rows, []any{&m.component, &lane, &m.key, &m.instance, &m.source}, func() error {
+		m.lane = rules.Lane(lane)
+		locked[m] = true
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("storage: lock due marks: %w", err)
+	}
+	return locked, nil
 }
 
 // lockReleaseDue takes, FOR UPDATE in lockDue's order, every due mark on the
@@ -330,7 +379,12 @@ func (e *batchEvaluator) evaluateCarried(ctx context.Context, view ruleView) err
 		for range skips {
 			evalSkipped(sctx)
 		}
-		err := spendDue(sctx, e.p.pool, passed)
+		// Passed over unevaluated, so a mark a write of a link left stays.
+		unread := make(map[seriesMark]passRead, len(passed))
+		for m := range passed {
+			unread[m] = passRead{}
+		}
+		err := spendDue(sctx, e.p.pool, passed, unread)
 		done()
 		if err != nil {
 			return err
@@ -398,7 +452,7 @@ func (e *batchEvaluator) evaluateFallback(ctx context.Context) error {
 	mine, args := holding.inSQL().where("d.eval_key", 2)
 	// The read is the drain's, on the component event rules' account.
 	rctx, done := beginEval(ctx, EvalComponentEvent)
-	rows, err := e.p.pool.Query(rctx, `select d.component_id::text, d.lane, d.key, d.instance, d.source, d.ts from component_event_due d
+	rows, err := e.p.pool.Query(rctx, `select d.component_id::text, d.lane, d.key, d.instance, d.source, d.ts, d.evaluate_anyway from component_event_due d
 		where d.marked_at <= now() - $1::interval`+mine+` order by d.marked_at limit `+fmt.Sprint(backstopBatch),
 		append([]any{fallbackAge}, args...)...)
 	if err != nil {
@@ -407,17 +461,22 @@ func (e *batchEvaluator) evaluateFallback(ctx context.Context) error {
 	}
 	spend := map[seriesMark]time.Time{}
 	var marks []seriesMark
+	anyway := map[seriesMark]bool{}
 	for rows.Next() {
 		var m seriesMark
 		var lane string
 		var ts time.Time
-		if err := rows.Scan(&m.component, &lane, &m.key, &m.instance, &m.source, &ts); err != nil {
+		var forced bool
+		if err := rows.Scan(&m.component, &lane, &m.key, &m.instance, &m.source, &ts, &forced); err != nil {
 			rows.Close()
 			done()
 			return err
 		}
 		m.lane = rules.Lane(lane)
 		marks, spend[m] = append(marks, m), ts
+		if forced {
+			anyway[m] = true
+		}
 	}
 	rows.Close()
 	done()
@@ -443,7 +502,7 @@ func (e *batchEvaluator) evaluateFallback(ctx context.Context) error {
 	}
 	slices.SortFunc(mine2, compareMarks)
 	e.fallbacks.Add(int64(len(mine2)))
-	return e.evaluateAll(ctx, mine2, evaluateOpts{spend: spend, prints: true})
+	return e.evaluateAll(ctx, mine2, evaluateOpts{spend: spend, anyway: anyway, prints: true})
 }
 
 // dueMarkOrderSQL is compareMarks' order over the due table aliased t: its

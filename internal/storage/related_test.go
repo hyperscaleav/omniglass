@@ -334,9 +334,87 @@ func TestSameSystemAndASharedComponent(t *testing.T) {
 	wantRelated(t, "a press in no system of its", f.related(t, "press elsewhere"))
 }
 
-// A reader sees the other end only where they may open it, and learns nothing
-// of it otherwise.
-func TestARelatedEventTheReaderMayNotOpenIsNotThere(t *testing.T) {
+// A reader who may not open the other end is told the name of its component or
+// system and nothing else, once however many of its events are linked, after the
+// ends they may open (#4198).
+func TestARelatedEventTheReaderMayNotOpenIsNamedOnly(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	hall, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "room-a"}, f.all, f.all, f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"decoder-1", "display-1"} {
+		if err := f.gw.AddMember(f.ctx, "", "room-a", c, f.all, f.all, f.all, f.all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.sql(t, `update component set label = 'Lobby decoder' where name = 'decoder-1'`)
+	f.sql(t, `update system set label = 'Hall A' where name = 'room-a'`)
+	f.rule(t, "press-after-firmware", storage.CorrelationEvent{EventType: "test-button-pressed"}, firmwareEvent)
+	f.event(t, "display-1", "test-firmware-changed", "display firmware", 0)
+	f.event(t, "decoder-1", "test-button-pressed", "decoder press one", 0)
+	f.event(t, "decoder-1", "test-button-pressed", "decoder press two", 0)
+	if err := insertEvents(f.ctx, f.gw, []storage.EventWrite{{OwnerKind: "system", OwnerID: "room-a", Key: "test-button-pressed", Message: "hall press", TS: time.Now().UTC()}}); err != nil {
+		t.Fatal(err)
+	}
+	f.link(t)
+
+	decoder := storage.Related{Hidden: true, ComponentName: "decoder-1", ComponentLabel: "Lobby decoder"}
+	system := storage.Related{Hidden: true, SystemName: "room-a", SystemLabel: "Hall A"}
+	display, dec := f.comps["display-1"], f.comps["decoder-1"]
+	read := func(components, systems scope.Set) ([]string, []storage.Related) {
+		t.Helper()
+		id := f.eventID(t, "display firmware")
+		got, err := f.gw.ListRelated(f.ctx, nil, []int64{id}, components, systems)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var open []string
+		var hidden []storage.Related
+		for _, r := range got.Events[id] {
+			switch {
+			case r.Hidden:
+				hidden = append(hidden, r)
+			case len(hidden) > 0:
+				t.Errorf("%q comes after a hidden end", r.Message)
+			default:
+				open = append(open, r.Message)
+			}
+		}
+		slices.Sort(open)
+		return open, hidden
+	}
+	for _, c := range []struct {
+		who                 string
+		components, systems scope.Set
+		open                []string
+		hidden              []storage.Related
+	}{
+		{"the owner", f.all, f.all, []string{"decoder press one", "decoder press two", "hall press"}, nil},
+		{"a reader of the display alone", scope.Set{IDs: []string{display}}, scope.Set{}, nil, []storage.Related{decoder, system}},
+		{"a reader of both components", scope.Set{IDs: []string{display, dec}}, scope.Set{}, []string{"decoder press one", "decoder press two"}, []storage.Related{system}},
+		{"a reader of the display and the system", scope.Set{IDs: []string{display}}, scope.Set{IDs: []string{hall.ID}}, []string{"hall press"}, []storage.Related{decoder}},
+	} {
+		open, hidden := read(c.components, c.systems)
+		if !slices.Equal(open, c.open) || !slices.Equal(hidden, c.hidden) {
+			t.Errorf("%s reads %v and hidden %+v, want %v and %+v", c.who, open, hidden, c.open, c.hidden)
+		}
+	}
+
+	// From a system's own event, the component at the other end.
+	id := f.eventID(t, "hall press")
+	got, err := f.gw.ListRelated(f.ctx, nil, []int64{id}, scope.Set{}, scope.Set{IDs: []string{hall.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []storage.Related{{Hidden: true, ComponentName: "display-1", ComponentLabel: got.Events[id][0].ComponentLabel}}; !slices.Equal(got.Events[id], want) {
+		t.Errorf("a reader of the system alone is told %+v", got.Events[id])
+	}
+}
+
+// The same for an alarm.
+func TestARelatedAlarmNamesAnEndTheReaderMayNotOpen(t *testing.T) {
 	t.Parallel()
 	f := newLinkFixture(t)
 	f.rule(t, "no-signal-after-firmware", noSignalEvent, firmwareEvent,
@@ -346,15 +424,13 @@ func TestARelatedEventTheReaderMayNotOpenIsNotThere(t *testing.T) {
 	f.event(t, "switch-1", "test-firmware-changed", "secret firmware", 0)
 	alarm := f.noSignal(t, "display-1")
 	f.link(t)
-	displayOnly := scope.Set{IDs: []string{f.comps["display-1"]}}
-	if got := f.ofAlarm(t, alarm.ID, f.all); len(got) != 1 {
+	if got := f.ofAlarm(t, alarm.ID, f.all); len(got) != 1 || got[0].Hidden || got[0].Message != "secret firmware" {
 		t.Fatalf("the owner sees %+v, want the switch's event", got)
 	}
-	if got := f.ofAlarm(t, alarm.ID, displayOnly); len(got) != 0 {
+	got := f.ofAlarm(t, alarm.ID, scope.Set{IDs: []string{f.comps["display-1"]}})
+	if len(got) != 1 || got[0] != (storage.Related{Hidden: true, ComponentName: "switch-1", ComponentLabel: got[0].ComponentLabel}) {
 		t.Errorf("a reader of the display alone is told %+v", got)
 	}
-	wantRelated(t, "the switch's event, to a reader of the switch alone", f.ofEvent(t, "secret firmware", scope.Set{IDs: []string{f.comps["switch-1"]}}, scope.Set{}))
-	wantRelated(t, "the switch's event, to a reader of nothing", f.ofEvent(t, "secret firmware", scope.Set{}, scope.Set{}))
 }
 
 // A rule links from when it is switched on, and a link stays when the rule goes

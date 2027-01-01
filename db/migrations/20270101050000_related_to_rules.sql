@@ -70,12 +70,18 @@ CREATE TABLE IF NOT EXISTS public.correlation_link (
     is_after boolean NOT NULL,
     gap interval NOT NULL,
     linked_at timestamp with time zone NOT NULL DEFAULT now(),
+    owner_id uuid,
+    related_owner_id uuid,
     PRIMARY KEY (rule_id, event_id)
 );
 CREATE INDEX IF NOT EXISTS correlation_link_event_idx ON public.correlation_link (event_id, related_event_id);
 CREATE INDEX IF NOT EXISTS correlation_link_related_event_idx ON public.correlation_link (related_event_id, event_id);
 CREATE INDEX IF NOT EXISTS correlation_link_alarm_idx ON public.correlation_link (alarm_id, related_event_id) WHERE alarm_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS correlation_link_related_alarm_idx ON public.correlation_link (related_alarm_id, event_id) WHERE related_alarm_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS correlation_link_event_owner_idx ON public.correlation_link (event_id, related_owner_id);
+CREATE INDEX IF NOT EXISTS correlation_link_related_event_owner_idx ON public.correlation_link (related_event_id, owner_id);
+CREATE INDEX IF NOT EXISTS correlation_link_alarm_owner_idx ON public.correlation_link (alarm_id, related_owner_id) WHERE alarm_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS correlation_link_related_alarm_owner_idx ON public.correlation_link (related_alarm_id, owner_id) WHERE related_alarm_id IS NOT NULL;
 
 -- migrate:down
 

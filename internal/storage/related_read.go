@@ -25,6 +25,9 @@ type Related struct {
 	AlarmID, Severity                          string
 	ComponentID, ComponentName, ComponentLabel string
 	SystemID, SystemName, SystemLabel          string
+	// Hidden is an end the reader may not open: only the name and label of its
+	// component or system are set.
+	Hidden bool
 }
 
 // RelatedTo is the links of some alarms, by alarm id, and of some events, by
@@ -34,13 +37,13 @@ type RelatedTo struct {
 	Events map[int64][]Related
 }
 
-// relatedSeen is the one check of who may see the other end of a link (#4198):
-// a reader sees it only where they may open it, a component's event within
-// their component:read and a system's within their system:read. Where they may
-// not, nothing of it is read: no name, no id, no rule, no count. The other end
-// is the row o, an event.
-func relatedSeen(components, systems readFilter) string {
-	return `(o.component_id is not null and ` + components.Pred("o.component_id") + ` or o.system_id is not null and ` + systems.Pred("o.system_id") + `)`
+// relatedSeen is the one check of who may open the other end of a link (#4198):
+// a component's event within their component:read and a system's within their
+// system:read. Where they may not, they are told the name and label of its
+// component or system and nothing else, as a hidden cause is named (ADR-3869):
+// no id, no rule, no time, no count.
+func relatedSeen(component, system string, components, systems readFilter) string {
+	return `(` + component + ` is not null and ` + components.Pred(component) + ` or ` + system + ` is not null and ` + systems.Pred(system) + `)`
 }
 
 // relatedOf is the links of each key in keys, an alarm or an event, whichever
@@ -77,7 +80,7 @@ func (p *PG) ListRelated(ctx context.Context, alarmIDs []string, eventIDs []int6
 	systems := newNamedReadFilter(systemTable, systemRead, 3+len(components.Args), "related_system")
 	args := append([]any{uuidRoots(alarmIDs), eventIDs}, components.Args...)
 	args = append(args, systems.Args...)
-	seen := relatedSeen(components, systems)
+	seen := relatedSeen("o.component_id", "o.system_id", components, systems)
 	// A list of thousands is planned dear enough for Postgres to compile it,
 	// which costs more than the read.
 	tx, err := p.pool.Begin(ctx)
@@ -124,5 +127,58 @@ func (p *PG) ListRelated(ctx context.Context, alarmIDs []string, eventIDs []int6
 	}); err != nil {
 		return out, fmt.Errorf("storage: read related events: %w", err)
 	}
+	if componentRead.All && systemRead.All {
+		return out, nil
+	}
+	hidden := relatedSeen("c.id", "s.id", components, systems)
+	rows, err = tx.Query(ctx, joinReadFilters(components, systems)+
+		relatedHidden("k.key::text", "0::bigint", "$1::uuid[]", "alarm_id", "related_alarm_id", hidden)+`
+		union all`+relatedHidden("''", "k.key", "$2::bigint[]", "event_id", "related_event_id", hidden)+`
+		order by 1, 2, 3, 5, 4, 6`, args...)
+	if err != nil {
+		return out, fmt.Errorf("storage: read hidden related ends: %w", err)
+	}
+	var isSystem bool
+	var name, label string
+	if _, err := pgx.ForEachRow(rows, []any{&alarm, &event, &isSystem, &name, &label, new(string)}, func() error {
+		x := Related{Hidden: true, ComponentName: name, ComponentLabel: label}
+		if isSystem {
+			x = Related{Hidden: true, SystemName: name, SystemLabel: label}
+		}
+		// The ends the reader may open come first, and count against the limit.
+		if alarm != "" {
+			if len(out.Alarms[alarm]) < maxRelatedShown {
+				out.Alarms[alarm] = append(out.Alarms[alarm], x)
+			}
+		} else if len(out.Events[event]) < maxRelatedShown {
+			out.Events[event] = append(out.Events[event], x)
+		}
+		return nil
+	}); err != nil {
+		return out, fmt.Errorf("storage: read hidden related ends: %w", err)
+	}
 	return out, nil
+}
+
+// relatedHidden is the components and systems at the other end of each key's
+// links that the reader may not open, each once. It steps from one owner to the
+// next through the index, so its cost is the number of owners, not of links.
+func relatedHidden(alarm, event, keys, column, reverse, seen string) string {
+	owners := func(at, owner string) string {
+		return `(with recursive w(owner) as (
+				(select ` + owner + ` from correlation_link where ` + at + ` = k.key order by 1 limit 1)
+				union all
+				select (select l.` + owner + ` from correlation_link l where l.` + at + ` = k.key and l.` + owner + ` > w.owner order by 1 limit 1) from w where w.owner is not null)
+			select owner from w where owner is not null)`
+	}
+	return `
+		select ` + alarm + ` as alarm, ` + event + ` as event, h.system, h.name, h.label, h.owner::text
+		from unnest(` + keys + `) k(key)
+		cross join lateral (
+			select u.owner, c.id is null as system, coalesce(c.name, s.name) as name, coalesce(c.label, s.label, '') as label
+			from (` + owners(column, "related_owner_id") + ` union ` + owners(reverse, "owner_id") + `) u
+			left join component c on c.id = u.owner
+			left join system s on s.id = u.owner
+			where coalesce(c.id, s.id) is not null and not coalesce(` + seen + `, false)
+			order by u.owner limit ` + fmt.Sprint(maxRelatedShown) + `) h`
 }
