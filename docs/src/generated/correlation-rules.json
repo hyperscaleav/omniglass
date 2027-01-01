@@ -62,7 +62,7 @@
         "same_port": false
       },
       "time_limit": "10m",
-      "when": "all(related_event.powers, .down) && any(related_event.network_peers, .answers)",
+      "when": "let fed = filter(related_event.component.downstream.power, len(.upstream.power) == 1 && !.has[\"battery-charge\"]); any(fed, .down) && all(fed, .down) && any(related_event.component.upstream.network, any(.downstream.network, .answers))",
       "type": "caused_by"
     },
     {
@@ -84,7 +84,7 @@
         "same_port": false
       },
       "time_limit": "10m",
-      "when": "none(related_event.powers, .answers)",
+      "when": "let fed = filter(related_event.component.downstream.power, len(.upstream.power) == 1 && !.has[\"battery-charge\"]); none(fed, .answers)",
       "type": "caused_by"
     },
     {

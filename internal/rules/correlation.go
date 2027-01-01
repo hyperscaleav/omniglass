@@ -26,6 +26,9 @@ import (
 //	relationship.event_port                 the port on the event's component, "" when not known
 //	relationship.related_event_port         and on the related event's
 //
+// and what is around each event's component, component.upstream and
+// component.downstream (correlation_neighbors.go).
+//
 // A key is always its exact name in brackets, as in a system event rule. A value
 // that is not there is never taken for zero or for an empty text: reading one the
 // component did not report fails, and the rule does not fit, unless has turned the
@@ -116,25 +119,10 @@ func (f *CorrelationFacts) Save(r CorrelationRead, found map[string]string) {
 type CorrelationPair struct {
 	Event, Related                   *CorrelationFacts
 	Protocol, EventPort, RelatedPort string
-	// Lists is what the two components power and are on the network with, by
-	// side, event and related event. Nil for a side nobody looked at.
-	Lists [2]*CorrelationLists
+	// Around is what is upstream and downstream of each of the two components,
+	// event and related event. Nil for a side nobody looked at.
+	Around [2]*CorrelationAround
 }
-
-// CorrelationLists is the other components a when can read of one side.
-type CorrelationLists struct{ Powers, NetworkPeers []CorrelationMember }
-
-// CorrelationMember is one component of a list.
-type CorrelationMember struct {
-	Down    bool `expr:"down" doc:"its last reading, taken since the outage began, says it does not answer"`
-	Answers bool `expr:"answers" doc:"it has answered all along and was checked since the outage began"`
-}
-
-// The lists a when can read of a side.
-const (
-	ListPowers       = "powers"
-	ListNetworkPeers = "network_peers"
-)
 
 // Why a when could not answer. Each means the rule does not fit.
 var (
@@ -156,41 +144,47 @@ type CorrelationWhen struct {
 	field map[[2]string]int // (side, key) -> field index in the side's value and has records
 	types map[string]string // key -> data type
 	whole map[[2]string]bool
-	// facts is which side, event and related event, it reads anything of, and
-	// lists which of each side's lists it reads (powers, then network_peers).
+	// facts is which side, event and related event, it reads anything saved of,
+	// paths the lists it reads of each side, and has the keys it asks of a
+	// member of one.
 	facts [2]bool
-	lists [2][2]bool
+	paths [2][]CorrelationPath
+	has   []string
 	rel   bool // it reads something of the relationship
 }
 
-// ReadsListsAlone reports whether the when reads lists and nothing else, so its
+// ReadsAroundAlone reports whether the when reads lists and nothing else, so its
 // answer is the same for every pair with the same lists.
-func (w *CorrelationWhen) ReadsListsAlone() bool {
-	return w.ReadsLists() && w.facts == [2]bool{} && !w.rel
+func (w *CorrelationWhen) ReadsAroundAlone() bool {
+	return w.ReadsAround() && w.facts == [2]bool{} && !w.rel
 }
 
-// Checks is how many things the when reads: each value, and each list of other
-// components.
+// Checks is how many things the when reads: each value, and each list of
+// components one step from an event's, whatever it reads of them.
 func (w *CorrelationWhen) Checks() int {
 	n := len(w.reads)
-	for _, side := range w.lists {
-		for _, read := range side {
-			if read {
-				n++
+	for _, paths := range w.paths {
+		var first []CorrelationStep
+		for _, p := range paths {
+			if !slices.Contains(first, p.First) {
+				first = append(first, p.First)
 			}
 		}
+		n += len(first)
 	}
 	return n
 }
 
-// ListsRead reports which sides' lists the when reads.
-func (w *CorrelationWhen) ListsRead() (event, related bool) {
-	return w.lists[pairEvent] != [2]bool{}, w.lists[pairRelated] != [2]bool{}
+// AroundRead reports which sides' lists the when reads.
+func (w *CorrelationWhen) AroundRead() (event, related bool) {
+	return len(w.paths[pairEvent]) > 0, len(w.paths[pairRelated]) > 0
 }
 
-// ReadsLists reports whether the when reads a list of either side, which is read
+// ReadsAround reports whether the when reads a list of either side, which is read
 // as the rule is asked and not saved with the alarm.
-func (w *CorrelationWhen) ReadsLists() bool { return w.lists != [2][2]bool{} }
+func (w *CorrelationWhen) ReadsAround() bool {
+	return len(w.paths[pairEvent]) > 0 || len(w.paths[pairRelated]) > 0
+}
 
 // Reads are the values the when reads, by side, then key, then instance.
 func (w *CorrelationWhen) Reads() []CorrelationRead { return slices.Clone(w.reads) }
@@ -219,6 +213,15 @@ func readCorrelation(spec CorrelationEnvSpec, src string) (w *CorrelationWhen, r
 	uses, bad := w.uses(&tree, source)
 	if bad != nil {
 		return nil, nil, nil, bad
+	}
+	keys, bad := w.trace(tree, source)
+	if bad != nil {
+		return nil, nil, nil, bad
+	}
+	for _, key := range w.has {
+		if _, ok := spec.Property(key); !ok && (spec.Metric == nil || !spec.Metric(key)) {
+			return nil, nil, nil, posError(source, keys[key], "%q is not a property or a metric in the catalog: a key is written by its exact name, for example .has[\"battery-charge\"]", key)
+		}
 	}
 	for _, u := range uses {
 		r := &u.read
@@ -284,8 +287,7 @@ func CompileCorrelation(spec CorrelationEnvSpec, src string) (*CorrelationWhen, 
 			*u.node = guarded(*u.node, w.types[u.read.Key])
 		}
 	}
-	allNeedsOne(root)
-	env, err := expression.EnvFor(w.top, expression.Bool, expression.WithBuiltins(expression.CriteriaBuiltins()...))
+	env, err := expression.EnvFor(w.top, expression.Bool, whenOptions(w.ReadsAround())...)
 	if err != nil {
 		return nil, fmt.Errorf("rules: correlation environment: %w", err)
 	}
@@ -293,27 +295,6 @@ func CompileCorrelation(spec CorrelationEnvSpec, src string) (*CorrelationWhen, 
 		return nil, fmt.Errorf("rules: the when could not be made safe to run: %w", err)
 	}
 	return w, nil
-}
-
-// allNeedsOne makes all() over a list of components false when the list is
-// empty: nothing to compare proves nothing.
-func allNeedsOne(slot *ast.Node) {
-	for _, c := range childSlots(*slot) {
-		allNeedsOne(c)
-	}
-	b, ok := (*slot).(*ast.BuiltinNode)
-	if !ok || b.Name != "all" || len(b.Arguments) == 0 {
-		return
-	}
-	m, ok := b.Arguments[0].(*ast.MemberNode)
-	if !ok {
-		return
-	}
-	if name, ok := m.Property.(*ast.StringNode); !ok || name.Value != ListPowers && name.Value != ListNetworkPeers {
-		return
-	}
-	*slot = &ast.BinaryNode{Operator: "and", Left: &ast.BinaryNode{Operator: ">",
-		Left: &ast.BuiltinNode{Name: "len", Arguments: []ast.Node{b.Arguments[0]}}, Right: &ast.IntegerNode{Value: 0}}, Right: b}
 }
 
 // guarded wraps a value read so that it fails when the value is not there: text
@@ -373,13 +354,8 @@ func (w *CorrelationWhen) uses(root *ast.Node, source string) (uses []correlatio
 				refuse(n, "%s is read by field: %s.type, %s.product, %s.value[\"<key>\"] or %s.has[\"<key>\"]", id.Value, id.Value, id.Value, id.Value, id.Value)
 				return
 			}
-			switch name.Value {
-			case ListPowers:
-				w.lists[side][0] = true
-				return
-			case ListNetworkPeers:
-				w.lists[side][1] = true
-				return
+			if name.Value == fieldComponent || name.Value == stepUpstream || name.Value == stepDownstream {
+				return // what is around it, which trace reads and checks
 			}
 			w.facts[side] = true
 			if name.Value != "value" && name.Value != "has" {
@@ -464,7 +440,18 @@ func childSlots(n ast.Node) []*ast.Node {
 }
 
 func (w *CorrelationWhen) env(safe bool) expression.Env {
-	return expression.MustEnvFor(w.envType(safe), expression.Bool, expression.WithBuiltins(expression.CriteriaBuiltins()...), expression.WithSite(SiteCorrelation))
+	return expression.MustEnvFor(w.envType(safe), expression.Bool, append(whenOptions(w.ReadsAround()), expression.WithSite(SiteCorrelation))...)
+}
+
+// whenOptions is what a when may use and spend. One that reads lists walks as
+// many components as a large switch has on it, so it has the most a run may
+// spend; one round's whens share a budget of their own besides.
+func whenOptions(lists bool) []expression.Option {
+	out := []expression.Option{expression.WithBuiltins(expression.CriteriaBuiltins()...)}
+	if lists {
+		out = append(out, expression.WithBudget(expression.CeilingBudget()))
+	}
+	return out
 }
 
 // Fields of a when's environment, and of each side's record.
@@ -479,8 +466,7 @@ const (
 	sideProduct
 	sideValue
 	sideHas
-	sidePowers
-	sideNetworkPeers
+	sideComponent
 )
 
 type correlationRelationship struct {
@@ -521,8 +507,7 @@ func (w *CorrelationWhen) envType(safe bool) reflect.Type {
 			{Name: "Type", Type: reflect.TypeFor[string](), Tag: `expr:"type" doc:"the component's type, by name"`},
 			{Name: "Product", Type: reflect.TypeFor[string](), Tag: `expr:"product" doc:"the component's product, by name"`},
 			field("Value", reflect.StructOf(values), "value"), field("Has", reflect.StructOf(has), "has"),
-			{Name: "Powers", Type: reflect.TypeFor[[]CorrelationMember](), Tag: `expr:"powers" doc:"the components that run on this one's power alone: none with a second feed or a battery"`},
-			{Name: "NetworkPeers", Type: reflect.TypeFor[[]CorrelationMember](), Tag: `expr:"network_peers" doc:"the other components on the same switch or other network component as this one"`},
+			{Name: "Component", Type: around().component, Tag: `expr:"component" doc:"the component, and what is upstream and downstream of it"`},
 		})
 	}
 	return reflect.StructOf([]reflect.StructField{
@@ -546,10 +531,12 @@ func (w *CorrelationWhen) Holds(p CorrelationPair) (bool, error) {
 		} else if w.facts[i] {
 			return false, fmt.Errorf("%s: %w", [...]string{pairEvent: SideEvent, pairRelated: SideRelatedEvent}[i], ErrValueNotSaved)
 		}
-		if l := p.Lists[i]; l != nil {
-			in.Field(i).Field(sidePowers).Set(reflect.ValueOf(l.Powers))
-			in.Field(i).Field(sideNetworkPeers).Set(reflect.ValueOf(l.NetworkPeers))
-		} else if w.lists[i] != [2]bool{} {
+		if a := p.Around[i]; a != nil {
+			if a.upstream.IsValid() {
+				in.Field(i).Field(sideComponent).Field(0).Set(a.upstream)
+				in.Field(i).Field(sideComponent).Field(1).Set(a.downstream)
+			}
+		} else if len(w.paths[i]) > 0 {
 			return false, fmt.Errorf("%s: %w", [...]string{pairEvent: SideEvent, pairRelated: SideRelatedEvent}[i], ErrValueNotSaved)
 		}
 	}

@@ -152,12 +152,24 @@ terms:
     permission: relationship_type
   - word: upstream
     plural: upstreams
-    definition: The thing a relationship starts from, such as the UCC platform that manages a system.
+    definition: The thing a relationship starts from, such as the UCC platform that manages a system, or the PDU that powers a display.
     audience: operator
   - word: downstream
     plural: downstreams
-    definition: The thing a relationship points to, such as the system a UCC platform manages.
+    definition: The thing a relationship points to, such as the system a UCC platform manages, or the display a PDU powers.
     audience: operator
+  - word: power
+    plural: power
+    definition: The connections that carry electricity to a component, which are AC power and PoE together.
+    audience: admin
+  - word: down
+    plural: down
+    definition: What a correlation rule says of a connected component that has stopped answering, as checked after the outage began.
+    audience: admin
+  - word: answers
+    plural: answers
+    definition: What a correlation rule says of a connected component that has answered all along, as checked after the outage began.
+    audience: admin
   - word: manages
     plural: manages
     definition: A relationship type where one component reports on a system or another component under one of its records, and can pass commands and values on for it, such as a UCC platform that manages a codec.

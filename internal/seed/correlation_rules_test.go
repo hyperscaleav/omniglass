@@ -34,8 +34,8 @@ func TestTheShippedCorrelationRules(t *testing.T) {
 	}
 	// What the rules read of other components (ADR-4578). Only these two do.
 	when := map[string]string{
-		"upstream-power-lost": "all(related_event.powers, .down) && any(related_event.network_peers, .answers)",
-		"upstream-down":       "none(related_event.powers, .answers)",
+		"upstream-power-lost": `let fed = filter(related_event.component.downstream.power, len(.upstream.power) == 1 && !.has["battery-charge"]); any(fed, .down) && all(fed, .down) && any(related_event.component.upstream.network, any(.downstream.network, .answers))`,
+		"upstream-down":       `let fed = filter(related_event.component.downstream.power, len(.upstream.power) == 1 && !.has["battery-charge"]); none(fed, .answers)`,
 	}
 	if len(got) != len(want) {
 		t.Errorf("%d rules ship, want %d", len(got), len(want))

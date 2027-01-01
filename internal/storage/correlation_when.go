@@ -209,13 +209,13 @@ type whenRun struct {
 	// answered is what a when that reads lists alone said of them: one cause's
 	// lists are asked about by every alarm under it, and walking them for each
 	// grows with the square of the outage.
-	answered map[listsAsked]bool
+	answered map[aroundAsked]bool
 	unasked  map[string]bool // the alarms a when could not be checked for
 }
 
-type listsAsked struct {
-	when  *rules.CorrelationWhen
-	lists [2]*rules.CorrelationLists
+type aroundAsked struct {
+	when   *rules.CorrelationWhen
+	around [2]*rules.CorrelationAround
 }
 
 func (run *whenRun) isUnasked(alarmID string) bool { return run.unasked[alarmID] }
@@ -225,7 +225,7 @@ func newWhenRun() *whenRun {
 }
 
 // noLists is a side's lists where they are not read.
-var noLists = &rules.CorrelationLists{}
+var noLists = &rules.CorrelationAround{}
 
 var errWhensTookTooLong = errors.New("the rules' whens took too long together")
 
@@ -256,12 +256,12 @@ func (run *whenRun) bind(r *correlate.Rule, w *rules.CorrelationWhen) {
 		// A person's rule may claim on what is not there (none, !any, a count of
 		// nothing), and an unread list is not that: it waits for the sweep. The
 		// shipped whens are written to claim nothing from an empty list.
-		if run.unread && !shipped && w.ReadsLists() {
+		if run.unread && !shipped && w.ReadsAround() {
 			return false
 		}
 		// Only the sides the when reads are listed: the rest would be built for
 		// nothing, once for every alarm.
-		readsEvent, readsRelated := w.ListsRead()
+		readsEvent, readsRelated := w.AroundRead()
 		for i, side := range [2]struct {
 			reads bool
 			at    string
@@ -269,12 +269,12 @@ func (run *whenRun) bind(r *correlate.Rule, w *rules.CorrelationWhen) {
 			switch {
 			case !side.reads:
 			case run.unread:
-				p.Lists[i] = noLists
+				p.Around[i] = noLists
 			default:
-				p.Lists[i] = run.lists.of(side.at, related.Since)
+				p.Around[i] = run.lists.of(w, i, side.at, related.Since)
 			}
 		}
-		asked, once := listsAsked{w, p.Lists}, w.ReadsListsAlone()
+		asked, once := aroundAsked{w, p.Around}, w.ReadsAroundAlone()
 		if holds, ok := run.answered[asked]; once && ok {
 			return holds
 		}
@@ -301,7 +301,7 @@ func (run *whenRun) bind(r *correlate.Rule, w *rules.CorrelationWhen) {
 		}
 		if once && err == nil {
 			if run.answered == nil {
-				run.answered = map[listsAsked]bool{}
+				run.answered = map[aroundAsked]bool{}
 			}
 			run.answered[asked] = holds
 		}

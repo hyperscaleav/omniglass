@@ -24,7 +24,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **declared value** | The state an operator declares a component or system should hold, which reconcile compares with what the device reports. |  |  | declared config, desired state, desired value, set the config, config drift, override on value |
 | **degraded** | The health of a system that still works but has lost something it should have. |  |  |  |
 | **detail view** | An entity's own page, a system with its location as context, or a location or component on its own. |  |  | workspace |
-| **downstream** | The thing a relationship points to, such as the system a UCC platform manages. |  |  |  |
+| **downstream** | The thing a relationship points to, such as the system a UCC platform manages, or the display a PDU powers. |  |  |  |
 | **endpoint** | A connection to a component over one transport, the API Omniglass reaches it through. | `/endpoints` | `endpoint` | interface |
 | **event** | One point-in-time occurrence on a component, typed by an event type. |  |  |  |
 | **file** | Uploaded content kept with the fleet, such as a firmware image, a config dump or a runbook. | `/files` | `file` |  |
@@ -49,7 +49,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **tag** | An operator's key and value on a location, system or component, its key governed install-wide. | `/tags` | `tag` |  |
 | **template** | An example standard you clone to start a standard of your own, then own what you get. A system is created from a standard instead, a component from its product. | `/templates` | `template` |  |
 | **transition** | One moment an alarm, a rule or a health state turned, such as a system going from healthy to degraded, recorded on the timeline. |  |  | recorded edge |
-| **upstream** | The thing a relationship starts from, such as the UCC platform that manages a system. |  |  |  |
+| **upstream** | The thing a relationship starts from, such as the UCC platform that manages a system, or the PDU that powers a display. |  |  |  |
 | **variable** | A named value set at one level of the fleet and inherited below it, written into text as $var. | `/variables` | `variable` |  |
 | **widget** | One part of a dashboard, such as a chart or a list of events, with its position on the grid and the query it reads by. |  |  |  |
 
@@ -59,6 +59,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | --- | --- | --- | --- | --- |
 | **UCC platform** | A unified-communications cloud service (a meeting platform) that registers rooms and the components in them and reports, over one account, each room's status, health and issues and each managed component's state. |  |  |  |
 | **action rule** | A rule that decides when a notification about an alarm is sent, and to which targets. | `/action-rules` | `rule` |  |
+| **answers** | What a correlation rule says of a connected component that has answered all along, as checked after the outage began. |  |  |  |
 | **approval** | A change that is pending until someone who may approve it says yes or no, such as the component or system a driver's match found for a service's record, or a link the match says belongs to something else. | `/approvals` |  | waiting for approval |
 | **audit event** | One recorded privileged action or sign-in, with who did it, when and to what. | `/audit-log` | `audit` |  |
 | **calc rule** | A rule that derives a new value from other signals on each owner it applies to. | `/calc-rules` | `rule` |  |
@@ -66,6 +67,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **catalog** | The rows the fleet is typed by, the types, products, vendors and drivers an install ships and an admin extends. |  |  | registry |
 | **command type** | Something a component can be told to do in the catalog, with its target and how long it takes to settle. | `/command-types` | `command_type` |  |
 | **component type** | The class a product belongs to, such as display, projector or microphone. | `/component-types` | `component_type` |  |
+| **down** | What a correlation rule says of a connected component that has stopped answering, as checked after the outage began. |  |  |  |
 | **driver** | The declared recipe that collects from a product, what to fetch, how to read it and what it can set. | `/drivers` | `driver` |  |
 | **evaluation key** | The system, location or fleet whose rules a component's readings are evaluated under, which decides the partition that evaluates them. |  |  | owner key |
 | **event rule** | A rule that watches signals and fires when its criteria hold, raising an alarm if it carries a severity. | `/event-rules` | `rule` |  |
@@ -83,6 +85,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **outpost** | A collection process placed near the fleet that runs tasks and commands over endpoints and reports back. | `/outposts` | `outpost` | node |
 | **partition** | A fixed set of buckets that evaluation keys hash into. Each partition is evaluated by its holder. |  |  |  |
 | **port type** | The kind of connector a port is, such as RJ45, SFP or an IEC outlet, and what it can carry, such as network, PoE or AC power. |  |  |  |
+| **power** | The connections that carry electricity to a component, which are AC power and PoE together. |  |  |  |
 | **product** | A concrete model a vendor sells, with the driver that collects from it and the component type it is classified under. | `/products` | `product` |  |
 | **property type** | A categorical signal in the catalog, a value a component reports or is declared to have. | `/property-types` | `property_type` |  |
 | **quorum** | How many working components a system slot needs. While a slot has them, a fault in it raises no alarm on the system, so a spare covers a failure. A quorum of 0 makes the slot optional. |  |  |  |

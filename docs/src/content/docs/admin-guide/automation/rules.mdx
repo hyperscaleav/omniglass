@@ -757,15 +757,28 @@ behind a dead switch, or on a host that is down, have shipped rules of their own
 events and the connection between them. The [table of expressions](/concepts/rules/expressions/) lists each
 field, under `correlation`.
 
-- **A rule can read what other components show.** `related_event.powers` lists the components that run on that
-  component's power alone, and `related_event.network_peers` the others on its switch. The same two are on
-  `event`. A member has `down` and `answers`. The shipped `upstream-power-lost` is written with them:
-  `all(related_event.powers, .down) && any(related_event.network_peers, .answers)`. Copy it and change it to write
-  your own. Of two rules that fit one alarm, the one whose `when` reads more is named, and a rule of your own
-  wins a tie with a shipped one. Your rule is checked against the lists a few seconds after the alarm opens.
-  Write it on what was shown: `none(related_event.network_peers, .answers)` is also true before anything has been
-  checked.
-- **The values are those from when each alarm opened.** They are saved then, and a later reading changes nothing. The two lists are the exception.
+- **A rule can read what is connected to a component.** `event` and `related_event` each have a `component`,
+  and under it `upstream`, what the component depends on, and `downstream`, what depends on it. Under each you name what the connection
+  carries: `network`, `ac_power`, `poe`, `host`, `video`, `audio`, `rs232_control`, or `power` for `ac_power` and
+  `poe` together. So `related_event.component.downstream.poe` is what a switch powers over PoE. Each is a list with one
+  entry for each connection, so a component on two power cords is listed twice under what it depends on. An entry
+  has `down`, `answers`, `has["<key>"]` (it reports that key), and `upstream` and `downstream` of its own. Two
+  steps is the most. A third step, or a name that is spelt wrong, is refused when you save the rule.
+- **The shipped power rules are written this way.** `upstream-power-lost` is:
+
+  ```
+  let fed = filter(related_event.component.downstream.power, len(.upstream.power) == 1 && !.has["battery-charge"]);
+  any(fed, .down) && all(fed, .down) && any(related_event.component.upstream.network, any(.downstream.network, .answers))
+  ```
+
+  It takes what runs on the cause's power alone. If all of that stopped answering, and something else on the
+  cause's switch still answers, power was lost. Copy it and change it to write your own. Of two rules that fit
+  one alarm, the one whose `when` reads more is named, and a rule of your own wins a tie with a shipped one. Your
+  rule is checked a few seconds after the alarm opens.
+- **Say `any()` before `all()`.** `all()` of an empty list is true, so a component that powers nothing would
+  pass `all(fed, .down)`. Write `any(fed, .down) && all(fed, .down)`. In the same way,
+  `none(related_event.component.upstream.network, .answers)` is true before anything has been checked.
+- **The values are those from when each alarm opened.** They are saved then, and a later reading changes nothing. What `upstream` and `downstream` show is the exception.
 - **A value from several parts must name one.** A receiver with two battery packs reports two charges. Put the
   pack's name after the key: `value["battery-charge"]["1"]`.
 - **When in doubt, no link.** If a value is missing or the expression fails, the rule does not fit. The alarm

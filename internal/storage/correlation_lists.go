@@ -10,16 +10,18 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/correlate"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
-// The two lists a when can read of a component, what it powers and its peers on
-// the network (#4578, ADR-4578). They say what those components are doing as the
-// rule is asked, so unlike the saved values they are read live: once for a whole
-// round, for the components a rule that reads a list can be asked about, and not
-// at all when no such rule applies to the round.
+// The lists a when can read of what is around each event's component, upstream
+// and downstream, two steps out (#4578, ADR-4578). They say what those
+// components are doing as the rule is asked, so unlike the saved values they are
+// read live: once for a whole round, only the steps and keys the rules name, for
+// the components they can be asked about, and not at all when no rule that reads
+// a list applies to the round.
 
 // listSides is the components of a round whose lists its rules may read: the
 // ends of the edges a rule with a list goes along, as far as something is open
@@ -51,10 +53,10 @@ func (s *ruleSet) listSides(round correlate.Round) []string {
 	want := map[string]bool{}
 	for _, r := range s.rules {
 		w := s.whens.of[formOf(r)]
-		if w == nil || !w.ReadsLists() {
+		if w == nil || !w.ReadsAround() {
 			continue
 		}
-		event, related := w.ListsRead()
+		event, related := w.AroundRead()
 		for _, e := range round.Edges {
 			if !slices.Contains(r.Protocols, e.Protocol) {
 				continue
@@ -87,64 +89,149 @@ type listWorld struct {
 	correlate.World
 	looked map[string]bool
 	// A large outage asks the same lists of one cause for every alarm under it.
-	made map[listKey]*rules.CorrelationLists
+	made  map[listKey]*rules.CorrelationAround
+	cache rules.NeighborCache
 }
 
 type listKey struct {
+	when      *rules.CorrelationWhen
+	side      int
 	component string
 	since     time.Time
 }
 
-// of is the lists of a component against an outage that began at since, nil for
-// one nobody looked at.
-func (w *listWorld) of(component string, since time.Time) *rules.CorrelationLists {
-	if w == nil || !w.looked[component] {
+// of is the lists w reads of a side's component against an outage that began at
+// since, nil for a component nobody looked at.
+func (l *listWorld) of(w *rules.CorrelationWhen, side int, component string, since time.Time) *rules.CorrelationAround {
+	if l == nil || !l.looked[component] {
 		return nil
 	}
-	key := listKey{component, since}
-	if made := w.made[key]; made != nil {
-		return made
+	key := listKey{w, side, component, since}
+	made := l.made[key]
+	if made == nil {
+		made = w.Around(side, &l.World, component, since, l.cache)
+		l.made[key] = made
 	}
-	members := func(in []correlate.Member) []rules.CorrelationMember {
-		out := make([]rules.CorrelationMember, len(in))
-		for i, m := range in {
-			out[i] = rules.CorrelationMember{Down: m.Down, Answers: m.Answers}
-		}
-		return out
-	}
-	powers, peers := w.Lists(component, since)
-	made := &rules.CorrelationLists{Powers: members(powers), NetworkPeers: members(peers)}
-	w.made[key] = made
 	return made
 }
 
-// listWorldSQL reads, in one statement, the connections around the components
-// $1, what endpoint-reachable says of each component at their other ends and
-// when that was last checked, and which of them run on a battery. $2 is the
-// protocols that feed a component, $3 the network protocol, $4 and $5 what
-// liveInstanceSQL reads. Only what seen admits is read, so a component its
-// reader may not open is not in the lists at all.
+// listReads is what the rules' whens name between them: each path as the
+// protocols of its two steps, and the keys asked of a member.
+type listReads struct {
+	down1, down2  []bool
+	first, second []string // second is "" for a path of one step
+	keys          []string
+	seenPath      map[rules.CorrelationPath]bool
+}
+
+func (l *listReads) add(w *rules.CorrelationWhen) {
+	for side := range 2 {
+		for _, p := range w.Paths(side) {
+			l.addPath(p)
+		}
+	}
+	for _, k := range w.Has() {
+		if !slices.Contains(l.keys, k) {
+			l.keys = append(l.keys, k)
+		}
+	}
+}
+
+func (l *listReads) addPath(p rules.CorrelationPath) {
+	if l.seenPath == nil {
+		l.seenPath = map[rules.CorrelationPath]bool{}
+	}
+	if l.seenPath[p] {
+		return
+	}
+	l.seenPath[p] = true
+	protocols := func(s rules.CorrelationStep) []string {
+		if s.Protocol == rules.StepPower {
+			return correlate.PowerProtocols()
+		}
+		return []string{s.Protocol} // "" where there is no second step
+	}
+	for _, first := range protocols(p.First) {
+		for _, second := range protocols(p.Second) {
+			l.down1, l.first = append(l.down1, p.First.Downstream), append(l.first, first)
+			l.down2, l.second = append(l.down2, p.Second.Downstream), append(l.second, second)
+		}
+	}
+}
+
+// everyPath adds every path a when can name.
+func (l *listReads) everyPath() {
+	var steps []rules.CorrelationStep
+	for _, p := range connection.Protocols() {
+		steps = append(steps, rules.CorrelationStep{Protocol: p.Name}, rules.CorrelationStep{Downstream: true, Protocol: p.Name})
+	}
+	for _, first := range steps {
+		l.addPath(rules.CorrelationPath{First: first})
+		for _, second := range steps {
+			l.addPath(rules.CorrelationPath{First: first, Second: second})
+		}
+	}
+}
+
+// listReads is what the whens of the rules name.
+func (s *ruleSet) listReads() listReads {
+	out := listReads{}
+	for _, r := range s.rules {
+		if w := s.whens.of[formOf(r)]; w != nil {
+			out.add(w)
+		}
+	}
+	return out
+}
+
+// listWorldSQL reads, in one statement, the connections one and two steps from
+// the components $1 along the paths ($2 to $5: each step's direction and
+// protocol), what endpoint-reachable says of each component at their far ends and
+// when that was last checked, and which of the keys $8 each of those reports. $6
+// and $7 are what liveInstanceSQL reads. Only what seen admits is read, so a
+// component its reader may not open is not in the lists at all.
 func listWorldSQL(seen readFilter) string {
-	return withFilter(seen, `edge as materialized (
-		select d.dependent_component_id as dep, d.provider_component_id as up, d.protocol, coalesce(d.provider_port, '') as port
-		from connection_edge d
-		where (d.dependent_component_id in (select f.dependent_component_id from connection_edge f
-					where f.provider_component_id = any($1::uuid[]) and f.protocol = any($2::text[])) and d.protocol = any($2::text[])
-				or d.dependent_component_id = any($1::uuid[]) and d.protocol = $3
-				or d.protocol = $3 and d.provider_component_id in (select f.provider_component_id from connection_edge f
-					where f.dependent_component_id = any($1::uuid[]) and f.protocol = $3))
-			and `+seen.Pred("d.dependent_component_id")+` and `+seen.Pred("d.provider_component_id")+`
+	ends := seen.Pred("d.dependent_component_id") + ` and ` + seen.Pred("d.provider_component_id")
+	const columns = `d.dependent_component_id as dep, d.provider_component_id as up, d.protocol, coalesce(d.provider_port, '') as port, coalesce(d.connection_id, d.host_dependency_id) as id`
+	return withFilter(seen, `path as materialized (
+		select * from unnest($2::bool[], $3::text[], $4::bool[], $5::text[]) as p(down1, first, down2, second)
+	), one as materialized (
+		select `+columns+`, p.down1, p.first, case when p.down1 then d.dependent_component_id else d.provider_component_id end as far
+		from (select distinct down1, first from path) p
+		join connection_edge d on d.protocol = p.first and d.provider_component_id = any($1::uuid[])
+		where p.down1 and `+ends+`
+		union
+		select `+columns+`, p.down1, p.first, d.provider_component_id
+		from (select distinct down1, first from path) p
+		join connection_edge d on d.protocol = p.first and d.dependent_component_id = any($1::uuid[])
+		where not p.down1 and `+ends+`
+	), mid as materialized (
+		select distinct far, down1, first from one
+	), two as materialized (
+		select `+columns+`, d.dependent_component_id as far from mid m
+		join path p on p.down1 = m.down1 and p.first = m.first and p.down2 and p.second <> ''
+		join connection_edge d on d.provider_component_id = m.far and d.protocol = p.second
+		where `+ends+`
+		union
+		select `+columns+`, d.provider_component_id from mid m
+		join path p on p.down1 = m.down1 and p.first = m.first and not p.down2 and p.second <> ''
+		join connection_edge d on d.dependent_component_id = m.far and d.protocol = p.second
+		where `+ends+`
+	), edge as materialized (
+		select dep, up, protocol, port, id from one
+		union
+		select dep, up, protocol, port, id from two
 	), member(id) as materialized (
-		select dep from edge
+		select far from one union select far from two
 	)`) + `
-	select distinct 'edge', e.dep::text, e.up::text, e.protocol, e.port, ''::text, null::timestamptz, null::timestamptz from edge e
+	select 'edge', e.dep::text, e.up::text, e.protocol, e.port, ''::text, null::timestamptz, null::timestamptz from edge e
 	union all
 	select 'read', r.component_id::text, r.instance, coalesce(r.value, ''), '', '', r.ts, o.at
 	from (
 		select distinct on (p.component_id, p.instance) p.component_id, p.instance, p.property_type_id, p.value #>> '{}' as value, p.ts
 		from property p join property_type_in_effect() t on t.id = p.property_type_id
 		where p.component_id in (select id from member) and t.name = '` + correlate.ReachableKey + `' and p.provenance in ('observed', 'calculated')
-			and (p.provenance <> 'observed' or ` + liveInstanceSQL("p.instance", "p.source", "p.upstream_component_id", "p.record_id", "p.ts", "'component'", "p.component_id", "$4::text[]", "t.name", "$5::text[]") + `)
+			and (p.provenance <> 'observed' or ` + liveInstanceSQL("p.instance", "p.source", "p.upstream_component_id", "p.record_id", "p.ts", "'component'", "p.component_id", "$6::text[]", "t.name", "$7::text[]") + `)
 			and ` + notOverSQL("p.upstream_component_id", "p.component_id", "p.property_type_id", "p.ts") + `
 		order by p.component_id, p.instance, p.ts desc, p.id desc
 	) r
@@ -153,23 +240,28 @@ func listWorldSQL(seen readFilter) string {
 		where o.component_id = r.component_id and o.property_type_id = r.property_type_id and o.instance = r.instance
 	) o on true
 	union all
-	select 'battery', m.id::text, '', '', '', '', null, null from member m
-	where exists (select 1 from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
-		where s.owner_kind = 'component' and s.owner_id = m.id and t.name = 'battery-charge')`
+	select 'has', m.id::text, t.name, '', '', '', null, null from member m
+	join metric_type_in_effect() t on t.name = any($8::text[])
+	where exists (select 1 from metric_series s where s.owner_kind = 'component' and s.owner_id = m.id and s.metric_type_id = t.id)
+	union all
+	select 'has', m.id::text, t.name, '', '', '', null, null from member m
+	join property_type_in_effect() t on t.name = any($8::text[])
+	where exists (select 1 from property_observed o where o.component_id = m.id and o.property_type_id = t.id)`
 }
 
 // readListWorld reads the lists' world for the components given, as far as read
 // admits.
-func readListWorld(ctx context.Context, q querier, components []string, read scope.Set) (*listWorld, error) {
-	w := &listWorld{World: correlate.World{Battery: map[string]bool{}, Readings: map[string]correlate.Reading{}}, looked: map[string]bool{}, made: map[listKey]*rules.CorrelationLists{}}
+func readListWorld(ctx context.Context, q querier, components []string, reads listReads, read scope.Set) (*listWorld, error) {
+	w := &listWorld{World: correlate.World{Has: map[string]map[string]bool{}, Readings: map[string]correlate.Reading{}},
+		looked: map[string]bool{}, made: map[listKey]*rules.CorrelationAround{}, cache: rules.NeighborCache{}}
 	for _, c := range components {
 		w.looked[c] = true
 	}
-	seen := newReadFilter(componentTable, read, 6)
-	args := append([]any{components, correlate.PowerProtocols(), correlate.NetworkProtocol, transportNames(), nativeKeys()}, seen.Args...)
+	seen := newReadFilter(componentTable, read, 9)
+	args := append([]any{components, reads.down1, reads.first, reads.down2, reads.second, transportNames(), nativeKeys(), reads.keys}, seen.Args...)
 	rows, err := q.Query(ctx, listWorldSQL(seen), args...)
 	if err != nil {
-		return nil, fmt.Errorf("storage: read what %d components power and share a network with: %w", len(components), err)
+		return nil, fmt.Errorf("storage: read what is around %d components: %w", len(components), err)
 	}
 	instances := map[string][]correlate.Reading{}
 	var kind, a, b, c, d, e string
@@ -185,12 +277,15 @@ func readListWorld(ctx context.Context, q querier, components []string, read sco
 				at = *seenAt
 			}
 			instances[a] = append(instances[a], correlate.Reading{Down: c == "down", Up: c == "up", Changed: *ts, Read: at})
-		case "battery":
-			w.Battery[a] = true
+		case "has":
+			if w.Has[a] == nil {
+				w.Has[a] = map[string]bool{}
+			}
+			w.Has[a][b] = true
 		}
 		return nil
 	}); err != nil {
-		return nil, fmt.Errorf("storage: read what %d components power and share a network with: %w", len(components), err)
+		return nil, fmt.Errorf("storage: read what is around %d components: %w", len(components), err)
 	}
 	for component, in := range instances {
 		w.Readings[component] = correlate.FoldReadings(in)
@@ -205,7 +300,7 @@ func (s *ruleSet) loadLists(ctx context.Context, q querier, round correlate.Roun
 	if len(sides) == 0 {
 		return nil
 	}
-	w, err := readListWorld(ctx, q, sides, read)
+	w, err := readListWorld(ctx, q, sides, s.listReads(), read)
 	if err != nil {
 		return err
 	}
@@ -224,7 +319,7 @@ func (s *ruleSet) sharpenRules() (ids []string, limits []time.Duration, keys []s
 		return nil, nil, nil, nil
 	}
 	for _, r := range s.rules {
-		if w := s.whens.of[formOf(r)]; w != nil && w.ReadsLists() {
+		if w := s.whens.of[formOf(r)]; w != nil && w.ReadsAround() {
 			ids, limits = append(ids, r.ID), append(limits, r.TimeLimit)
 			if !r.Shipped {
 				keys, within = append(keys, r.Event), append(within, r.TimeLimit)
@@ -331,22 +426,26 @@ func (p *PG) sharpenReasons(ctx context.Context, now time.Time) error {
 	return tx.Commit(ctx)
 }
 
-// reasonReadsSQL is which of the alarms $1, grouped by a rule whose when names a
-// list ($2), can have had that reason read from a component its reader may not
-// open. The components a list can be read from are what each component on the
-// way from the alarm's up to its cause's powers ($3), what it gets its network
-// from ($4) and the others that do. It looks at every form of the rule, and
-// matches the words and not what compiles, so it can only withhold too many.
-// The others on a switch are looked at once for the switch, not once for each
-// component on it.
+// reasonTextsSQL is the whens that name a list, of each form, now or past, of the
+// rules that grouped the alarms $1 and of every rule in force: which of them was
+// named turns on what each of them reads.
+const reasonTextsSQL = `with asked as (select correlation_rule_id as id from alarm where id = any($1::uuid[]) and correlation_rule_id is not null)
+	select id::text, "when" from correlation_rule where (enabled or id in (select id from asked)) and "when" ~ 'upstream|downstream'
+	union
+	select rule_id::text, "when" from past_correlation_rule where rule_id in (select id from asked) and "when" ~ 'upstream|downstream'`
+
+// reasonReadsSQL is which of the alarms $1, grouped by one of the rules $2, can
+// have had that reason read from a component its reader may not open: one a step
+// or two along the paths ($3 to $6, as listWorldSQL has them) from any component
+// on the way from the alarm's up to its cause's. What is two steps from a
+// component in the middle is looked at once, however many reach it.
 func reasonReadsSQL(seen readFilter) string {
-	return withFilter(seen, `listed as (
-		select id from correlation_rule where "when" ~ $2
-		union select rule_id from past_correlation_rule where "when" ~ $2
+	return withFilter(seen, `reach as materialized (
+		select * from unnest($3::bool[], $4::text[], $5::bool[], $6::text[]) as p(down1, first, down2, second)
 	), asked as materialized (
 		select a.id, a.component_id as c0, a.cause_component_id as via, coalesce(ca.component_id, a.cause_component_id) as stop
 		from alarm a left join alarm ca on ca.id = a.cause_alarm_id
-		where a.id = any($1::uuid[]) and a.correlation_rule_id in (select id from listed) and a.component_id is not null
+		where a.id = any($1::uuid[]) and a.correlation_rule_id = any($2::uuid[]) and a.component_id is not null
 	), pair as (
 		select distinct c0, stop from asked
 	), up(c0, stop, c) as (
@@ -367,17 +466,26 @@ func reasonReadsSQL(seen readFilter) string {
 		select a.id, p.c from asked a join path p on p.c0 = a.c0 and p.stop = a.stop
 	), one as materialized (
 		select distinct c from side
-	), net as materialized (
-		select one.c, d.provider_component_id as p from one
-			join connection_edge d on d.dependent_component_id = one.c and d.protocol = $4
-	), switch as materialized (
-		select s.p from (select distinct p from net) s where exists (select 1 from connection_edge o
-			where o.provider_component_id = s.p and o.protocol = $4 and not (`+seen.Pred("o.dependent_component_id")+`))
-	), shut as materialized (
-		select net.c from net where net.p in (select p from switch) or not (`+seen.Pred("net.p")+`)
+	), hop as materialized (
+		select one.c, p.down1, p.first, d.dependent_component_id as m from one
+			join (select distinct down1, first from reach where down1) p on true
+			join connection_edge d on d.provider_component_id = one.c and d.protocol = p.first
 		union
-		select one.c from one join connection_edge d on d.provider_component_id = one.c and d.protocol = any($3::text[])
-			where not (`+seen.Pred("d.dependent_component_id")+`)
+		select one.c, p.down1, p.first, d.provider_component_id from one
+			join (select distinct down1, first from reach where not down1) p on true
+			join connection_edge d on d.dependent_component_id = one.c and d.protocol = p.first
+	), mid as materialized (
+		select distinct m, down1, first from hop
+	), closed as materialized (
+		select h.m, h.down1, h.first from mid h
+			where exists (select 1 from reach p join connection_edge d on d.provider_component_id = h.m and d.protocol = p.second
+				where p.down1 = h.down1 and p.first = h.first and p.down2 and not (`+seen.Pred("d.dependent_component_id")+`))
+			or exists (select 1 from reach p join connection_edge d on d.dependent_component_id = h.m and d.protocol = p.second
+				where p.down1 = h.down1 and p.first = h.first and not p.down2 and not (`+seen.Pred("d.provider_component_id")+`))
+	), shut as materialized (
+		select c from hop where not (`+seen.Pred("hop.m")+`)
+		union
+		select hop.c from hop join closed using (m, down1, first)
 	)
 	select distinct side.id::text from side where side.c in (select c from shut)`)
 }
@@ -386,9 +494,34 @@ func reasonReadsSQL(seen readFilter) string {
 // (#4578) of which read does not admit every one. That reader is not told the
 // reason.
 func (p *PG) ReasonReads(ctx context.Context, alarmIDs []string, read scope.Set) (map[string]bool, error) {
-	seen := newReadFilter(componentTable, read, 5)
-	args := append([]any{alarmIDs, rules.ListPowers + "|" + rules.ListNetworkPeers,
-		correlate.PowerProtocols(), correlate.NetworkProtocol}, seen.Args...)
+	rows, err := p.pool.Query(ctx, reasonTextsSQL, alarmIDs)
+	if err != nil {
+		return nil, fmt.Errorf("storage: the rules behind the reasons of %d alarms: %w", len(alarmIDs), err)
+	}
+	var id, text string
+	var forms [][2]string
+	if _, err := pgx.ForEachRow(rows, []any{&id, &text}, func() error { forms = append(forms, [2]string{id, text}); return nil }); err != nil {
+		return nil, fmt.Errorf("storage: the rules behind the reasons of %d alarms: %w", len(alarmIDs), err)
+	}
+	var reads listReads
+	var listed []string
+	for _, f := range forms {
+		w, err := compiledWhen(ctx, p.pool, f[1])
+		switch {
+		case err != nil:
+			reads.everyPath() // what it read cannot be told, so take all it could
+		case !w.ReadsAround():
+			continue
+		default:
+			reads.add(w)
+		}
+		listed = append(listed, f[0])
+	}
+	if len(listed) == 0 {
+		return map[string]bool{}, nil
+	}
+	seen := newReadFilter(componentTable, read, 7)
+	args := append([]any{alarmIDs, listed, reads.down1, reads.first, reads.down2, reads.second}, seen.Args...)
 	ids, err := collectStrings(ctx, p.pool, reasonReadsSQL(seen), args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: what the reasons of %d alarms were read from: %w", len(alarmIDs), err)

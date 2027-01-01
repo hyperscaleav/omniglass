@@ -130,7 +130,7 @@ func shippedWhens(t *testing.T) ([]correlate.Rule, map[string]*rules.Correlation
 	}
 	var out []correlate.Rule
 	whens := map[string]*rules.CorrelationWhen{}
-	none := rules.CorrelationEnvSpec{Property: func(string) (string, bool) { return "", false }}
+	none := rules.CorrelationEnvSpec{Property: func(string) (string, bool) { return "", false }, Metric: func(k string) bool { return k == "battery-charge" }}
 	for _, s := range specs {
 		r := correlate.Rule{ID: "r-" + s.Name, Name: s.Name, Shipped: true, Event: s.Event.SampleKey, Related: s.Related.SampleKey,
 			Effect: s.Related.AlarmEffect, Protocols: s.Relationship.Protocols, SamePort: s.Relationship.SamePort,
@@ -149,10 +149,10 @@ func shippedWhens(t *testing.T) ([]correlate.Rule, map[string]*rules.Correlation
 
 // world is a scene part way through: the components noticed as failed so far,
 // and, once over, those that answer again.
-func (s scene) world(noticed map[string]bool, fresh, over bool) correlate.World {
-	w := correlate.World{Edges: s.edges, Battery: map[string]bool{}, Readings: map[string]correlate.Reading{}}
+func (s scene) world(noticed map[string]bool, fresh, over bool) *correlate.World {
+	w := &correlate.World{Edges: s.edges, Has: map[string]map[string]bool{}, Readings: map[string]correlate.Reading{}}
 	for _, c := range s.battery {
-		w.Battery[c] = true
+		w.Has[c] = map[string]bool{"battery-charge": true}
 	}
 	for _, c := range s.failed {
 		// One not yet noticed still shows the reading from before the outage.
@@ -183,7 +183,7 @@ func (s scene) alarms() []correlate.Alarm {
 	return append(out, s.ports...)
 }
 
-func bound(all []correlate.Rule, whens map[string]*rules.CorrelationWhen, w correlate.World) []correlate.Rule {
+func bound(all []correlate.Rule, whens map[string]*rules.CorrelationWhen, w *correlate.World) []correlate.Rule {
 	out := slices.Clone(all)
 	for i, r := range out {
 		when := whens[r.ID]
@@ -191,21 +191,11 @@ func bound(all []correlate.Rule, whens map[string]*rules.CorrelationWhen, w corr
 			continue
 		}
 		out[i].When = func(_, related correlate.Alarm, e correlate.Edge) bool {
-			lists := func(component string) *rules.CorrelationLists {
-				powers, peers := w.Lists(component, related.Since)
-				return &rules.CorrelationLists{Powers: members(powers), NetworkPeers: members(peers)}
-			}
-			holds, err := when.Holds(rules.CorrelationPair{Protocol: e.Protocol, Lists: [2]*rules.CorrelationLists{lists(e.Dependent), lists(e.Upstream)}})
+			cache := rules.NeighborCache{}
+			holds, err := when.Holds(rules.CorrelationPair{Protocol: e.Protocol, Around: [2]*rules.CorrelationAround{
+				when.Around(0, w, e.Dependent, related.Since, cache), when.Around(1, w, e.Upstream, related.Since, cache)}})
 			return err == nil && holds
 		}
-	}
-	return out
-}
-
-func members(in []correlate.Member) []rules.CorrelationMember {
-	out := make([]rules.CorrelationMember, len(in))
-	for i, m := range in {
-		out[i] = rules.CorrelationMember{Down: m.Down, Answers: m.Answers}
 	}
 	return out
 }
@@ -220,8 +210,8 @@ func unread(all []correlate.Rule, whens map[string]*rules.CorrelationWhen) []cor
 			continue
 		}
 		out[i].When = func(_, _ correlate.Alarm, e correlate.Edge) bool {
-			empty := &rules.CorrelationLists{}
-			holds, err := when.Holds(rules.CorrelationPair{Protocol: e.Protocol, Lists: [2]*rules.CorrelationLists{empty, empty}})
+			empty := &rules.CorrelationAround{}
+			holds, err := when.Holds(rules.CorrelationPair{Protocol: e.Protocol, Around: [2]*rules.CorrelationAround{empty, empty}})
 			return err == nil && holds
 		}
 	}
@@ -354,5 +344,16 @@ func TestTheReasonSaysOnlyWhatOtherComponentsShow(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A component on two connections to the same place is there twice, so two cords
+// from one PDU count as two feeds.
+func TestAComponentOnTwoCordsIsListedTwice(t *testing.T) {
+	a, b := power("display", "pdu"), power("display", "pdu")
+	a.Port, b.Port = "1", "2"
+	w := &correlate.World{Edges: []correlate.Edge{a, b}}
+	if got := w.Next("display", false, correlate.PowerStep); len(got) != 2 {
+		t.Errorf("feeds = %v, want the PDU twice", got)
 	}
 }

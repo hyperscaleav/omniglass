@@ -13,12 +13,12 @@ import (
 func TestAWhenOverListsAloneIsCheckedOnceForACause(t *testing.T) {
 	t.Parallel()
 	none := rules.CorrelationEnvSpec{Property: func(string) (string, bool) { return "", false }}
-	when, err := rules.CompileCorrelation(none, `none(related_event.powers, .answers)`)
+	when, err := rules.CompileCorrelation(none, `none(related_event.component.downstream.power, .answers)`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	run := newWhenRun()
-	run.lists = &listWorld{looked: map[string]bool{"pdu": true}, made: map[listKey]*rules.CorrelationLists{}}
+	run.lists = &listWorld{looked: map[string]bool{"pdu": true}, made: map[listKey]*rules.CorrelationAround{}, cache: rules.NeighborCache{}}
 	rule := correlate.Rule{ID: "r", Name: "upstream-down"}
 	run.bind(&rule, when)
 	for _, id := range []string{"tv-1", "tv-2", "tv-3"} {

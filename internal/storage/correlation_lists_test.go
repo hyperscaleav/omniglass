@@ -174,7 +174,7 @@ func TestAPersonsOwnRuleReadsWhatOtherComponentsShow(t *testing.T) {
 		Related:      storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: correlate.ReachableKey}, AlarmEffect: "outage"},
 		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"ac_power"}},
 		TimeLimit:    10 * time.Minute, Type: "caused_by",
-		When: `len(related_event.powers) > 0 && all(related_event.powers, .down) && any(related_event.network_peers, .answers)`}
+		When: `any(related_event.component.downstream.power, .down) && all(related_event.component.downstream.power, .down) && any(related_event.component.upstream.network, any(.downstream.network, .answers))`}
 	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", own, r.all, r.all); err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func TestARuleThatNeedsTheListsReadGroupsOnTheSweep(t *testing.T) {
 		Event:        storage.CorrelationEvent{SampleKey: correlate.ReachableKey},
 		Related:      storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: correlate.ReachableKey}, AlarmEffect: "outage"},
 		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"ac_power"}},
-		TimeLimit:    10 * time.Minute, Type: "caused_by", When: `any(related_event.network_peers, .answers)`}, r.all, r.all); err != nil {
+		TimeLimit:    10 * time.Minute, Type: "caused_by", When: `any(related_event.component.upstream.network, any(.downstream.network, .answers))`}, r.all, r.all); err != nil {
 		t.Fatal(err)
 	}
 	r.enable(t, "own-peer-answers", true)
@@ -282,7 +282,7 @@ func TestAnUnreadListProvesNothingForAPersonsRule(t *testing.T) {
 		Event:        storage.CorrelationEvent{SampleKey: correlate.ReachableKey},
 		Related:      storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: correlate.ReachableKey}, AlarmEffect: "outage"},
 		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"ac_power"}},
-		TimeLimit:    10 * time.Minute, Type: "caused_by", When: `none(related_event.network_peers, .answers)`}, r.all, r.all); err != nil {
+		TimeLimit:    10 * time.Minute, Type: "caused_by", When: `none(related_event.component.upstream.network, any(.downstream.network, .answers))`}, r.all, r.all); err != nil {
 		t.Fatal(err)
 	}
 	r.enable(t, "own-net-lost", true)
@@ -344,8 +344,8 @@ func TestARelatedToRuleThatReadsAListIsRefused(t *testing.T) {
 		Event:        storage.CorrelationEvent{SampleKey: correlate.ReachableKey},
 		Related:      storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: correlate.ReachableKey}},
 		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"ac_power"}},
-		TimeLimit:    10 * time.Minute, Type: storage.CorrelationRelatedTo, When: `any(related_event.powers, .down)`}, r.all, r.all)
-	if !errors.Is(err, storage.ErrCorrelationRuleInvalid) || !strings.Contains(err.Error(), "powers") {
+		TimeLimit:    10 * time.Minute, Type: storage.CorrelationRelatedTo, When: `any(related_event.component.downstream.power, .down)`}, r.all, r.all)
+	if !errors.Is(err, storage.ErrCorrelationRuleInvalid) || !strings.Contains(err.Error(), "component.downstream") {
 		t.Errorf("err = %v, want the rule refused, naming the lists", err)
 	}
 }

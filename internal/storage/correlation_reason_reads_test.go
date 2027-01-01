@@ -54,6 +54,42 @@ func TestAReasonIsWithheldForAHiddenComponentAlongTheWay(t *testing.T) {
 	}
 }
 
+// A component two steps out counts: the other feed of one the PDU powers, and a
+// peer on the PDU's switch, which the rules read though "Upstream down" was
+// named.
+func TestAReasonIsWithheldForAHiddenComponentTwoStepsOut(t *testing.T) {
+	t.Parallel()
+	r := newRack(t)
+	c, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "ups-1"}, r.all, r.all, r.all, r.all, r.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.comps["ups-1"] = c.ID
+	if _, err := storagetest.Connect(r.ctx, r.gw, "", "tv-1", storagetest.Link{Upstream: "ups-1", Kind: connection.KindPowerCord, Port: "1"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.stops(t, "pdu-1", 0)
+	cam := r.stops(t, "cam-1", 0)
+	if got := r.reason(t, cam); got != "pdu-1 upstream-down" {
+		t.Fatalf("reason = %q", got)
+	}
+	for hidden, want := range map[string]bool{"": false, "ups-1": true, "peer-1": true, "tv-1": true, "core-1": true} {
+		var ids []string
+		for name, id := range r.comps {
+			if name != hidden {
+				ids = append(ids, id)
+			}
+		}
+		got, err := r.gw.ReasonReads(r.ctx, []string{cam.ID}, scope.Set{IDs: ids})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got[cam.ID] != want {
+			t.Errorf("%q hidden: withheld = %v, want %v", hidden, got[cam.ID], want)
+		}
+	}
+}
+
 // A reader who may not open everything lists many alarms on one busy switch: the
 // others on it are looked at once, not once for each alarm.
 func TestQueryCostOfWithholdingReasonsOnABusySwitch(t *testing.T) {

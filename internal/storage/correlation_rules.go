@@ -341,8 +341,8 @@ func checkRelatedWhen(ctx context.Context, q querier, r *CorrelationRule) error 
 	if err != nil {
 		return err
 	}
-	if w.ReadsLists() {
-		return invalidCorrelation("when: powers and network_peers are read by a %s rule alone: a %s rule would never fit with them", CorrelationCausedBy, CorrelationRelatedTo)
+	if w.ReadsAround() {
+		return invalidCorrelation("when: component.upstream and component.downstream are read by a %s rule alone: a %s rule would never fit with them", CorrelationCausedBy, CorrelationRelatedTo)
 	}
 	for _, read := range w.Reads() {
 		if read.Side == rules.SideEvent && r.Event.EventType != "" || read.Side == rules.SideRelatedEvent && r.Related.EventType != "" {
