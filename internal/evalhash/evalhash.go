@@ -37,15 +37,17 @@ type Dir struct {
 //     window, the alarms opened, cleared and explained, the health they
 //     move, and the marks that wake a pass.
 //   - internal/rules: the rule engine every evaluation runs.
+//   - internal/correlate: what picks an alarm's cause.
 //   - internal/evalbench and cmd/evalbench: the bench itself, since what it
 //     drives and counts is part of what it measures.
 var Source = []Dir{
 	{"internal/storage", []string{"eval_*.go", "evaluation_holder.go", "pipeline*.go", "*rule_eval.go", "rule_binding_eval.go",
 		"calc_eval*.go", "calc_fold*.go", "calc_state.go", "calc_tier.go", "calc_default_window.go",
 		"system_event_rule_batch.go", "system_event_rule_bindings.go", "system_rule_slots.go",
-		"alarms.go", "system_alarms.go", "alarm_correlation.go", "health.go", "health_batch.go",
+		"alarms.go", "system_alarms.go", "alarm_correlation.go", "correlation_when.go", "health.go", "health_batch.go",
 		"event_due.go", "rule_judge.go", "rule_window.go"}},
 	{"internal/rules", []string{"*.go"}},
+	{"internal/correlate", []string{"*.go"}},
 	{"internal/evalbench", []string{"*.go"}},
 	{"cmd/evalbench", []string{"*.go"}},
 }

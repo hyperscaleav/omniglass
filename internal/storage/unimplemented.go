@@ -1678,17 +1678,23 @@ func (UnimplementedGateway) ListCorrelationRules(context.Context) ([]Correlation
 func (UnimplementedGateway) GetCorrelationRule(context.Context, string) (*CorrelationRule, error) {
 	return nil, ErrCorrelationRuleNotFound
 }
-func (UnimplementedGateway) CreateCorrelationRule(context.Context, string, CorrelationRuleSpec, scope.Set) (*CorrelationRule, error) {
+func (UnimplementedGateway) CreateCorrelationRule(context.Context, string, CorrelationRuleSpec, scope.Set, scope.Set) (*CorrelationRule, error) {
 	return nil, ErrCorrelationRuleNotFound
 }
-func (UnimplementedGateway) UpsertCorrelationRule(context.Context, CorrelationRuleSpec) error {
+func (UnimplementedGateway) UpsertCorrelationRules(context.Context, []CorrelationRuleSpec) error {
 	return nil
 }
-func (UnimplementedGateway) UpdateCorrelationRule(context.Context, string, string, CorrelationRulePatch, scope.Set) (*CorrelationRule, error) {
+func (UnimplementedGateway) UpdateCorrelationRule(context.Context, string, string, CorrelationRulePatch, CorrelationInclude, scope.Set) (*CorrelationRule, error) {
 	return nil, ErrCorrelationRuleNotFound
 }
-func (UnimplementedGateway) DeleteCorrelationRule(context.Context, string, string, scope.Set) error {
+func (UnimplementedGateway) DeleteCorrelationRule(context.Context, string, string, CorrelationInclude, scope.Set) error {
 	return ErrCorrelationRuleNotFound
+}
+func (UnimplementedGateway) PreviewCorrelationRule(context.Context, CorrelationRuleChange, scope.Set, *RecipientView) (*CorrelationRulePreview, error) {
+	return nil, ErrCorrelationRuleNotFound
+}
+func (UnimplementedGateway) CheckCorrelationWhen(context.Context, string, bool) (*CorrelationWhenCheck, error) {
+	return &CorrelationWhenCheck{}, nil
 }
 func (UnimplementedGateway) ListActionRules(context.Context) ([]ActionRule, error) { return nil, nil }
 func (UnimplementedGateway) GetActionRule(context.Context, string) (*ActionRule, error) {

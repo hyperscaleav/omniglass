@@ -605,6 +605,10 @@ telemetry: {
     shape: sql_table
     id: uuid {constraint: primary_key}
   }
+  past_correlation_rule: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+  }
   property: {
     shape: sql_table
     id: bigint {constraint: primary_key}

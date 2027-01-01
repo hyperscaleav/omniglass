@@ -16,8 +16,8 @@ func TestCriteriaSite(t *testing.T) {
 	if !ok {
 		t.Fatal("the criteria site is not registered")
 	}
-	if names := SiteNames(); !reflect.DeepEqual(names, []string{"action", "calc", "criteria"}) {
-		t.Errorf("SiteNames() = %v, want [action calc criteria]", names)
+	if names := SiteNames(); !reflect.DeepEqual(names, []string{"action", "calc", "correlation", "criteria"}) {
+		t.Errorf("SiteNames() = %v, want [action calc correlation criteria]", names)
 	}
 	if _, ok := LookupSite("filter"); ok {
 		t.Error("an unregistered site was found")
@@ -58,11 +58,11 @@ func TestSiteFactsAreTheEnvs(t *testing.T) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Sites) != 3 || doc.Sites[0].Name != "action" || doc.Sites[1].Name != "calc" || doc.Sites[2].Name != "criteria" || !doc.Sites[2].KeyRequired || doc.Sites[0].KeyRequired {
+	if len(doc.Sites) != 4 || doc.Sites[0].Name != "action" || doc.Sites[1].Name != "calc" || doc.Sites[2].Name != "correlation" || doc.Sites[2].KeyRequired || doc.Sites[3].Name != "criteria" || !doc.Sites[3].KeyRequired || doc.Sites[0].KeyRequired {
 		t.Fatalf("sites = %+v", doc.Sites)
 	}
 	site, _ := LookupSite("criteria")
-	got := doc.Sites[2]
+	got := doc.Sites[3]
 	if len(got.Variants) != len(site.Variants) {
 		t.Fatalf("%d variants, want %d", len(got.Variants), len(site.Variants))
 	}

@@ -72,6 +72,13 @@ the builtins it admits, and its run budget. The table below is generated from th
   reads the components in no slot.
   `system["<key>"]` is the system's own current value of a key, such as a calc rule's output on it.
   `health` is refused through every one of these reads, at save and in preview.
+- **correlation**: a [correlation rule's](/admin-guide/automation/rules/#narrow-a-rule-with-an-expression) `when`,
+  over two events and the connection between their components. `event` and `related_event` each carry the
+  component's `type` and `product`, `value["<key>"]` (or `value["<key>"]["<instance>"]` for one of several parts) and
+  `has["<key>"]`, whether the component reported it. `relationship` carries `protocol`, `event_port` and
+  `related_event_port`. The values are those saved as each alarm opened. Reading one that is not there fails the
+  expression, so the rule does not fit, unless `has` turned it away first. The keys come from the catalog, so the
+  table lists only what every `when` can read.
 - **action**: an [action rule's](/concepts/health-and-alarms/alarms-actions/#the-action_rule-when-a-message-is-sent)
   `when`, over one alarm transition: the alarm facts a notification renders, in snake_case, plus the
   severity's rank. A test holds the two to one declaration, so a predicate and a message see the same

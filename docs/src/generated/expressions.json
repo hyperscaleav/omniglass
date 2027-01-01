@@ -326,6 +326,79 @@
    }
   },
   {
+   "name": "correlation",
+   "summary": "A correlation rule's when: true or false for two events the rule's other fields picked. Empty always holds. event and related_event also have value[\"\u003ckey\u003e\"] and has[\"\u003ckey\u003e\"] for any key in the catalog, or value[\"\u003ckey\u003e\"][\"\u003cinstance\u003e\"] for one of several parts. A value is typed by its key, and is the one saved when the alarm opened. No key types the rule, so none is needed.",
+   "key_required": false,
+   "variants": [
+    {
+     "value_type": "bool",
+     "when": "every correlation rule",
+     "bindings": [
+      {
+       "name": "event.type",
+       "type": "string",
+       "doc": "the component's type, by name"
+      },
+      {
+       "name": "event.product",
+       "type": "string",
+       "doc": "the component's product, by name"
+      },
+      {
+       "name": "related_event.type",
+       "type": "string",
+       "doc": "the component's type, by name"
+      },
+      {
+       "name": "related_event.product",
+       "type": "string",
+       "doc": "the component's product, by name"
+      },
+      {
+       "name": "relationship.protocol",
+       "type": "string",
+       "doc": "what the connection between the two components carries, for example ac_power"
+      },
+      {
+       "name": "relationship.event_port",
+       "type": "string",
+       "doc": "the port on the event's component, empty when not known"
+      },
+      {
+       "name": "relationship.related_event_port",
+       "type": "string",
+       "doc": "the port on the related event's component, empty when not known"
+      }
+     ]
+    }
+   ],
+   "builtins": [
+    "abs",
+    "all",
+    "any",
+    "ceil",
+    "count",
+    "filter",
+    "floor",
+    "len",
+    "lower",
+    "max",
+    "min",
+    "none",
+    "one",
+    "round",
+    "trim",
+    "trimPrefix",
+    "trimSuffix",
+    "upper"
+   ],
+   "budget": {
+    "iterations": 10000,
+    "memory": 10000,
+    "deadline": "5ms"
+   }
+  },
+  {
    "name": "criteria",
    "summary": "An event rule's fire_criteria and clear_criteria: true or false for one arriving sample. The sample key's lane and data type type the value, so a key is required.",
    "key_required": true,

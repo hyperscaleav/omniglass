@@ -7033,6 +7033,16 @@
       "name": "event_at",
       "type": "timestamp with time zone",
       "nullable": true
+     },
+     {
+      "name": "correlation_version",
+      "type": "bigint",
+      "nullable": true
+     },
+     {
+      "name": "correlation_facts",
+      "type": "jsonb",
+      "nullable": true
      }
     ],
     "checks": [
@@ -8884,12 +8894,6 @@
       "nullable": false
      },
      {
-      "name": "cause",
-      "type": "boolean",
-      "nullable": false,
-      "default": "false"
-     },
-     {
       "name": "enabled",
       "type": "boolean",
       "nullable": false,
@@ -8912,6 +8916,24 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "when",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "since",
+      "type": "bigint",
+      "nullable": false,
+      "default": "0"
+     },
+     {
+      "name": "type",
+      "type": "text",
+      "nullable": false,
+      "default": "'caused_by'::text"
      }
     ],
     "checks": [
@@ -8946,6 +8968,10 @@
      {
       "name": "correlation_rule_time_limit_check",
       "expr": "CHECK ((time_limit \u003e '00:00:00'::interval))"
+     },
+     {
+      "name": "correlation_rule_type_check",
+      "expr": "CHECK ((type = 'caused_by'::text))"
      }
     ],
     "uniques": [
@@ -10317,6 +10343,111 @@
      {
       "name": "notification_type_namespace_name_key",
       "definition": "CREATE UNIQUE INDEX notification_type_namespace_name_key ON public.notification_type USING btree (namespace, name)"
+     }
+    ]
+   },
+   "past_correlation_rule": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false
+     },
+     {
+      "name": "rule_name",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "event_sample_key",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "related_sample_key",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "related_alarm_effect",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "related_caused",
+      "type": "boolean",
+      "nullable": true
+     },
+     {
+      "name": "side",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "protocols",
+      "type": "ARRAY",
+      "nullable": false
+     },
+     {
+      "name": "same_port",
+      "type": "boolean",
+      "nullable": false
+     },
+     {
+      "name": "time_limit",
+      "type": "interval",
+      "nullable": false
+     },
+     {
+      "name": "when",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "rule_official",
+      "type": "boolean",
+      "nullable": false
+     },
+     {
+      "name": "since",
+      "type": "bigint",
+      "nullable": false
+     },
+     {
+      "name": "until",
+      "type": "bigint",
+      "nullable": false
+     },
+     {
+      "name": "included",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     },
+     {
+      "name": "asked",
+      "type": "integer",
+      "nullable": false,
+      "default": "0"
+     },
+     {
+      "name": "replaced_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "past_correlation_rule_range_check",
+      "expr": "CHECK ((since \u003c until))"
      }
     ]
    },

@@ -2,7 +2,10 @@ package storage
 
 import (
 	"context"
+	"fmt"
 	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
 // ExportRecheckRoots is the sweep's check of the alarms below a removed
@@ -44,4 +47,58 @@ func (p *PG) ExportRoundTakes(ctx context.Context, alarmID string) ([]string, er
 	defer func() { _ = tx.Rollback(ctx) }()
 	round, _, err := p.readRound(ctx, tx, []string{alarmID}, true, 0)
 	return round.Adopt, err
+}
+
+// ExportTendPastCorrelationRules runs the part of the sweep that looks after the earlier
+// forms of correlation rules.
+func (p *PG) ExportTendPastCorrelationRules(ctx context.Context) error {
+	return p.tendPastCorrelationRules(ctx)
+}
+
+// ExportLookAtPastRulesAgain makes the next sweep look for earlier forms of correlation
+// rules that may go, as it does ten minutes after it last did.
+func (p *PG) ExportLookAtPastRulesAgain() { p.pastRulesLooked.Store(0) }
+
+// The limits the docs name.
+const (
+	ExportPreviewClosedFor = previewClosedFor
+)
+
+// ExportPastEdges is the connections a preview reads for the closed alarms of the
+// components of, each as text.
+func (p *PG) ExportPastEdges(ctx context.Context, from time.Time, of []string, ports bool, read scope.Set) ([]string, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	spans, err := pastEdges(ctx, tx, from, of, ports, read)
+	out := make([]string, len(spans))
+	for i, e := range spans {
+		out[i] = fmt.Sprintf("%s under %s by %s, port %q to %q, ended %t", e.Dependent, e.Upstream, e.Protocol, e.Port, e.DependentPort, e.to != nil)
+	}
+	return out, err
+}
+
+// ExportOpenWorld is what a preview for read is given of the open alarms and the
+// connections, by the rules as they stand: the components of both, and the alarms
+// that could be asked again.
+func (p *PG) ExportOpenWorld(ctx context.Context, read scope.Set) (components, adopt []string, err error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	now, err := readRuleSet(ctx, tx)
+	if err != nil {
+		return nil, nil, err
+	}
+	round, _, err := readOpenWorld(ctx, tx, now.rules, true, read)
+	for _, e := range round.Edges {
+		components = append(components, e.Dependent, e.Upstream)
+	}
+	for _, a := range round.Alarms {
+		components = append(components, a.Component)
+	}
+	return distinctIDs(components), round.Adopt, err
 }

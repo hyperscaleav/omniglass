@@ -217,7 +217,7 @@ func registerMetricTypeRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Path:          "/metric-types/{namespace}/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a metric type",
-		Description:   "Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. Gated by metric_type:delete.",
+		Description:   "Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. A metric type that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on. After the rule changes, it holds for about twenty minutes more, counted from the change or from when the last open alarm from before it cleared, whichever is later. The answer says which alarms those are. Gated by metric_type:delete.",
 	}), "metric_type", "delete"), func(ctx context.Context, in *metricTypeNameInput) (*struct{}, error) {
 		if err := gw.DeleteMetricType(ctx, actorID(ctx), in.Name); err != nil {
 			return nil, mapMetricTypeErr(err)
@@ -234,6 +234,10 @@ func registerMetricTypeRoutes(api huma.API, a *authenticator, gw storage.Gateway
 func mapMetricTypeErr(err error) error {
 	if refErr, ok := mapRefErr(err); ok {
 		return refErr
+	}
+	var read *storage.KeyReadByWhenError
+	if errors.As(err, &read) {
+		return huma.Error409Conflict(read.Error())
 	}
 	var inUse *storage.CalcOutputInUseError
 	if errors.As(err, &inUse) {

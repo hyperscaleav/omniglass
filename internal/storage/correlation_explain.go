@@ -131,7 +131,8 @@ func (p *PG) explainAloneTx(ctx context.Context, tx pgx.Tx, alarmID string, read
 		c.RuleID, c.RuleName, c.RuleLabel, c.Failed = r.ID, r.Name, r.Label, v.Miss
 		c.Protocol, c.Port, c.AlarmID = v.Edge.Protocol, v.Edge.Port, v.Alarm
 		switch {
-		case !r.Enabled:
+		case !r.Enabled && !asked:
+			// One the alarm opened under still answers for itself, off or not.
 			c = CorrelationVerdict{RuleID: r.ID, RuleName: r.Name, RuleLabel: r.Label, Failed: correlate.MissOff}
 		case !asked:
 			// An operator's own value took the shipped one's name, so nothing

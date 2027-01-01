@@ -19,6 +19,7 @@ func tree(t *testing.T) string {
 		"internal/storage/eval_pass_test.go": "package storage\n",
 		"internal/storage/gateway.go":        "package storage\n",
 		"internal/rules/criteria.go":         "package rules\n",
+		"internal/correlate/correlate.go":    "package correlate\n",
 		"internal/evalbench/loop.go":         "package evalbench\n",
 		"cmd/evalbench/main.go":              "package main\n",
 		"docs/page.md":                       "page\n",
@@ -46,8 +47,8 @@ func TestEvaluatorHashFollowsTheEvaluatorsSource(t *testing.T) {
 	t.Parallel()
 	root := tree(t)
 	h1, n, err := EvaluatorHash(root)
-	if err != nil || h1 == "" || n != 6 {
-		t.Fatalf("hash %q over %d files, %v; want a hash over 6 files", h1, n, err)
+	if err != nil || h1 == "" || n != 7 {
+		t.Fatalf("hash %q over %d files, %v; want a hash over 7 files", h1, n, err)
 	}
 	if h2, _, _ := EvaluatorHash(root); h2 != h1 {
 		t.Errorf("two calls on one tree: %s and %s", h1, h2)
@@ -103,8 +104,8 @@ func TestReadBuildIsPresentAndStable(t *testing.T) {
 		t.Errorf("build %+v, want a commit and a sha256 over the evaluator's files", b1)
 	}
 	b := ReadBuild(tree(t))
-	if b.EvaluatorHash == "" || b.EvaluatorFiles != 6 || b.Modified {
-		t.Errorf("a plain tree's build %+v, want its hash over 6 files", b)
+	if b.EvaluatorHash == "" || b.EvaluatorFiles != 7 || b.Modified {
+		t.Errorf("a plain tree's build %+v, want its hash over 7 files", b)
 	}
 	if h, _, _ := EvaluatorHash(tree(t)); b.EvaluatorHash != h {
 		t.Errorf("the build's hash %s is not the tree's %s", b.EvaluatorHash, h)
@@ -164,7 +165,7 @@ func TestEvaluatorHashCoversWhatAnEvaluationRuns(t *testing.T) {
 	}
 	for _, f := range []string{
 		"system_event_rule_batch.go", "system_event_rule_bindings.go", "system_rule_slots.go",
-		"alarms.go", "system_alarms.go", "alarm_correlation.go",
+		"alarms.go", "system_alarms.go", "alarm_correlation.go", "correlation_when.go",
 		"health.go", "health_batch.go",
 		"event_due.go", "rule_judge.go", "rule_window.go",
 	} {
