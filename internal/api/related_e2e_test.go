@@ -144,7 +144,7 @@ func TestRelatedEventsOverHTTP(t *testing.T) {
 	}
 	f.c.do(f.owner, http.MethodPost, "/event-types", map[string]any{"name": "test-button-pressed"}, http.StatusCreated)
 	f.c.do(f.owner, http.MethodPost, "/correlation-rules", map[string]any{"name": "press-after-firmware", "time_limit": "10m", "type": "related_to",
-		"event": map[string]any{"event_type": "test-button-pressed"}, "related_event": map[string]any{"event_type": "test-firmware-changed"}}, http.StatusCreated)
+		"event": []map[string]any{{"event_type": "test-button-pressed"}}, "related_event": []map[string]any{{"event_type": "test-firmware-changed"}}}, http.StatusCreated)
 	f.c.do(f.owner, http.MethodPatch, "/correlation-rules/local/press-after-firmware", map[string]any{"enabled": true}, http.StatusOK)
 	if err := insertEvents(f.ctx, f.gw, []storage.EventWrite{
 		{OwnerKind: "system", OwnerID: "hall", Key: "test-firmware-changed", Message: "hall firmware 3", TS: time.Now()},
