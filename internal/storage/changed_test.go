@@ -420,8 +420,9 @@ func TestAPortRuleReadsACalculatedValueUnderADeclaredOne(t *testing.T) {
 	r.open(t, "connected", 1)
 }
 
-// A mark that names a port that lost a link is spent only by a pass that read
-// that port. A pass that looked at the series and did not leaves it (#4411).
+// A mark that names a port that lost a link is spent only by a pass that
+// evaluated the series and read that port. A pass that looked and did not
+// leaves it (#4411).
 func TestALostPortMarkIsKeptByAPassThatDidNotReadIt(t *testing.T) {
 	t.Parallel()
 	r := newBusyRig(t, busyConnected, bindSwitch(t))
@@ -436,14 +437,15 @@ func TestALostPortMarkIsKeptByAPassThatDidNotReadIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, pass := range []struct {
-		read []string
-		left string
-	}{{nil, "1"}, {[]string{"ge2"}, "1"}, {[]string{"ge1"}, "0"}} {
+		read      []string
+		evaluated bool
+		left      string
+	}{{nil, true, "1"}, {[]string{"ge2"}, true, "1"}, {[]string{"ge1"}, false, "1"}, {[]string{"ge1"}, true, "0"}} {
 		tx, err := r.conn.Begin(r.ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := storage.ExportSpendRead(r.ctx, tx, []storage.ExportDueMark{m}, pass.read); err != nil {
+		if err := storage.ExportSpendRead(r.ctx, tx, []storage.ExportDueMark{m}, pass.read, pass.evaluated); err != nil {
 			t.Fatal(err)
 		}
 		if err := tx.Commit(r.ctx); err != nil {
@@ -576,4 +578,80 @@ func TestAnOutpostDeleteThatDeadlocksOnAPortMarkRunsAgain(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("the delete never finished")
 	}
+}
+
+// The mark a cabling write leaves is its own: an unchanged reading that lands
+// before the backstop reads it is passed over, and leaves it, so a lost wake
+// still runs the port's rules (#4411).
+func TestAnUnchangedReadingLeavesACablingMarkToBeEvaluated(t *testing.T) {
+	t.Parallel()
+	const down = `value == "down" && instance in component.connection_ports.network.source`
+	rig := func(t *testing.T) (*busyRig, func()) {
+		t.Helper()
+		r := &busyRig{connRig: newConnRig(t, "sw", "tv")}
+		r.sc = storagetest.LinkScopes(r.all)
+		if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "busy-port", SampleKey: storage.PortLinkKey,
+			Fire: exprCriteria(down), Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
+			t.Fatal(err)
+		}
+		bindComponents(t, r.gw, "busy-port", "sw")
+		report := func() {
+			t.Helper()
+			if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component",
+				OwnerID: r.ids["sw"], Key: storage.PortLinkKey, Instance: "ge1", Value: "down", Source: "feed", TS: time.Now().UTC()}}); err != nil {
+				t.Fatal(err)
+			}
+			r.tick(t)
+		}
+		return r, report
+	}
+	t.Run("connected", func(t *testing.T) {
+		t.Parallel()
+		r, report := rig(t)
+		report()
+		report()
+		r.gw.SetWaker(&dropWaker{})
+		r.connect(t)
+		r.gw.SetWaker(nil)
+		report()
+		time.Sleep(1500 * time.Millisecond)
+		r.tick(t)
+		r.open(t, "connected, wake lost, same reading again", 1)
+	})
+	t.Run("removed", func(t *testing.T) {
+		t.Parallel()
+		r, report := rig(t)
+		report()
+		id := r.connect(t)
+		report()
+		r.open(t, "connected", 1)
+		r.gw.SetWaker(&dropWaker{})
+		if err := r.gw.EndRelationship(r.ctx, r.actor, id, r.sc); err != nil {
+			t.Fatal(err)
+		}
+		r.gw.SetWaker(nil)
+		report()
+		time.Sleep(1500 * time.Millisecond)
+		r.tick(t)
+		r.open(t, "removed, wake lost, same reading again", 0)
+	})
+	// The write's own wake spends its mark, so the backstop reads it no more.
+	t.Run("woken", func(t *testing.T) {
+		t.Parallel()
+		r, report := rig(t)
+		report()
+		id := r.connect(t)
+		left := func(when string) {
+			t.Helper()
+			if got := scalar(t, r.conn, `select count(*)::text from component_event_due`); got != "0" {
+				t.Errorf("%s: %s marks left, want none", when, got)
+			}
+		}
+		left("connected")
+		if err := r.gw.EndRelationship(r.ctx, r.actor, id, r.sc); err != nil {
+			t.Fatal(err)
+		}
+		r.tick(t)
+		left("removed")
+	})
 }

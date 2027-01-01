@@ -26,12 +26,12 @@ func ExportSpendDue(ctx context.Context, tx pgx.Tx, marks []ExportDueMark) error
 }
 
 // ExportSpendRead spends due marks as an evaluation that looked at each series
-// and read ports as having lost a link.
-func ExportSpendRead(ctx context.Context, tx pgx.Tx, marks []ExportDueMark, ports []string) error {
-	spend, read := map[seriesMark]time.Time{}, map[seriesMark][]string{}
+// read ports as having lost a link, and evaluated it or not.
+func ExportSpendRead(ctx context.Context, tx pgx.Tx, marks []ExportDueMark, ports []string, evaluated bool) error {
+	spend, read := map[seriesMark]time.Time{}, map[seriesMark]passRead{}
 	for _, m := range marks {
 		k := seriesMark{rules.Lane(m.Lane), m.Component, m.Key, m.Instance, m.Source}
-		spend[k], read[k] = m.TS, ports
+		spend[k], read[k] = m.TS, passRead{evaluated: evaluated, ports: ports}
 	}
 	return spendDue(ctx, tx, spend, read)
 }
@@ -73,7 +73,8 @@ func ExportLockDue(ctx context.Context, tx pgx.Tx, marks []ExportDueMark) error 
 	for _, m := range marks {
 		lock[seriesMark{rules.Lane(m.Lane), m.Component, m.Key, m.Instance, m.Source}] = m.TS
 	}
-	return lockDue(ctx, tx, lock)
+	_, err := lockDue(ctx, tx, lock)
+	return err
 }
 
 // ExportLockRuleSeries takes a rule's series lock on a component's instance in

@@ -368,6 +368,8 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 	settled := map[seriesMark]bool{}
 	var lost map[seriesMark][]string
 	var unruled []seriesMark
+	// evaluated is the series whose marks were locked and then evaluated.
+	evaluated := map[seriesMark]bool{}
 	if len(todo) > 0 {
 		ev, err := e.p.newRuleEvaluator(ctx, tx, markKeys(todo))
 		if err != nil {
@@ -378,7 +380,8 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 		}
 		if ev != nil {
 			// The marks after the rule rows, before any health lock (lockDue).
-			if err := lockDue(ctx, tx, spend); err != nil {
+			locked, err := lockDue(ctx, tx, spend)
+			if err != nil {
 				return err
 			}
 			ev.newestKnown = true
@@ -400,6 +403,7 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 			}
 			for _, m := range todo {
 				if gone[m] {
+					unruled = append(unruled, m)
 					continue
 				}
 				ev.waited = false
@@ -432,10 +436,7 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 					settled[m] = steps > 0 && !pending
 				}
 				waited[m] = ev.waited
-				// A rule that looks back closes on a lost link when it can.
-				if ev.waited && len(ev.lost[m]) > 0 {
-					delete(spend, m)
-				}
+				evaluated[m] = locked[m] && !ev.waited
 			}
 			lost = ev.lost
 			if err := e.p.flushComponentTransitions(hctx, tx, tb); err != nil {
@@ -452,13 +453,13 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 			}
 		}
 	}
-	// A series with a sample was looked at, evaluated or not, so a mark naming
-	// a port nothing here read stays. One with no sample, or no rule left to
-	// read it, is spent.
-	saw := map[seriesMark][]string{}
+	// A series with a sample was looked at, evaluated or not: a mark a write of
+	// a link left stays until it is evaluated. One with no sample, or no rule
+	// left to read it, is spent.
+	saw := map[seriesMark]passRead{}
 	for _, m := range marks {
 		if _, ok := newest[m]; ok {
-			saw[m] = lost[m]
+			saw[m] = passRead{evaluated: evaluated[m], ports: lost[m]}
 		}
 	}
 	for _, m := range unruled {
@@ -551,7 +552,7 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 	}
 	// The mark is spent in the evaluation's own transaction, and only by it: a
 	// failure leaves it (#3341).
-	var saw map[seriesMark][]string
+	var saw map[seriesMark]passRead
 	spend := func() error {
 		if ts, ok := o.spend[m]; ok {
 			return spendDue(ctx, tx, map[seriesMark]time.Time{m: ts}, saw)
@@ -564,7 +565,7 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 	}
 	if len(e.due([]seriesMark{m}, newest)) == 0 {
 		if _, ok := newest[m]; ok {
-			saw = map[seriesMark][]string{m: nil}
+			saw = map[seriesMark]passRead{m: {}}
 		}
 		if err := spend(); err != nil {
 			return err
@@ -582,8 +583,9 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 		return tx.Commit(ctx)
 	}
 	// The mark after the rule rows, before any health lock (lockDue).
+	var locked map[seriesMark]bool
 	if ts, ok := o.spend[m]; ok {
-		if err := lockDue(ctx, tx, map[seriesMark]time.Time{m: ts}); err != nil {
+		if locked, err = lockDue(ctx, tx, map[seriesMark]time.Time{m: ts}); err != nil {
 			return err
 		}
 	}
@@ -594,6 +596,7 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 		if gone, err := e.checkNewest(ctx, tx, []seriesMark{m}, nil, newest, map[seriesMark]bool{}); err != nil {
 			return err
 		} else if gone[m] {
+			saw = nil
 			if err := spend(); err != nil {
 				return err
 			}
@@ -610,7 +613,6 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 	if ev.lost, err = readLostPorts(ctx, tx, []seriesMark{m}, newest); err != nil {
 		return err
 	}
-	saw = map[seriesMark][]string{m: ev.lost[m]}
 	// evaluate, not observe: observe swallows a rule's failure (an ingest is
 	// never refused for a rule's sake), which here would note the series
 	// evaluated and lose the evaluation of a sample that may never land again (a
@@ -619,20 +621,19 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 	ctx, done := beginEval(ctx, EvalComponentEvent)
 	defer done()
 	evalVisited(ctx, 1)
-	evaluated, err := ev.judge(ctx, tx, m.lane, m.component, m.key, m.instance, m.source, n.managedBy, n.ts, n.value)
+	judged, err := ev.judge(ctx, tx, m.lane, m.component, m.key, m.instance, m.source, n.managedBy, n.ts, n.value)
 	if err != nil {
 		return err
 	}
-	for _, id := range evaluated {
+	for _, id := range judged {
 		ev.judged[id] = true
 	}
 	if err := ev.stampJudged(ctx, tx); err != nil {
 		return err
 	}
-	if !ev.waited || len(ev.lost[m]) == 0 {
-		if err := spend(); err != nil {
-			return err
-		}
+	saw = map[seriesMark]passRead{m: {evaluated: locked[m] && !ev.waited, ports: ev.lost[m]}}
+	if err := spend(); err != nil {
+		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
