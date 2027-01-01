@@ -71,6 +71,8 @@ export default function SystemConnections(props: { name: string; canUpdate: bool
   // The line whose ports are open for editing.
   const [open, setOpen] = createSignal<string | null>(null);
   const canChoose = () => props.canUpdate && can(me.data, "component", "update");
+  // Another port, and going back, make a connection, as Apply does.
+  const canMake = () => canChoose() && can(me.data, "command", "issue");
 
   async function run(act: () => Promise<void>): Promise<boolean> {
     setErr(null);
@@ -148,17 +150,19 @@ export default function SystemConnections(props: { name: string; canUpdate: bool
                       return (
                         <span class="flex gap-1">
                           <Show when={c.state !== "not_wired"}>
-                            <Button square size="xs" icon={Pencil} label={`Change ports into ${into()}`} title="Change ports" disabled={busy()} onClick={() => setOpen(line())} />
+                            <Show when={canMake()}>
+                              <Button square size="xs" icon={Pencil} label={`Change ports into ${into()}`} title="Change ports" disabled={busy()} onClick={() => setOpen(line())} />
+                            </Show>
                             <Button square size="xs" icon={Ban} label={`Not wired here: into ${into()}`} title="Not wired here" disabled={busy()} onClick={() => void unwire(line(), c)} />
                           </Show>
-                          <Show when={c.chosen}>
+                          <Show when={c.chosen && canMake()}>
                             <Button square size="xs" icon={RotateCcw} label={`Use the standard into ${into()}`} title="Use the standard" disabled={busy()} onClick={() => void run(() => followStandard(props.name, line()))} />
                           </Show>
                         </span>
                       );
                     }}
                   </Show>
-                  <Show when={canChoose() && c.state !== "not_wired" && open() === c.standard_connection_id && c.standard_connection_id}>
+                  <Show when={canMake() && c.state !== "not_wired" && open() === c.standard_connection_id && c.standard_connection_id}>
                     {(line) => (
                       <PortsForm
                         row={c}

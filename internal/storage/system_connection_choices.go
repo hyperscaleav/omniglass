@@ -221,7 +221,7 @@ func (p *PG) SetSystemConnectionChoice(ctx context.Context, actorID, systemName,
 		return list, nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, p.orSystemGone(ctx, err, systemName, read, action)
 	}
 	for i := range moved {
 		p.rejudgePortRules(ctx, &moved[i])

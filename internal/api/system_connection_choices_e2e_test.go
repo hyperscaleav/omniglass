@@ -397,3 +397,25 @@ func TestGoingBackBesideALoopOverHTTP(t *testing.T) {
 		t.Errorf("choices left = %d", n)
 	}
 }
+
+// A cable others rely on, which would take a port this system chose, is not
+// taken up when the slot is filled, and the list says blocked rather than a
+// change that applying would never make.
+func TestTheListSaysBlockedWhereApplyWouldNotTakeACableUpOverHTTP(t *testing.T) {
+	t.Parallel()
+	f := newWiringE2E(t)
+	_, display := f.filled()
+	f.system("huddle-b")
+	f.fill(f.owner, "huddle-b", "pdu", "pdu-1")
+	f.fill(f.owner, "huddle-b", "display", "display-1")
+	f.c.do(f.owner, http.MethodDelete, assignPath("huddle-a", "display", "display-1"), nil, http.StatusNoContent)
+	f.choose(f.owner, "huddle-a", display, map[string]any{"to_port": "psu1"})
+	f.fill(f.owner, "huddle-a", "display", "display-1")
+	shared := f.cables()
+	want := []string{"pdu-1:1>codec-1 from_standard connected",
+		"pdu-1:2>display-1 added_here connected", "pdu-1:2>display-1 changed_here blocked wants 2 blocked by pdu-1"}
+	wantList(t, "the system once filled", f.on("huddle-a"), want...)
+	f.apply("huddle-a")
+	wantList(t, "cables after apply", f.cables(), shared...)
+	wantList(t, "the system after apply", f.on("huddle-a"), want...)
+}

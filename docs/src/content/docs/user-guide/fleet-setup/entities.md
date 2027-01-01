@@ -607,7 +607,8 @@ A system built differently from its standard can say so, one row at a time:
 - **Change ports** moves this system's connection to the ports you give.
 - **Not wired here** ends this system's part in the connection. A connection another system or a person
   also uses stays.
-- **Use the standard** drops what this system chose and connects it as the standard says.
+- **Use the standard** drops what this system chose and connects it as the standard says. If another
+  cable is in the way, the connection is not made, and the row shows what is there.
 
 What you choose stays when a slot is filled again, and when you apply later changes from the standard. If
 the standard removes the line altogether, the row reads **To apply: remove**.

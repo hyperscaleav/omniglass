@@ -95,6 +95,9 @@ const end = (name: string, extra: Partial<SystemConnection["from"]> = {}): Syste
 const made: SystemConnection = { relationship_id: "r1", kind: "power-cord", source: "from_standard", state: "connected", from: end("pdu-1", { port: "1" }), to: end("codec-1") };
 const waiting: SystemConnection = { kind: "power-cord", source: "from_standard", state: "to_apply", from: end("pdu-1", { port: "2" }), to: end("display-1") };
 
+// Long enough for a write a click started to reach the fake server.
+const sent = () => new Promise((r) => setTimeout(r, 20));
+
 async function mountSystem(rows: SystemConnection[], opts: { me?: Me; canUpdate?: boolean; routes?: Table } = {}) {
   const server = serve({
     "/systems/{name}/connections": { connections: rows },
@@ -160,6 +163,7 @@ describe("a system's connections", () => {
     fireEvent.click(getByLabelText("Change ports into codec-1"));
     fireEvent.input(getByLabelText("From port"), { target: { value: "9" } });
     fireEvent.click(getByLabelText("Cancel port edit"));
+    await sent();
     expect(patched).toBeUndefined();
     fireEvent.click(getByLabelText("Change ports into codec-1"));
     fireEvent.input(getByLabelText("From port"), { target: { value: " 5 " } });
@@ -185,9 +189,10 @@ describe("a system's connections", () => {
     const { getByLabelText } = await mountSystem([line], {
       routes: { "PATCH /systems/{name}/connection-choices/{line}": (req: Req) => { patched = req; return { connections: [] }; } },
     });
-    answerConfirms(false);
+    const asked = answerConfirms(false);
     fireEvent.click(getByLabelText("Not wired here: into codec-1"));
-    await Promise.resolve();
+    await waitFor(() => expect(asked).toHaveBeenCalled());
+    await sent();
     expect(patched).toBeUndefined();
     answerConfirms(true);
     fireEvent.click(getByLabelText("Not wired here: into codec-1"));
@@ -205,6 +210,15 @@ describe("a system's connections", () => {
     expect(queryByLabelText("Change ports into codec-1")).toBeNull();
     fireEvent.click(getByLabelText("Use the standard into codec-1"));
     await waitFor(() => expect(dropped).toBeTruthy());
+  });
+
+  it("offers only not wired here to someone who may not issue commands", async () => {
+    const updater: Me = { user: { id: "u", kind: "person" }, permissions: ["*:read", "system:update", "component:update"], grants: [] };
+    const chosen: SystemConnection = { ...line, source: "changed_here", chosen: true };
+    const { getByLabelText, queryByLabelText } = await mountSystem([chosen], { me: updater });
+    await waitFor(() => expect(getByLabelText("Not wired here: into codec-1")).toBeTruthy());
+    expect(queryByLabelText("Change ports into codec-1")).toBeNull();
+    expect(queryByLabelText("Use the standard into codec-1")).toBeNull();
   });
 
   it("offers no choice on a row of no line, or to someone who may not change it", async () => {

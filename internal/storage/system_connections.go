@@ -409,6 +409,23 @@ func releaseClaim(ctx context.Context, tx pgx.Tx, actorID, systemID, connectionI
 	return before, recordConnectionEnd(ctx, tx, actorID, before)
 }
 
+// writesChosenPort is whether taking up a cable with these ports would write
+// onto it a port that only this system chose.
+func (w wire) writesChosenPort(fromPort, toPort string) bool {
+	spec := w.spec()
+	return (spec.FromPort != w.Declared.From.Port && fromPort == "") || (spec.ToPort != w.Declared.To.Port && toPort == "")
+}
+
+// reliedOnSQL is whether others rely on a cable as it is: another system or a
+// person claims it, or nothing does and it is there on its own account. Writing
+// a chosen port onto one would move them by a choice that is not theirs.
+// connectWire and the system's list both ask it, so the list says what an apply
+// would do.
+func reliedOnSQL(connection, system string) string {
+	return `(not exists (select 1 from connection_claim o where o.connection_id = ` + connection + `)
+		or exists (select 1 from connection_claim o where o.connection_id = ` + connection + ` and o.system_id is distinct from ` + system + `))`
+}
+
 // connectWire claims the connection already there when it serves the line, or
 // makes one. It returns the connection made or changed, nil when only claimed.
 func connectWire(ctx context.Context, tx pgx.Tx, actorID, systemID string, w wire) (*Relationship, error) {
@@ -448,12 +465,10 @@ func connectWire(ctx context.Context, tx pgx.Tx, actorID, systemID string, w wir
 		return nil, ErrConnectionExists
 	}
 	// A port only this system chose is not written onto a connection others
-	// rely on: they would be moved by a choice that is not theirs. One nothing
-	// claims is there on its own account too.
-	if (spec.FromPort != w.Declared.From.Port && old.UpstreamInstance == "") || (spec.ToPort != w.Declared.To.Port && portOf(old.DownstreamInstance) == "") {
+	// rely on (writesChosenPort, reliedOnSQL).
+	if w.writesChosenPort(old.UpstreamInstance, portOf(old.DownstreamInstance)) {
 		var others bool
-		if err := tx.QueryRow(ctx, `select not exists (select 1 from connection_claim where connection_id = $1::uuid)
-				or exists (select 1 from connection_claim where connection_id = $1::uuid and system_id is distinct from $2::uuid)`,
+		if err := tx.QueryRow(ctx, `select `+reliedOnSQL("$1::uuid", "$2::uuid"),
 			old.ID, systemID).Scan(&others); err != nil {
 			return nil, fmt.Errorf("storage: read who else claims a connection: %w", err)
 		}
@@ -632,6 +647,8 @@ type systemCable struct {
 	wiredCable
 	// Held is whether this system claims it for its standard.
 	Held bool
+	// ReliedOn is whether others rely on it as it is (reliedOnSQL).
+	ReliedOn bool
 }
 
 // removal is a connection the system is to give up. Shared is whether another
@@ -659,7 +676,8 @@ func systemConnections(ctx context.Context, q querier, systemID string, compRead
 			union select id from connection_relationship where ended_at is null and to_component_id = any($2::uuid[])
 			union select connection_id from connection_claim where system_id = $1::uuid)
 		select c.id::text, c.kind, c.from_component_id::text, coalesce(c.from_port, ''), c.to_component_id::text, coalesce(c.to_port, ''),
-			exists (select 1 from connection_claim m where m.connection_id = c.id and m.system_id = $1::uuid)
+			exists (select 1 from connection_claim m where m.connection_id = c.id and m.system_id = $1::uuid),
+			`+reliedOnSQL("c.id", "$1::uuid")+`
 		from connection_relationship c
 		where c.ended_at is null and c.id in (select id from mine)
 		order by c.created_at, c.id`, systemID, targets)
@@ -668,7 +686,7 @@ func systemConnections(ctx context.Context, q querier, systemID string, compRead
 	}
 	cables, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (systemCable, error) {
 		var c systemCable
-		return c, row.Scan(&c.ID, &c.Kind, &c.FromID, &c.FromPort, &c.ToID, &c.ToPort, &c.Held)
+		return c, row.Scan(&c.ID, &c.Kind, &c.FromID, &c.FromPort, &c.ToID, &c.ToPort, &c.Held, &c.ReliedOn)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the system's connections: %w", err)
@@ -798,8 +816,13 @@ func inTheWayOfWire(w wire, cables []systemCable, shown map[string]bool, removal
 		if going {
 			onInput = onInput && r.Shared
 		}
+		fits := pair && c.Kind == w.Line.Kind && portsFit(c.FromPort, c.ToPort, w.Line.From.Port, w.Line.To.Port)
 		switch {
-		case pair && c.Kind == w.Line.Kind && portsFit(c.FromPort, c.ToPort, w.Line.From.Port, w.Line.To.Port):
+		// One that fits but would take a port only this system chose, while
+		// others rely on it, is not taken up: it stands in the way.
+		case fits && c.ReliedOn && w.writesChosenPort(c.FromPort, c.ToPort):
+			other = c
+		case fits:
 			held = c
 		case pair && !going:
 			same = c

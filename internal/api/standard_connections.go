@@ -296,14 +296,14 @@ func registerStandardConnectionRoutes(api huma.API, a *authenticator, gw storage
 		}
 		return systemConnectionsOut(list), nil
 	}
-	const choiceRights = " Gated by system:update. A connection this moves also takes component:update and command:issue on both ends of one it makes, and component:update on either end of one it gives up, or a 403 that says which right on which component. One that cannot be made beside what is there is a 409. Either way nothing is written."
+	const choiceRights = " Gated by system:update. A connection this moves also takes component:update and command:issue on both ends of one it makes, and component:update on either end of one it gives up, or a 403 that says which right on which component, with nothing written."
 
 	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
 		OperationID: "set-system-connection-choice",
 		Method:      http.MethodPatch,
 		Path:        "/systems/{name}/connection-choices/{line}",
 		Summary:     "Change one of the standard's connections on a system",
-		Description: "Says how this system differs from one line of its standard: another port, or not wired here. The connection moves at once, by this system's claim alone, so one another system also claims stays. The choice holds through a refill of the slot and through later changes to the standard." + choiceRights,
+		Description: "Says how this system differs from one line of its standard: another port, or not wired here. The connection moves at once, by this system's claim alone, so one another system also claims stays. The choice holds through a refill of the slot and through later changes to the standard. A choice that cannot be made beside what is there is a 409, with nothing written." + choiceRights,
 	}, "system", "update"), "component", "update"), func(ctx context.Context, in *setConnectionChoiceInput) (*systemConnectionsOutput, error) {
 		return choose(ctx, in.Name, in.Line, &storage.ConnectionChoice{NotWired: in.Body.NotWired, FromPort: in.Body.FromPort, ToPort: in.Body.ToPort})
 	})
@@ -313,7 +313,7 @@ func registerStandardConnectionRoutes(api huma.API, a *authenticator, gw storage
 		Method:      http.MethodDelete,
 		Path:        "/systems/{name}/connection-choices/{line}",
 		Summary:     "Go back to what the standard says",
-		Description: "Removes what this system chose for one line of its standard, and connects it as the standard says." + choiceRights,
+		Description: "Removes what this system chose for one line of its standard, and connects it as the standard says. When this system gives nothing up and another cable is in the way, the connection is not made and the system's list shows what is there. When it would give one up for one it cannot make, that is a 409, with nothing written." + choiceRights,
 	}), "system", "update"), "component", "update"), func(ctx context.Context, in *connectionChoicePathInput) (*systemConnectionsOutput, error) {
 		return choose(ctx, in.Name, in.Line, nil)
 	})
