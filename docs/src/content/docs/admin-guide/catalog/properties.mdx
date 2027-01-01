@@ -46,7 +46,7 @@ every reader; the write gates decide who may change it.
   the label and description; the name and data type are fixed at creation, since
   changing a property's type under the values that already use it is unsafe and a name is what every
   driver and contract maps onto. **Delete** (with
-  `property_type:delete`) removes a custom property, behind a confirm.
+  `property_type:delete`) removes a custom property, behind a confirm, if it [holds no history](#delete-a-property-type).
   **New**, **Edit** and **Delete** show only to someone whose grant covers
   [everything](/admin-guide/catalog/#who-may-change-a-list).
 - A property can carry a **validation** JSON Schema (for example a `pattern` on a MAC address or an
@@ -84,6 +84,18 @@ every reader; the write gates decide who may change it.
 The catalog is also the collection vocabulary: a telemetry sample lands only if its name is
 registered in its lane's catalog, a property here or a metric in the Metrics catalog (an
 unregistered name is dropped, not invented).
+
+## Delete a property type
+
+You can delete a custom property type that holds no history. The delete is refused, with the reason, in
+the console, the CLI and the API:
+
+- **It has stored values.** History is always kept. This covers a record a service reported under this key, and values of components that have since left
+  their system or lost their endpoint, and values a calculated rule wrote.
+  [Retention](/concepts/telemetry/properties/) keeps the newest value of each series, so a property that
+  has been reported or set stays while what holds it does. Deleting a component removes that component's own values, so they no longer count.
+- **An alarm is still open** from a rule that reads it. Delete the type once the alarm clears.
+- A calculated rule or a correlation rule uses it, or relationships use it as their record's key.
 
 ## Declare a property on a classifier
 
