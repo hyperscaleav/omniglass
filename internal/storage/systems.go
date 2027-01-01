@@ -151,7 +151,7 @@ func validateStandardMap(raw json.RawMessage) error {
 }
 
 // System is a composition of components (the service tree): name-addressable,
-// nestable via parent_id, optionally located at a location, and optionally
+// optionally inside others by membership, optionally located at a location, and optionally
 // conforming to a standard. StandardID is nil for a one-off system, mirroring
 // component.product_id: a system that matches no standard carries only its own
 // ad-hoc values.
