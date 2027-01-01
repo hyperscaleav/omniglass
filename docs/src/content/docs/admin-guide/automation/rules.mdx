@@ -673,13 +673,14 @@ name. **Where** says which side the cause is on:
 - **Upstream:** something it depends on.
 - **Downstream:** something that depends on it.
 
-**New correlation rule** asks for the same facts: the event, what caused it, the side, what the connection
-between the two components carries, and the longest time between the events. **Preview** shows what the
-rule would group before you save it. A new rule is saved off.
+**New correlation rule** asks for the same facts: the type, the two events, the side, what the connection
+between the two components carries, and the longest time between the events. **Preview** shows what a
+**Caused by** rule would group before you save it. A new rule is saved off.
 
 **A switch shows what it would do first.** Turning a rule on or off, saving a change and deleting a rule
 each open a preview, and nothing changes until you confirm there. The change is for new alarms. Tick
-**Include the open alarms** to apply it to the ones already open.
+**Include the open alarms** to apply it to the ones already open. The preview lists the alarms that would
+move, each with what it is about. It names who is notified only for an alarm that would come apart.
 
 A shipped rule is read-only. **Copy** starts your own rule from it. When you turn the copy on, **Turn off
 ... too** is ticked, so the original and the copy change in one step. Someone who can read rules but not
@@ -739,6 +740,10 @@ omniglass correlation-rule create --name link-lost-after-firmware \
 omniglass correlation-rule update link-lost-after-firmware --enabled
 ```
 
+In the console, pick **Related to** as the type in **New correlation rule**. Each side is then an alarm or
+an event type, and the side starts on **Same system**. A **Related to** switch asks you to confirm and lists
+no links, since links are not previewed.
+
 Only a `related_to` rule can do two things. It can name an event by its type, with `event_type`, so an event
 that opened no alarm can be linked. And it can leave out `--relationship`, which means the same system. The same
 component counts. To ask for a connection instead, name one as a `caused_by` rule does. A `caused_by` rule that
@@ -746,7 +751,9 @@ tries either is refused, because grouping on a looser match could hide a real fa
 
 `when` works here too. For a side named by `event_type` it can read the component's type and product, not values.
 
-Read an alarm or an event to see what it is related to:
+An alarm's side panel lists **Related events**, apart from its cause. So does an event's row, once you open
+it in the **Events** list of a component or a system. Both show only what you may open. The CLI reads the
+same:
 
 ```bash
 omniglass component alarm list display-1
