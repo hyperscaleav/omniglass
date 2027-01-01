@@ -315,10 +315,10 @@ func pickOrdinal(existing []string, m nameMint) int {
 // unique indexes enforce (db/migrations/20260808090000_names_scope_to_placement.sql).
 //
 // One value rather than a (parentID, locationID) pair passed to two functions,
-// because the kinds do not agree on how many buckets there are. component and
-// system have THREE (a parent, else a location, else unplaced) and location has
-// TWO (a parent, else root), since a location has no located-at column to be
-// bucketed by. A caller holding two loose pointers can pair a location with a
+// because the kinds do not agree on how many buckets there are. component has
+// THREE (a parent, else a location, else unplaced), system TWO (a location, else
+// unplaced) and location TWO (a parent, else root), since a location has no
+// located-at column to be bucketed by. A caller holding two loose pointers can pair a location with a
 // three-way key that reads a column its table does not have; a caller holding
 // one of these cannot, because the constructor for a location never accepts a
 // location id in the first place.

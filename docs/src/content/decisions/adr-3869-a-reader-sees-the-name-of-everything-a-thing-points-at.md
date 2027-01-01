@@ -52,3 +52,4 @@ refs: [3869, 3633, 3040, 3803]
   component in it, so a sensitive name would show too.
 - **Not chosen:** a nested object under a new key for each field (`location_ref`). It would say the same
   thing under two names, and a client would have to look in both.
+- **Amended (#4588):** a system has no parent, so there is none to name. The systems it is a member of are named as its other references are ([ADR-4588](/developer/architecture/decisions/adr-4588/)).

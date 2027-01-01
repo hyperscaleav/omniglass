@@ -129,7 +129,8 @@ refs: [3624, 3756, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875,
   **Amended (#4544, 2026-12-31):** for systems, one check follows memberships and parents together, at every
   write of either, under one lock. No system can go inside one it already holds by any mix of the two. A
   loop already stored stays, and only a new write is refused. Creating a system under a parent does not run
-  the check: a system that does not exist yet holds nothing, so it cannot close a loop.
+  the check: a system that does not exist yet holds nothing, so it cannot close a loop. **Amended (#4588):**
+  there are no parents, so the check follows memberships only.
   12. **Manages and schedules** (decided 2026-12-19). Observation and management are one type,
       **manages** ("manages" / "managed by"); it was briefly named proxy on 2026-12-18. These
       platforms mainly add management; relaying data is secondary. Booking services get a fifth

@@ -20,7 +20,7 @@ import (
 // systems; one that holds systems is filled by other systems through their
 // membership (#3636), any system the caller may write, each counting toward it by its alarms, the way a component does: it
 // satisfies the slot unless it has an open outage-level alarm. So a child's
-// health never moves its parent's; its alarms do, through the rules that
+// health never moves the outer system's; its alarms do, through the rules that
 // check the slot.
 
 // Slot holds values.
@@ -335,9 +335,9 @@ func (p *PG) assignChildOnce(ctx context.Context, actorID, systemName, slotName,
 	return nil
 }
 
-// UnassignChildSystem takes a child system out of a slot of its parent
+// UnassignChildSystem takes a system out of a slot that holds systems
 // (#3657): ErrAssignmentMissing when it was not filling it. Both systems
-// resolve in read and must be inside action. What the parent's rules held on
+// resolve in read and must be inside action. What the outer system's rules held on
 // the child as a member ends as replaced, as for a component leaving.
 // Audited in the same transaction.
 func (p *PG) UnassignChildSystem(ctx context.Context, actorID, systemName, slotName, childName string, read, action scope.Set) error {
@@ -573,7 +573,7 @@ func (p *PG) releaseFills(ctx context.Context, tx pgx.Tx, actorID, column, fille
 
 // markParentsOfFaults marks due each parent whose slot holds one of systems
 // whose health, by its alarms now or as last recorded, is not healthy
-// (#3657, #3696): the parent's rules read the child's open alarms, and the
+// (#3657, #3696): the outer system's rules read the child's open alarms, and the
 // skip's fingerprint reads none, so the mark is durable, as
 // staffedMarkingFaults writes a member component's. It costs one statement
 // when no system given fills a slot.

@@ -333,7 +333,7 @@ read keeps its own. The storage query never selects any of it (#3021, #3032). Op
 refused, and a secret you cannot read is not named at all.
 
 The counts stay the relation's own, over every row: a slot's `assigned` and `understaffed`, and a
-membership's `system_count`, read the same for everyone who may read the parent. A system's member alarms,
+membership's `system_count`, read the same for everyone who may read that system. A system's member alarms,
 events and log lines still hold only what the caller's `component:read` admits.
 
 **If you can read a component or a system, you see the name of everything it points at and of everything

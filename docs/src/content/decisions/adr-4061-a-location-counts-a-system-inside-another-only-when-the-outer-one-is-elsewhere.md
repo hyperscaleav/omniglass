@@ -2,7 +2,7 @@
 title: "A location counts a system inside another only when the outer one is elsewhere"
 date: 2027-01-01
 status: Accepted
-summary: "A location counts a system placed there, unless a system around it, its parent or one it is a member of, is at the same location. Then only the outer one counts."
+summary: "A location counts a system placed there, unless a system it is a member of is at the same location. Then only the outer one counts. Amended by #4588: there is no system parent."
 refs: [4061, 4569, 3645]
 ---
 
