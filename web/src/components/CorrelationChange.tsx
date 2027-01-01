@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createSignal, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { CorrelationMoveBody } from "../api/api.gen";
+import Button from "./Button";
 import ConfirmDialog from "./ui/ConfirmDialog";
 import Eyebrow from "./Eyebrow";
 import SeverityBadge from "./SeverityBadge";
@@ -38,6 +39,17 @@ const PAST_WORDS: Record<CorrelationMoveBody["change"], string> = {
 };
 const total = (o: CorrelationOutcome) => o.grouped + o.apart + o.moved + o.relinked;
 
+// sameOutcomes is whether two previews would do the same: the same counts, and
+// the same open alarms ending under the same roots.
+export function sameOutcomes(a: CorrelationPreview, b: CorrelationPreview): boolean {
+  const said = (o: CorrelationOutcome) =>
+    JSON.stringify([o.grouped, o.apart, o.moved, o.relinked, (o.alarms ?? []).map((m) => `${m.alarm_id} ${m.to?.alarm_id ?? ""}`).sort()]);
+  return said(a.open_alarms) === said(b.open_alarms) && said(a.closed_alarms) === said(b.closed_alarms);
+}
+
+// How many moves show before a person asks for the rest.
+const FIRST_MOVES = 3;
+
 // Counts is what one outcome does, as pills. apart is shown at zero when the
 // change stops a rule, which is the number a person asks about then.
 export function Counts(p: { o: CorrelationOutcome; stopping: boolean; past?: boolean }): JSX.Element {
@@ -63,10 +75,15 @@ function NotSaved(p: { n: number }): JSX.Element {
   );
 }
 
-const End = (p: { word: string; end: { component: string; component_id: string } }) => (
-  <span>
-    {p.word} <a class="link" href={withBase(`/components/${p.end.component_id}`)}>{p.end.component}</a>
-  </span>
+// Where an alarm stands: under a root, or on its own.
+const Place = (p: { end?: { component: string; component_id: string } }) => (
+  <Show when={p.end} fallback="on its own">
+    {(e) => (
+      <>
+        under <a class="link" href={withBase(`/components/${e().component_id}`)}>{e().component}</a>
+      </>
+    )}
+  </Show>
 );
 
 function Move(p: { m: CorrelationMoveBody }): JSX.Element {
@@ -83,18 +100,24 @@ function Move(p: { m: CorrelationMoveBody }): JSX.Element {
         <span class="min-w-0 truncate text-[12px] text-muted">{p.m.message}<AlarmInstance instance={p.m.instance} /></span>
         <span class={`${PILL_NEUTRAL} flex-none`}>{CHANGE_WORDS[p.m.change]}</span>
       </span>
-      {/* Another rule's doing: the one previewed never names this alarm. */}
-      <Show when={p.m.through}>
-        {(t) => (
-          <span class="text-[12px] text-muted" data-testid="correlation-through">
-            Caused by <a class="link" href={withBase(`/components/${t().cause.component_id}`)}>{t().cause.component}</a>, through {t().rule_label || t().rule}
-          </span>
-        )}
-      </Show>
+      <span class="text-[12px] text-muted">
+        <span class="text-faint">Now:</span> <Place end={p.m.from} />
+      </span>
+      <span class="text-[12px]">
+        <span class="text-faint">After:</span>{" "}
+        <Show when={p.m.from && p.m.from.component_id === p.m.to?.component_id} fallback={<Place end={p.m.to} />}>
+          same place, with a new cause
+        </Show>
+        {/* Another rule's doing: the one previewed never names this alarm. */}
+        <Show when={p.m.through}>
+          {(t) => (
+            <span data-testid="correlation-through">
+              , caused by <a class="link" href={withBase(`/components/${t().cause.component_id}`)}>{t().cause.component}</a> ({t().rule_label || t().rule})
+            </span>
+          )}
+        </Show>
+      </span>
       <span class="flex flex-wrap gap-x-3 text-[12px] text-faint">
-        {/* A new cause under the same component names it once. */}
-        <Show when={p.m.from?.component_id !== p.m.to?.component_id && p.m.from}>{(e) => <End word="from" end={e()} />}</Show>
-        <Show when={p.m.to}>{(e) => <End word="under" end={e()} />}</Show>
         <Show when={told().length > 0}><span class="break-all">Notifies {told().join(", ")}</span></Show>
         <Show when={p.m.change !== "grouped" && p.m.already_told}><span>already told</span></Show>
       </span>
@@ -110,6 +133,8 @@ export function PreviewResult(p: { preview: CorrelationPreview; include?: JSX.El
   const stopping = () => p.preview.enabled_now && !p.preview.enabled;
   const moves = () => open().alarms ?? [];
   const idle = () => !p.preview.enabled_now && !p.preview.enabled;
+  const [all, setAll] = createSignal(false);
+  const shown = () => (all() ? moves() : moves().slice(0, FIRST_MOVES));
   return (
     <div class="flex flex-col gap-4" data-testid="correlation-preview">
       <Show when={p.preview.failed}>
@@ -121,10 +146,15 @@ export function PreviewResult(p: { preview: CorrelationPreview; include?: JSX.El
           <Counts o={open()} stopping={stopping()} />
           <NotSaved n={open().not_saved} />
           <Show when={moves().length > 0}>
-            {/* Every alarm the server listed: nobody agrees to a change they can't see. */}
-            <ul class="flex max-h-72 flex-col divide-y divide-base-300 overflow-y-auto rounded-box border border-base-300" tabindex="0" aria-label="Alarms this change moves">
-              <For each={moves()} keyed={(m) => m.alarm_id}>{(m) => <Move m={m()} />}</For>
+            {/* Every alarm the server listed opens here: nobody agrees to a change they can't see. */}
+            <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300" aria-label="Alarms this change moves">
+              <For each={shown()} keyed={(m) => m.alarm_id}>{(m) => <Move m={m()} />}</For>
             </ul>
+            <Show when={!all() && moves().length > FIRST_MOVES}>
+              <div>
+                <Button size="xs" intent="quiet" reads onClick={() => setAll(true)}>Show {moves().length - FIRST_MOVES} more</Button>
+              </div>
+            </Show>
             <Show when={total(open()) > moves().length}>
               <span class="text-[12px] text-faint">and {total(open()) - moves().length} more</span>
             </Show>

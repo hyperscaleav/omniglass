@@ -14,7 +14,8 @@ import { identityColumn } from "../components/IdentityCell";
 import CorrelationChangeDialog, { type Applied } from "../components/CorrelationChange";
 import CorrelationForm, { CORRELATION_HINTS, TYPE_CARDS } from "../components/CorrelationForm";
 import CorrelationPicture from "../components/CorrelationPicture";
-import { eventOptions, sentence } from "../lib/correlation_form";
+import { eventOptions, sentence, withNames } from "../lib/correlation_form";
+import { propertiesQuery } from "../lib/properties";
 import { eventTypesQuery } from "../lib/event_types";
 import { severityLevelsQuery } from "../lib/severity";
 import { Copy, Pencil, Trash } from "../components/icons";
@@ -125,7 +126,8 @@ export default function CorrelationRules(): JSX.Element {
   const me = useMe();
   const rules = useRead(correlationRulesQuery);
   const eventRules = useRead(eventRulesQuery);
-  const choices = createMemo(() => eventChoices(eventRules.data ?? []));
+  const properties = useRead(propertiesQuery, () => [] as const, { retry: false });
+  const choices = createMemo(() => eventChoices(eventRules.data ?? [], properties.data ?? []));
   const rows = () => (rules.data ?? []).slice().sort((a, b) => a.name.localeCompare(b.name));
   const reads = () => can(me.data, "alarm", "read");
   const canCreate = () => canFleet(me.data, "rule", "create");
@@ -364,8 +366,9 @@ function RulePicture(p: { rule: CorrelationRule }): JSX.Element {
   const eventRules = useRead(eventRulesQuery);
   const eventTypes = useRead(eventTypesQuery, () => [] as const, { retry: false });
   const levels = useRead(severityLevelsQuery);
-  const events = createMemo(() => eventOptions(eventRules.data ?? [], eventTypes.data ?? []));
+  const properties = useRead(propertiesQuery, () => [] as const, { retry: false });
   const draft = createMemo(() => correlationDraftFrom(p.rule));
+  const events = createMemo(() => withNames(eventOptions(eventRules.data ?? [], eventTypes.data ?? []), [...draft().upper, ...draft().lower].map((l) => l.value), properties.data ?? []));
   return (
     <div class="flex flex-col gap-3">
       <CorrelationPicture draft={draft()} known={{ events: events(), rules: eventRules.data ?? [], levels: levels.data ?? [] }} />

@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { PICTURE_HINTS } from "../components/CorrelationPicture";
-import { screen, waitFor, fireEvent, within, renderRoutes } from "../testing/render";
+import { flush, screen, waitFor, fireEvent, within, renderRoutes } from "../testing/render";
 import CorrelationRules from "./CorrelationRules";
 import { uuidFor } from "../lib/testids";
 import { type Me } from "../lib/auth";
@@ -178,8 +178,15 @@ describe("CorrelationRules", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Upstream power lost on" }));
     const box = await dialog();
     await server.settle();
+    expect(within(box).getAllByRole("listitem").length).toBe(3);
+    const more = within(box).getByRole("button", { name: "Show 3 more" });
+    expect(more.textContent).toBe("Show 3 more");
+    fireEvent.click(more);
+    flush();
     const rows = within(box).getAllByRole("listitem");
     expect(rows.length).toBe(6);
+    expect(rows[0]!.textContent).toMatch(/Now: under ups-1.*After: on its own/);
+    expect(rows[1]!.textContent).toMatch(/Now: on its own.*After: under ups-1/);
     expect(within(box).getByText("and 2 more")).toBeTruthy();
     expect(rows[0]!.textContent).toContain("Reachability lost on wss");
     expect(rows[0]!.textContent).toContain("Notifies ada");
@@ -323,7 +330,7 @@ describe("the new rule form", () => {
     await add("downstream", "UPS on battery");
     fireEvent.click(within(form).getByRole("checkbox", { name: "AC power" }));
     expect(within(form).getByTestId("correlation-sentence").textContent).toBe(
-      "Power off or UPS on battery on a device it powers is grouped under UPS on battery or Power off on a power source, when they are within 10 minutes.",
+      "UPS on battery or Power off on a power source is the root alarm. Power off or UPS on battery on a device it powers is grouped under it, when they are within 10 minutes.",
     );
     fireEvent.input(within(form).getByLabelText("Name", { exact: true }), { target: { value: "feed" } });
     fireEvent.click(within(form).getByRole("button", { name: "Create rule" }));
@@ -378,6 +385,31 @@ describe("the new rule form", () => {
     expect(within(form).getByTestId("correlation-without").textContent).toContain("3 would group");
   });
 
+  it("says in one line that an expression changes nothing", async () => {
+    const server = await mount(admin, {
+      "/correlation-rules": { correlation_rules: [{ ...shipped, when: "event.product == related_event.product" }] },
+      "POST /expressions:validate": { ok: true, result_type: "bool", diagnostics: [], bindings: [], builtins: [] },
+      "POST /correlation-rules:preview": answer({ open_alarms: outcome({ grouped: 2 }) }),
+    });
+    const blade = await openBlade("Upstream power lost");
+    fireEvent.click(within(blade).getByRole("button", { name: "Copy" }));
+    await server.settle();
+    const form = screen.getByRole("dialog");
+    await waitFor(() => expect(within(form).getByTestId("expression-ok")).toBeTruthy());
+    fireEvent.click(within(form).getByRole("button", { name: "Preview on your alarms" }));
+    await server.settle();
+    expect(within(form).getByTestId("correlation-without").textContent).toBe("The expression changes nothing here.");
+  });
+
+  it("names an event no rule raises by its property's label in the list", async () => {
+    await mount(admin, {
+      "/property-types": { properties: [{ name: "signal-state", label: "Signal State", data_type: "string", official: true }] },
+      "/correlation-rules": { correlation_rules: [{ ...shipped, event: [{ sample_key: "signal-state" }] }] },
+    });
+    expect(screen.getByText("Signal State")).toBeTruthy();
+    expect(screen.getByText("signal-state")).toBeTruthy();
+  });
+
   it("previews a rule with no name yet, and does not ask for one", async () => {
     const { server, form, add } = await open({ "POST /correlation-rules:preview": () => answer({}) });
     await add("upstream", "Power off");
@@ -401,7 +433,7 @@ describe("the new rule form", () => {
     fireEvent.click(within(form).getByRole("checkbox", { name: "AC power" }));
     fireEvent.click(within(form).getByRole("button", { name: "Preview on your alarms" }));
     await server.settle();
-    expect(within(form).getByTestId("correlation-through").textContent).toBe("Caused by video-bar-1, through Connected component down");
+    expect(within(form).getByTestId("correlation-through").closest("li")!.textContent).toContain("Now: on its ownAfter: under pdu-1, caused by video-bar-1 (Connected component down)");
   });
 
   it("draws a shipped rule as the same two boxes, with nothing to press", async () => {

@@ -81,7 +81,7 @@ test.describe("correlation rules @simulator", () => {
       await add("downstream", "Lamp out");
       await form.getByRole("checkbox", { name: "AC power", exact: true }).check();
       await expect(form.getByTestId("correlation-sentence")).toHaveText(
-        "Reachability lost or Lamp out on a device it powers is grouped under Reachability lost or Lamp out on a power source, when they are within 10 minutes.",
+        "Reachability lost or Lamp out on a power source is the root alarm. Reachability lost or Lamp out on a device it powers is grouped under it, when they are within 10 minutes.",
       );
       await form.getByLabel("Label", { exact: true }).fill(LABEL);
       await form.getByLabel("Name", { exact: true }).fill(NAME);

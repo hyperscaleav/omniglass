@@ -79,17 +79,20 @@ export const alarmCorrelationQuery = query((component: string, id: string) => al
 // event here, and a value no event rule reads is shown as itself.
 export type EventChoice = { key: string; name: string };
 
-export function eventChoices(rules: readonly EventRule[]): EventChoice[] {
+// A value no alarm rule reads is named by its property.
+export function eventChoices(rules: readonly EventRule[], properties: readonly { name: string; label?: string }[] = []): EventChoice[] {
   const by = new Map<string, EventRule[]>();
   for (const r of rules) {
     if (!r.severity) continue; // no severity, no alarm to link
     by.set(r.sample_key, [...(by.get(r.sample_key) ?? []), r]);
   }
+  const rest = properties.filter((p) => p.label && !by.has(p.name)).map((p) => ({ key: p.name, name: p.label! }));
   return [...by]
     .map(([key, rs]) => ({
       key,
       name: [...new Set([...rs].sort((a, b) => Number(b.official) - Number(a.official) || entityLabel(a).localeCompare(entityLabel(b))).map(entityLabel))].join(", "),
     }))
+    .concat(rest)
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 

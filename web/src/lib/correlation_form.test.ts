@@ -201,12 +201,12 @@ describe("what the picture says", () => {
 
   it("says the whole rule once both boxes and the connection are in", () => {
     expect(say(draft())).toBe("");
-    expect(say(power)).toBe("Reachability lost on a device it powers is grouped under Reachability lost or Paper jam or Paper tray empty on a power source, when they are within 10 minutes.");
+    expect(say(power)).toBe("Reachability lost or Paper jam or Paper tray empty on a power source is the root alarm. Reachability lost on a device it powers is grouped under it, when they are within 10 minutes.");
   });
 
   it("turns the sentence round for a downstream root", () => {
     const d = draft({ upper: [line("link-state")], lower: [line("endpoint-reachable")], protocols: ["network"], root: "lower" });
-    expect(say(d)).toBe("Port link down on a network device is grouped under Reachability lost on a device on its network, on the same port, when they are within 10 minutes and the downstream alarm has a root alarm of its own.");
+    expect(say(d)).toBe("Port link down on a network device is grouped under the root alarm, Reachability lost on a device on its network, on the same port, when they are within 10 minutes and the downstream alarm has a root alarm of its own.");
   });
 
   it("says Related to shows both, and names the expression", () => {

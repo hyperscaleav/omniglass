@@ -59,6 +59,13 @@ export function eventLabel(events: readonly EventOption[], value: string): strin
   return known ? known.label : eventTypeOf(value) || value;
 }
 
+// withNames adds the property's label for a value a rule already holds that
+// nothing here names, so it reads as words and not as a key.
+export function withNames(events: readonly EventOption[], values: readonly string[], properties: readonly { name: string; label?: string; description?: string }[]): EventOption[] {
+  const named = properties.filter((p) => values.includes(p.name) && !events.some((e) => e.value === p.name));
+  return [...events, ...named.map((p): EventOption => ({ value: p.name, label: entityLabel(p), description: p.description ?? "", alarm: false, rules: [] }))];
+}
+
 // ---- changing the boxes --------------------------------------------------
 
 export function addLine(d: CorrelationDraft, box: Box, value: string): CorrelationDraft {
@@ -168,17 +175,23 @@ export function sentence(d: CorrelationDraft, events: readonly EventOption[]): P
   const named = (box: Box): Part => ({ text: either(d[box].map((l) => eventLabel(events, l.value))), event: true });
   const on = (box: Box): Part => ({ text: d.sameSystem ? "" : ` on ${boxWords(d, box).under}` });
   const root = d.sameSystem ? "upper" : d.root;
-  const other: Box = root === "upper" ? "lower" : "upper";
   const tail: string[] = [];
   const port = d.upper.map((l) => (linePort(d, l) ? portWord(l, d) : "")).find(Boolean);
   if (port) tail.push(`on the same ${port}`);
-  if (d.type === "caused_by" && d[root].some((l) => l.effect === "outage")) tail.push("for an outage");
   let when = `when they are within ${spoken(d.timeLimit)}`;
   if (portRoot(d)) when += " and the downstream alarm has a root alarm of its own";
   if (d.when.trim()) when += " and the expression is true";
   tail.push(when);
+  const outage = d.type === "caused_by" && d[root].some((l) => l.effect === "outage") ? ", for an outage" : "";
   const rest = { text: `, ${tail.join(", ")}.` };
-  if (d.type === "caused_by") return [named(other), on(other), { text: " is grouped under " }, named(root), on(root), rest].filter((p) => p.text);
+  if (d.type === "caused_by") {
+    // The upstream box is always said first: the downstream words say "it".
+    const said =
+      root === "upper"
+        ? [named("upper"), on("upper"), { text: outage && `${outage},` }, { text: " is the root alarm. " }, named("lower"), on("lower"), { text: " is grouped under it" }, rest]
+        : [named("upper"), on("upper"), { text: " is grouped under the root alarm, " }, named("lower"), on("lower"), { text: outage }, rest];
+    return said.filter((p) => p.text);
+  }
   const where = d.sameSystem ? ", on one component or two in one system" : "";
   return [named("upper"), on("upper"), { text: " and " }, named("lower"), on("lower"), { text: ` show each other${where}` }, rest].filter((p) => p.text);
 }

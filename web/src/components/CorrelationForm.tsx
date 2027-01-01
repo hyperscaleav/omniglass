@@ -9,7 +9,7 @@ import ExpressionField from "./ExpressionField";
 import { EXPRESSION_HELP } from "../lib/expressionEditor";
 import Button from "./Button";
 import CorrelationPicture from "./CorrelationPicture";
-import { Counts, PreviewResult } from "./CorrelationChange";
+import { Counts, PreviewResult, sameOutcomes } from "./CorrelationChange";
 import { Plus, Save } from "./icons";
 import { createIdentity, entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
@@ -33,7 +33,8 @@ import {
   type CorrelationRule,
   type CorrelationType,
 } from "../lib/correlation_rules";
-import { eventOptions, neverMatches, sameAs, sentence, setType, type Known } from "../lib/correlation_form";
+import { eventOptions, neverMatches, sameAs, sentence, setType, withNames, type Known } from "../lib/correlation_form";
+import { propertiesQuery } from "../lib/properties";
 
 export const CORRELATION_HINTS = {
   page:
@@ -89,7 +90,10 @@ export default function CorrelationForm(p: {
   const eventRules = useRead(eventRulesQuery);
   const eventTypes = useRead(eventTypesQuery, () => [] as const, { retry: false });
   const levels = useRead(severityLevelsQuery);
-  const events = createMemo(() => eventOptions(eventRules.data ?? [], eventTypes.data ?? []));
+  const properties = useRead(propertiesQuery, () => [] as const, { retry: false });
+  // Only what the rule opened with: the picker offers alarms and event types.
+  const held = [...start.upper, ...start.lower].map((l) => l.value);
+  const events = createMemo(() => withNames(eventOptions(eventRules.data ?? [], eventTypes.data ?? []), held, properties.data ?? []));
   const known = (): Known => ({ events: events(), rules: eventRules.data ?? [], levels: levels.data ?? [] });
 
   const draft = (): CorrelationDraft => ({ ...d(), name: ident.name(), label: ident.display() });
@@ -228,6 +232,10 @@ export default function CorrelationForm(p: {
                       <PreviewResult preview={x().answer} />
                       <Show when={x().without}>
                         {(w) => (
+                          <Show
+                            when={!sameOutcomes(x().answer, w())}
+                            fallback={<p class="text-sm text-muted" data-testid="correlation-without">The expression changes nothing here.</p>}
+                          >
                           <section class="flex flex-col gap-2" aria-label="Without the expression" data-testid="correlation-without">
                             <Eyebrow label="Without the expression" />
                             <span class="text-[12px] text-muted">Open alarms</span>
@@ -235,6 +243,7 @@ export default function CorrelationForm(p: {
                             <span class="text-[12px] text-muted">Last 7 days</span>
                             <Counts o={w().closed_alarms} stopping={false} past />
                           </section>
+                          </Show>
                         )}
                       </Show>
                     </>
