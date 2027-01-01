@@ -1,0 +1,59 @@
+title: Write a correlation rule
+description: Turn off a shipped rule, write your own, and see alarms grouped.
+setup:
+  - post: /correlation-rules
+    body: { name: lost-together, label: Lost in the same system, type: related_to, event: { sample_key: endpoint-reachable }, related_event: { sample_key: endpoint-reachable }, time_limit: 24h }
+  - patch: /correlation-rules/local/lost-together
+    body: { enabled: true }
+  - put: /components/hq-divisible-conference-1-power-1/impairment
+    body: { unplugged: true }
+  - put: /components/hq-divisible-conference-1-video-bar-1/impairment
+    body: { unplugged: true }
+  - until: { get: /components/hq-divisible-conference-1-video-bar-1/alarms, contains: upstream-power-lost, timeout: 180000 }
+  - pause: 30
+steps:
+  - goto: /correlation-rules
+    caption: Correlation rules, in Catalog.
+  - click: 'role=switch[name="Upstream power lost on"s] >> xpath=following-sibling::*[1]'
+    caption: Turn off a shipped rule.
+  - wait: { selector: '[role=alertdialog] [data-testid=count-apart]' }
+    caption: First, what comes apart.
+    hold: 1000
+  - click: 'role=alertdialog >> role=checkbox[name="Include the open alarms"]'
+    caption: Open alarms are opt in.
+  - click: 'role=alertdialog >> role=button[name="Turn off"]'
+    caption: Turn it off.
+  - click: { role: button, name: New correlation rule }
+    caption: Now write your own.
+  - type: { target: 'role=textbox[name="Label"s]', text: Power feed down }
+    caption: Give it a name.
+  - select: { target: 'role=combobox[name="Event"s]', value: endpoint-reachable }
+    caption: When this is lost,
+  - select: { target: 'role=combobox[name="Caused by"s]', value: endpoint-reachable }
+    caption: this can be why,
+  - click: 'role=checkbox[name="AC power"]'
+    caption: when power joins them.
+  - click: { role: button, name: Create rule }
+    caption: Create it. It starts off.
+  - click: 'aside[data-blade] >> role=switch >> nth=0 >> xpath=following-sibling::*[1]'
+    caption: Turn it on,
+  - click: 'role=alertdialog >> role=checkbox[name="Include the open alarms"]'
+    caption: for open alarms too.
+  - click: 'role=alertdialog >> role=button[name="Turn on"]'
+    caption: Apply.
+  - goto: /alarms
+    caption: On Alarms,
+  - click: 'text=/caused [2-9] alarms/ >> nth=0'
+    caption: one cause, the rest under it.
+    poster: true
+  - click: '[data-testid=alarm-queue] >> text=/on wss/ >> nth=0'
+    caption: Open one of them.
+  - wait: { selector: '[data-testid=alarm-rule]' }
+    caption: It names your rule.
+    hold: 1500
+  - wait: { selector: '[data-testid=related]' }
+    caption: And what is only related.
+    hold: 1500
+  - goto: /correlation-rules?open=lost-together
+    caption: From a Related to rule.
+    hold: 1500

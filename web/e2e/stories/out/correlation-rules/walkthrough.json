@@ -1,0 +1,134 @@
+{
+  "id": "correlation-rules",
+  "title": "Write a correlation rule",
+  "description": "Turn off a shipped rule, write your own, and see alarms grouped.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "Correlation rules, in Catalog.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "click",
+      "caption": "Turn off a shipped rule.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "wait",
+      "caption": "First, what comes apart.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "click",
+      "caption": "Open alarms are opt in.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "click",
+      "caption": "Turn it off.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "click",
+      "caption": "Now write your own.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "type",
+      "caption": "Give it a name.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "select",
+      "caption": "When this is lost,",
+      "still": "step-08.png"
+    },
+    {
+      "n": 9,
+      "kind": "select",
+      "caption": "this can be why,",
+      "still": "step-09.png"
+    },
+    {
+      "n": 10,
+      "kind": "click",
+      "caption": "when power joins them.",
+      "still": "step-10.png"
+    },
+    {
+      "n": 11,
+      "kind": "click",
+      "caption": "Create it. It starts off.",
+      "still": "step-11.png"
+    },
+    {
+      "n": 12,
+      "kind": "click",
+      "caption": "Turn it on,",
+      "still": "step-12.png"
+    },
+    {
+      "n": 13,
+      "kind": "click",
+      "caption": "for open alarms too.",
+      "still": "step-13.png"
+    },
+    {
+      "n": 14,
+      "kind": "click",
+      "caption": "Apply.",
+      "still": "step-14.png"
+    },
+    {
+      "n": 15,
+      "kind": "goto",
+      "caption": "On Alarms,",
+      "still": "step-15.png"
+    },
+    {
+      "n": 16,
+      "kind": "click",
+      "caption": "one cause, the rest under it.",
+      "still": "step-16.png"
+    },
+    {
+      "n": 17,
+      "kind": "click",
+      "caption": "Open one of them.",
+      "still": "step-17.png"
+    },
+    {
+      "n": 18,
+      "kind": "wait",
+      "caption": "It names your rule.",
+      "still": "step-18.png"
+    },
+    {
+      "n": 19,
+      "kind": "wait",
+      "caption": "And what is only related.",
+      "still": "step-19.png"
+    },
+    {
+      "n": 20,
+      "kind": "goto",
+      "caption": "From a Related to rule.",
+      "still": "step-20.png"
+    }
+  ],
+  "poster": "step-16.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 77.5,
+    "bytes": 1283934,
+    "previewBytes": 1118812
+  }
+}
