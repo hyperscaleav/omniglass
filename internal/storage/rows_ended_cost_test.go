@@ -147,3 +147,34 @@ func TestQueryCostOfReadingATableWithNothingEnded(t *testing.T) {
 		},
 	})
 }
+
+// Retention drops a switch's ended rows and what was written down as lost of
+// them, in statements over all of them.
+func TestQueryCostOfPruningTheEndedRowsOfATable(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:  "prune the ended rows of a table rules read",
+		Items: 1000,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := switchOfRows(t, db, items, true)
+			ctx := context.Background()
+			if _, err := gw.EndTableInstances(ctx, time.Now().Add(8*24*time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `delete from metric`)
+			return func() error {
+				_, err := gw.PruneEndedInstances(ctx, time.Now().Add(30*24*time.Hour), 10000)
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var lost int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from value_lost`).Scan(&lost); err != nil {
+				t.Fatal(err)
+			}
+			if lost != 0 {
+				t.Errorf("%d losses left after the prune, want none", lost)
+			}
+		},
+	})
+}

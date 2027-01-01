@@ -235,6 +235,26 @@ func systemsOfComponents(ctx context.Context, tx pgx.Tx, components []string) ([
 	return out, nil
 }
 
+// dropLostSQL is retention's delete of what was written down as lost of the
+// instances it drops (gone, whose owner column is named). A loss is kept while
+// a series or property the same statement does not drop still stores that type
+// at that instance, from another source, or a rule would read it as current.
+// gone is every row going, so two sources dropped at once do not hold it for
+// each other.
+func dropLostSQL(component string) string {
+	// An uncorrelated list, so Postgres hashes it once for the whole pass.
+	dropped := func(x string) string {
+		return x + `.provenance = 'observed' and (v.component_id, v.instance, coalesce(` + x + `.source, ''))
+			in (select o.` + component + `, o.instance, o.source from gone o)`
+	}
+	return `delete from value_lost v using gone g
+		where v.component_id = g.` + component + ` and v.instance = g.instance
+			and not exists (select 1 from metric_series s where s.owner_id = v.component_id and s.metric_type_id = v.metric_type_id
+				and s.instance = v.instance and s.provenance in ('observed', 'calculated') and not (` + dropped("s") + `))
+			and not exists (select 1 from property p where p.component_id = v.component_id and p.property_type_id = v.property_type_id
+				and p.instance = v.instance and p.provenance in ('observed', 'calculated') and not (` + dropped("p") + `))`
+}
+
 // heldByRowSQL is whether a component's value at a source and instance is on a
 // table row not ended: a late row, which still counts where removed values are
 // left out. Each argument is an SQL expression.

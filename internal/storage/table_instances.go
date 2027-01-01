@@ -406,9 +406,7 @@ func (p *PG) PruneEndedInstances(ctx context.Context, before time.Time, limit in
 		stamps as (
 			delete from property_observed o using gone g
 			where o.component_id = g.component and o.instance = g.instance and o.observer = g.source and o.provenance = 'observed'),
-		lost as (
-			delete from value_lost v using gone g
-			where v.component_id = g.component and v.instance = g.instance),
+		lost as (`+dropLostSQL("component")+`),
 		series as (
 			delete from metric_series s using gone g
 			where s.owner_id = g.component and s.instance = g.instance and s.source = g.source and s.provenance = 'observed'),
@@ -456,8 +454,8 @@ func recordDeletedEndpointInstances(ctx context.Context, tx pgx.Tx, endpointID s
 // pruneDeletedEndpointInstances is PruneEndedInstances' other half (#2903):
 // the instances a deleted endpoint read, ended at its delete, go the way an
 // ended instance does, once the raw samples of their series are gone and the
-// end is before the cutoff, with their observed properties, series and due
-// marks.
+// end is before the cutoff, with their observed properties, series, due marks
+// and what was written down as lost of them.
 // An instance a same-named endpoint recreated on the component reads live
 // has taken its series up again, so the record waits (the new endpoint's
 // own rows end it); one it never reads stays a record and ages out.
@@ -475,6 +473,7 @@ func pruneDeletedEndpointInstances(ctx context.Context, tx pgx.Tx, before time.T
 			order by d.ended_at
 			limit $2
 			for update of d skip locked),
+		lost as (`+dropLostSQL("component_id")+`),
 		props as (
 			delete from property x using gone g
 			where x.component_id = g.component_id and x.instance = g.instance and x.source = g.source and x.provenance = 'observed'),
