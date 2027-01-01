@@ -54,7 +54,7 @@ function Cells(props: { row: MemberRow; depth: number }) {
         <span data-label class="min-w-[4rem] truncate font-data">{r().label}</span>
         <AlsoIn systems={r().also} focusable />
       </span>
-      <span class={`truncate pr-4 text-muted ${ROOMY_ONLY}`}>{r().noSlot ? "not in a slot" : r().slot}</span>
+      <span class={`truncate pr-4 text-muted ${ROOMY_ONLY}`}>{r().noSlot ? "no slot" : r().slot}</span>
       <span class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>{r().product}</span>
       <Tooltip as="span" class={[`truncate pr-4 ${NARROW_HIDDEN}`, { "text-error": !!r().alarm, "text-muted": !r().alarm }]} content={r().alarm}>
         <Show when={r().alarm} fallback={<Show when={r().record}>{(record) => <Freshness state={record()} />}</Show>}>{r().alarm}</Show>

@@ -461,14 +461,14 @@ func subtreeSQL(table string) string {
 
 // componentsUnderSQL is whether component c sits under the level a variable
 // row is owned at ($2 its owner), as the cascade reaches it: everything under
-// the platform, a location's subtree by the component's own location, a
-// system's subtree by its primary membership, and a component's subtree.
+// the platform, a location's subtree by the component's own location, the
+// components whose primary system it is (#4569), and a component's subtree.
 func componentsUnderSQL(kind string) string {
 	switch kind {
 	case "location":
 		return `c.location_id in ` + subtreeSQL("location")
 	case "system":
-		return `exists (select 1 from membership_relationship m where m.upstream_component_id = c.id and m.is_primary and m.downstream_system_id in ` + subtreeSQL("system") + `)`
+		return `exists (select 1 from membership_relationship m where m.upstream_component_id = c.id and m.is_primary and m.downstream_system_id = $2::uuid)`
 	case "component":
 		return `c.id in ` + subtreeSQL("component")
 	}
@@ -477,13 +477,13 @@ func componentsUnderSQL(kind string) string {
 
 // systemsUnderSQL is whether system s sits under the level a variable row is
 // owned at ($2): everything under the platform, a location's subtree by the
-// system's location, a system's subtree.
+// system's location, and a system itself, never one inside it (#4569).
 func systemsUnderSQL(kind string) string {
 	switch kind {
 	case "location":
 		return `s.location_id in ` + subtreeSQL("location")
 	case "system":
-		return `s.id in ` + subtreeSQL("system")
+		return `s.id = $2::uuid`
 	}
 	return `$2::uuid is null`
 }
@@ -700,9 +700,7 @@ func (p *PG) ownersMoved(ctx context.Context, tx pgx.Tx, comps, systems []string
 	rows, err := tx.Query(ctx, `with recursive
 		sys(id) as (
 			select unnest($2::uuid[])
-			union all
-			select s.id from system s join sys on s.parent_id = sys.id
-		) cycle id set sys_cyc using sys_path,
+		),
 		seed(id) as (
 			select unnest($1::uuid[])
 			union
@@ -946,11 +944,6 @@ comp_chain(owner, id, depth) as (
     union all
     select cc.owner, c.parent_id, cc.depth + 1 from component c join comp_chain cc on c.id = cc.id where c.parent_id is not null
 ) cycle id set comp_cyc using comp_path,
-sys_chain(owner, id, depth) as (
-    select owner, id, 0 from seed_sys
-    union all
-    select sc.owner, s.parent_id, sc.depth + 1 from system s join sys_chain sc on s.id = sc.id where s.parent_id is not null
-) cycle id set sys_cyc using sys_path,
 loc_chain(owner, id, depth) as (
     select owner, location_id, 0 from tgt where location_id is not null
     union all
@@ -959,7 +952,7 @@ loc_chain(owner, id, depth) as (
 owners(owner, owner_kind, owner_id, band, depth) as (
                 select owner, 'platform', null::uuid, 0, 0 from tgt
     union all   select owner, 'location', id, 1, depth from loc_chain
-    union all   select owner, 'system', id, 2, depth from sys_chain
+    union all   select owner, 'system', id, 2, 0 from seed_sys
     union all   select owner, 'component', id, 3, depth from comp_chain
 ),
 ranked as (

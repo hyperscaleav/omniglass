@@ -15,7 +15,8 @@ import { withBase } from "../lib/base";
 // are only the ones they may read, so no number is given (#4100).
 export default function OutsideSlotNotice(props: { members?: HealthMemberBody[]; placeHref?: string; counted?: boolean }): JSX.Element {
   const counted = () => props.counted ?? true;
-  const outside = () => (props.members ?? []).filter((m) => m.outside_slot);
+  // Components only: a system in no slot never affects this one's health (#4569).
+  const outside = () => (props.members ?? []).filter((m) => m.outside_slot && m.kind !== "system");
   const alarmed = () => outside().filter((m) => (m.alarms ?? []).length > 0).length;
   return (
     <Show when={outside().length > 0}>

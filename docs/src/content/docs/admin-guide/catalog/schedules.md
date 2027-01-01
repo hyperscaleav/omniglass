@@ -49,16 +49,14 @@ The **platform**, a **location** and a **system** can each pick a schedule for t
 Everything beneath the owner follows, and the closest one wins:
 
 1. The system itself.
-2. The systems it sits inside, nearest first.
-3. The location the system sits at, then the locations above it, nearest first.
+2. The location the system sits at, then the locations above it, nearest first.
 4. The platform.
 
-A component has no service hours of its own. It follows its primary system, all the way up that system's
-chain. Only a component with no primary system uses the location it is placed at, so a component placed
+A component has no service hours of its own. It follows its primary system, as that system resolves it. Only a component with no primary system uses the location it is placed at, so a component placed
 away from its system is on the system's service hours, not its own location's.
 
-A system inside another system with no location of its own follows the system around it, then that
-system's location. A system with no location and no system around it follows the platform. A new install
+A system inside another takes nothing from the outer one's service hours. A system with no location of
+its own follows the platform. A new install
 starts with the platform on **Always**, so every system has service hours from the first day. The
 platform's can be replaced, never removed.
 
