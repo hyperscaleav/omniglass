@@ -819,7 +819,7 @@
             "type": "string"
           },
           "related": {
-            "description": "What a related_to correlation rule linked this alarm to, newest first, at most 50: other alarms and events, each with the rule that linked them. It is apart from the cause and changes nothing else. Only what the caller may open is listed, with no count of the rest",
+            "description": "What a related_to correlation rule linked this alarm to, newest first, at most 50: other alarms and events, each with the rule that linked them. It is apart from the cause and changes nothing else. An end you may not open is its component's or system's name alone (hidden), after the ends you may, with no count of its events",
             "items": {
               "$ref": "#/components/schemas/RelatedBody"
             },
@@ -10955,7 +10955,7 @@
             "type": "string"
           },
           "related": {
-            "description": "What a related_to correlation rule linked this event to, newest first, at most 50, each with the rule that linked them. Only what the caller may open is listed, with no count of the rest",
+            "description": "What a related_to correlation rule linked this event to, newest first, at most 50, each with the rule that linked them. An end you may not open is its component's or system's name alone (hidden), after the ends you may, with no count of its events",
             "items": {
               "$ref": "#/components/schemas/RelatedBody"
             },
@@ -21633,6 +21633,10 @@
             "description": "The other event's type, by name",
             "type": "string"
           },
+          "hidden": {
+            "description": "True when you may not open the other end (component:read, or system:read for a system's): component and component_label, or system and system_label, name it, and everything else is left out. One entry stands for all of that component's or system's events",
+            "type": "boolean"
+          },
           "message": {
             "description": "The other event's message",
             "type": "string"
@@ -21667,14 +21671,6 @@
             "type": "string"
           }
         },
-        "required": [
-          "rule",
-          "rule_id",
-          "event_id",
-          "event_type",
-          "received_at",
-          "message"
-        ],
         "type": "object"
       },
       "RelationshipBehaviorBody": {
@@ -27104,7 +27100,7 @@
             "type": "string"
           },
           "related": {
-            "description": "What a related_to correlation rule linked this event to, newest first, at most 50, each with the rule that linked them. Only what the caller may open is listed, with no count of the rest",
+            "description": "What a related_to correlation rule linked this event to, newest first, at most 50, each with the rule that linked them. An end you may not open is its component's or system's name alone (hidden), after the ends you may, with no count of its events",
             "items": {
               "$ref": "#/components/schemas/RelatedBody"
             },

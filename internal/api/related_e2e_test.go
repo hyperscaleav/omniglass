@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -44,7 +45,7 @@ func (f *dependencyE2E) related(tok, path string) (relatedReadWire, string) {
 
 // A related_to rule is written over the API, an alarm read and an event read
 // each name the other with the rule, and a reader who may not open one end is
-// told nothing of it.
+// told its component's or system's name alone.
 func TestRelatedEventsOverHTTP(t *testing.T) {
 	t.Parallel()
 	f := newDependencyE2E(t)
@@ -111,19 +112,54 @@ func TestRelatedEventsOverHTTP(t *testing.T) {
 		t.Errorf("the codec's events read %+v, want one related to the firmware change", own.Events)
 	}
 
-	// Neither end tells a reader of it alone anything of the other.
+	// A reader of one end alone is told the other's name, and nothing else of it.
 	for _, path := range []string{"/components/codec-1/alarms", "/alarms", "/components/codec-1/events"} {
 		_, raw := f.related(codecOnly, path)
-		for _, leak := range []string{"pdu-1", f.ids["pdu-1"], "pdu firmware 9", "unreachable-after-firmware", `"related"`} {
+		namedOnly(t, "GET "+path, raw, "component", "pdu-1")
+		for _, leak := range []string{f.ids["pdu-1"], "pdu firmware 9", "unreachable-after-firmware"} {
 			if strings.Contains(raw, leak) {
 				t.Errorf("GET %s tells a reader of the codec alone %q: %s", path, leak, raw)
 			}
 		}
 	}
 	_, raw := f.related(pduOnly, "/components/pdu-1/events?since=2026-01-01T00:00:00Z")
-	for _, leak := range []string{"codec-1", f.ids["codec-1"], "codec unreachable", alarm, `"related"`} {
+	namedOnly(t, "the pdu's events", raw, "component", "codec-1")
+	for _, leak := range []string{f.ids["codec-1"], "codec unreachable", alarm} {
 		if strings.Contains(raw, leak) {
 			t.Errorf("a reader of the pdu alone is told %q: %s", leak, raw)
+		}
+	}
+	// A reader who may not open the alarm or the event itself gets nothing.
+	f.c.do(pduOnly, http.MethodGet, "/components/codec-1/alarms", nil, http.StatusNotFound)
+	f.c.do(pduOnly, http.MethodGet, "/components/codec-1/events", nil, http.StatusNotFound)
+
+	// A system's event: its system's name to a reader of the component alone.
+	all := scope.Set{All: true}
+	sys, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "hall"}, all, all, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.AddMember(f.ctx, "", "hall", "codec-1", all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	f.c.do(f.owner, http.MethodPost, "/event-types", map[string]any{"name": "test-button-pressed"}, http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/correlation-rules", map[string]any{"name": "press-after-firmware", "time_limit": "10m", "type": "related_to",
+		"event": map[string]any{"event_type": "test-button-pressed"}, "related_event": map[string]any{"event_type": "test-firmware-changed"}}, http.StatusCreated)
+	f.c.do(f.owner, http.MethodPatch, "/correlation-rules/local/press-after-firmware", map[string]any{"enabled": true}, http.StatusOK)
+	if err := insertEvents(f.ctx, f.gw, []storage.EventWrite{
+		{OwnerKind: "system", OwnerID: "hall", Key: "test-firmware-changed", Message: "hall firmware 3", TS: time.Now()},
+		{OwnerKind: "component", OwnerID: "codec-1", Key: "test-button-pressed", Message: "codec press", TS: time.Now()},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.LinkRelated(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	_, raw = f.related(codecOnly, "/components/codec-1/events?key=test-button-pressed")
+	namedOnly(t, "the codec's press", raw, "system", "hall")
+	for _, leak := range []string{sys.ID, "hall firmware 3", "press-after-firmware"} {
+		if strings.Contains(raw, leak) {
+			t.Errorf("a reader of the codec alone is told %q: %s", leak, raw)
 		}
 	}
 
@@ -136,5 +172,36 @@ func TestRelatedEventsOverHTTP(t *testing.T) {
 				t.Errorf("why not grouped names a related_to rule: %+v", r)
 			}
 		}
+	}
+}
+
+// namedOnly checks that every related entry in a read is hidden and carries the
+// name of its component or system and nothing else, and that one names name.
+func namedOnly(t *testing.T, read, raw, kind, name string) {
+	t.Helper()
+	var body struct {
+		Alarms, Events []struct {
+			Related []map[string]any `json:"related"`
+		}
+	}
+	if err := json.Unmarshal([]byte(raw), &body); err != nil {
+		t.Fatalf("%s: %v", read, err)
+	}
+	found := false
+	for _, row := range append(body.Alarms, body.Events...) {
+		for _, r := range row.Related {
+			for k := range r {
+				if k != "hidden" && k != kind && k != kind+"_label" {
+					t.Errorf("%s: a hidden end carries %q: %v", read, k, r)
+				}
+			}
+			if r["hidden"] != true {
+				t.Errorf("%s: an end is not marked hidden: %v", read, r)
+			}
+			found = found || r[kind] == name
+		}
+	}
+	if !found {
+		t.Errorf("%s does not name %s: %s", read, name, raw)
 	}
 }

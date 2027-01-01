@@ -25,7 +25,7 @@ const (
 
 type eventBody struct {
 	ID              string           `json:"id,omitempty" doc:"The event's id, as a link from another event names it"`
-	Related         []relatedBody    `json:"related,omitempty" doc:"What a related_to correlation rule linked this event to, newest first, at most 50, each with the rule that linked them. Only what the caller may open is listed, with no count of the rest"`
+	Related         []relatedBody    `json:"related,omitempty" doc:"What a related_to correlation rule linked this event to, newest first, at most 50, each with the rule that linked them. An end you may not open is its component's or system's name alone (hidden), after the ends you may, with no count of its events"`
 	TS              time.Time        `json:"ts" doc:"When the occurrence happened"`
 	Key             string           `json:"key" doc:"The event_type name of the occurrence (e.g. call-started)"`
 	EventTypeID     string           `json:"event_type_id" doc:"The event_type's uuid, the stable form of key"`
@@ -136,7 +136,7 @@ func registerEventRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 // while the published schema hid the fields, which is drift by construction.
 type systemEventBody struct {
 	ID              string           `json:"id,omitempty" doc:"The event's id, as a link from another event names it"`
-	Related         []relatedBody    `json:"related,omitempty" doc:"What a related_to correlation rule linked this event to, newest first, at most 50, each with the rule that linked them. Only what the caller may open is listed, with no count of the rest"`
+	Related         []relatedBody    `json:"related,omitempty" doc:"What a related_to correlation rule linked this event to, newest first, at most 50, each with the rule that linked them. An end you may not open is its component's or system's name alone (hidden), after the ends you may, with no count of its events"`
 	TS              time.Time        `json:"ts" doc:"When the occurrence happened"`
 	Key             string           `json:"key" doc:"The event_type name of the occurrence (e.g. call-started)"`
 	EventTypeID     string           `json:"event_type_id" doc:"The event_type's uuid, the stable form of key"`
