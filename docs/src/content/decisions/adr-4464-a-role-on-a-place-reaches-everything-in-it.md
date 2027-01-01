@@ -32,3 +32,4 @@ refs: [4464, 10, 1498, 2687, 3873, 4076, 4446]
 - **Breaking:** a role on a location or a system reaches more than it did, secrets included. Deleting or moving a
   shared component takes more than it did. A system or a component inside another, with a location of its own, goes
   by that location alone, where a role on the outer one's location used to reach it.
+- **Amended (#4588):** a role on an outer system no longer reaches the systems inside it ([ADR-4588](/developer/architecture/decisions/adr-4588/)).

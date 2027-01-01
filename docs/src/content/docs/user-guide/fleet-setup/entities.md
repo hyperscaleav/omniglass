@@ -180,7 +180,7 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   **Classification** comes first: a component picks its [product](/admin-guide/catalog/products/), a system
   its type and the [standard](/admin-guide/catalog/standards/) it conforms to, a location its
   [type](/admin-guide/catalog/location-types/). **Placement** comes second (a system, a location, a parent,
-  depending on the entity). **Identity** comes last, and on these three pages both of its fields are
+  depending on the entity; a system can be made **Inside system**). **Identity** comes last, and on these three pages both of its fields are
   optional.
 
   On a component, the **System** slot is the one part of the form your permissions can take away.
@@ -329,7 +329,7 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   rename) hands it back, regenerating from the entity's current type and placement and marking it
   Generated again.
 - **Moving is a separate act from an update too, and separately granted**, the same split renaming
-  draws. Placement (Parent on a component, a system, or a location; Location on a component or a
+  draws. Placement (Parent on a component or a location; Location on a component or a
   system) is not a field on the regular edit save: it is its own call, `<resource>:move` rather than
   `<resource>:update`. An operator holding update but not move can still edit the label, type, or
   product, but the placement fields stay read-only. Where the console offers a live picker, **Save**
@@ -361,10 +361,10 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
     kept. To keep the old system as well, use **Also serves...** instead. If you may not change the
     system it is in now, **Move** is greyed out and its hint says why.
   - **No location** (offered once it is placed) unplaces it.
-  - **Under a component** or **Under a system**: re-parents it in its own tree. **No parent (top
-    level)** lifts it to a root and needs the all-scoped grant the API requires. A cycle is refused: a component cannot go under
-    itself or one of its own children, and a system cannot go under a system it already holds, as a child or a
-    member at any depth.
+  - **Under a component** (a component): re-parents it in its own tree. **No parent (top level)** lifts it
+    to a root and needs the all-scoped grant the API requires. A cycle is refused: a component cannot go
+    under itself or one of its own children.
+  To put a system inside another, add it as a member of the outer system.
   System changes you have not saved yet are still waiting after a move. A move to another system can
   contradict one: you were removing that system, or had chosen another as primary. That change is
   dropped, and a line under **Move to...** names it (**Dropped by the move: removing Lab AV.**). The

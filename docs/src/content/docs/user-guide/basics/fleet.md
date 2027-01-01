@@ -72,11 +72,12 @@ counts, it opens no panel, and it does not say what else is in it. A system ther
 beneath it. These rows start open each time you come, and clicking one closes or opens it. To find what
 sits in such a location, filter by `path:` with its name.
 
-**A system inside another has its own location.** Add a system inside another with no location, and it
-gets the outer one's, written on it. Moving the outer system later leaves it where it is, unless you
-tick **Move them too** on the move form. The box is there when you may move the systems inside. While both are at one location, the location's health counts
-only the outer system. If your access reaches only the inner system, you still see the
-locations above it by name, and nothing new about the outer one.
+**A system inside another has its own location.** Make a system inside another with **Inside system** and
+no location, and it gets the outer one's, written on it. Moving the outer system later leaves it where it
+is, unless you tick **Move them too** on the move form. The box is there when you may move the systems
+inside. While both are at one location, the location's health counts only the outer system. A role on the
+outer system does not open the inner one: that takes a role on it or on its location. Without one you see
+its name as plain text.
 
 **A component inside another shows where the outer one is.** A card in a rack, with no location of its own,
 is listed at the rack's location, or at the nearest one above that has a location. If your access reaches

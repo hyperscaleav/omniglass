@@ -201,7 +201,7 @@ more. Links already made stay.
 Other changes can widen a match too, so they ask for the same update over what the service would newly reach:
 
 - **Moving a location** under a service's location brings in everything at that location.
-- **Moving a system** brings in the system, and its child systems and members that have no location of
+- **Moving a system** brings in the system, and its members that have no location of
   their own.
 - **Adding or changing a driver's match lines**, or giving a product a driver that has them, changes what every
   service of that driver matches. This takes update wherever those services are.
@@ -282,22 +282,25 @@ member, a component or a system, and its downstream is the system.
 **Any system can fill a slot on any system you may change.** It does not have to be a child of it. It
 takes `system:update` on both systems.
 
-**Nothing passes from the outer system to the inner one.** By parent or by membership, the inner
-system keeps its own location, tags, variables and service hours, and so do its components. A system
-made inside another with no location gets the outer one's location written on it. Moving the outer
-system later leaves the inner ones where they are; the move form names them and offers to move them
-too. Who may open the inner system and who is told about it still follow its parent, as before
-([ADR-4569](/developer/architecture/decisions/adr-4569/)).
+**Nothing passes from the outer system to the inner one.** The inner system keeps its own location,
+tags, variables and service hours, and so do its components
+([ADR-4569](/developer/architecture/decisions/adr-4569/)). A role on the outer system does not open it
+either: it takes a role on the inner system or on a location it is in, and the same people are told about
+its alarms ([ADR-4588](/developer/architecture/decisions/adr-4588/)).
 
-**No system can end up inside itself.** One check follows memberships and system parents together. So when
-system B is inside system A, through any mix of the two at any depth, system A cannot go inside system B.
-That holds for filling a slot (409) and for giving a system a parent (422). The refusal names both:
+**A system made inside another joins it.** Choose **Inside system** on the add form, or send
+`member_of`. It needs `system:update` on the outer system, and takes that system's location when you name
+none. A name Omniglass makes for it has the outer name in front, such as `boardroom-audio`. A name you
+type is kept. Joining or leaving later renames nothing.
+
+**No system can end up inside itself.** When system B is inside system A, at any depth, system A cannot
+go inside system B (409). The refusal names both:
 
 ```
 system-a cannot go inside system-b: system-a already holds system-b
 ```
 
-A system cannot fill a slot of its own, or be its own parent. An install that already stores such a loop
+A system cannot fill a slot of its own. An install that already stores such a loop
 keeps working, and only a new write is refused.
 
 ### How a slot is filled
@@ -868,7 +871,7 @@ What a system relies on decides whether its trouble started inside it or outside
 names the faults behind it in `alarm_slot`, one row for each failing member (a component or a child
 system), with its slot when it has one. Each failing member's open alarms that mean outage or degraded,
 and the roots they sit under, are the alarm's roots. For an alarm's cause, **inside** a system are the systems that fill its
-slots, the systems it is the parent of, and theirs, at any depth. A root is **outside**
+slots and its members, and theirs, at any depth. A root is **outside**
 the system when it is not on the system, not on a member of it (in a slot or not), not on a system
 inside it, and not on a member of one of those. A system whose holding alarms are all
 rooted outside reads `impacted`; any root inside makes it `own`
@@ -1045,9 +1048,8 @@ generated from them.
 
 ## Limits today
 
-- **Instance parents are still in place.** System parents and component parents still exist beside relationships.
-  System parents come out in [#3780](https://github.com/hyperscaleav/omniglass/issues/3780), and component
-  parents with runtime bays ([#3635](https://github.com/hyperscaleav/omniglass/issues/3635)).
+- **Component parents are still in place.** They exist beside relationships, and come out with runtime bays
+  ([#3635](https://github.com/hyperscaleav/omniglass/issues/3635)).
 - **A host link is not a relationship yet.** What a component runs on is read and written with
   `omniglass component dependency`, and only the console lists it with the rest. It moves in
   [#3635](https://github.com/hyperscaleav/omniglass/issues/3635).
