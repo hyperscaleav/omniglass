@@ -712,3 +712,28 @@ func TestAWhenThatFailsGroupsNothing(t *testing.T) {
 		t.Errorf("the preview says %+v, want nothing moved and why the rule failed", p)
 	}
 }
+
+// A value is saved only for a rule that is on, so a new rule that reads one
+// previews as grouping nothing. Without its when it shows the most it could group,
+// as the guide says.
+func TestAPreviewOfANewRuleThatReadsAValueNeedsItsWhenLeftOut(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.cameras(t, map[string]float64{"camera-1": 0.04})
+	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", powerRule(onBattery), r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.down(t, "strip-1")
+	r.down(t, "camera-1")
+	for when, c := range map[string]struct {
+		patch *string
+		total int
+	}{"its own when": {nil, 0}, "no when": {new(""), 1}} {
+		change := turned("camera-lost-power", true)
+		change.Patch.When = c.patch
+		p, err := r.gw.PreviewCorrelationRule(r.ctx, change, r.all, &storage.RecipientView{All: true})
+		if err != nil || p.Open.Total != c.total {
+			t.Errorf("with %s the preview = %+v, %v, want %d grouped", when, p, err, c.total)
+		}
+	}
+}

@@ -742,6 +742,14 @@ while it stands alone. Grouping an alarm holds it back only from
 already told of one that comes apart is told again. The preview does the same for the alarms that cleared in the last seven days, by the connections there
 were at the time. You see only what you may read, and a preview never hints that there is more.
 
+**A new rule that reads a value previews as grouping nothing.** A value is saved as an alarm opens, and only when a rule
+that is on reads it. So the alarms from before have no battery charge for this rule to read. Preview it without
+its `when` to see the most it could group, since `when` only narrows:
+
+```bash
+omniglass correlation-rule preview --name battery-ran-out --enabled --when ''
+```
+
 Then make the change. **It is for new alarms only.** An alarm that is already open stays as it is, whether
 you switch a rule on, change it, switch it off or delete it:
 
