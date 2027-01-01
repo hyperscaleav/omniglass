@@ -221,8 +221,9 @@ A rule runs where samples are written, on a durable pending set and a server tic
   it filters a claim without a lookup per mark. Today one server holds every key. No mark is computed twice, and a mark is deleted only by the transaction that
   computes it, so a restart loses nothing. A mark whose computation fails is recorded and pushed back
   30 s. Latency is up to one tick.
-- **Reducing.** The rule reads each input's current values on the owner, never intended values (a rule
-  reads observed and calculated values as truth): each instance's newest value, the aggregate instance
+- **Reducing.** The rule reads each input's current values on the owner
+  ([a value set by hand first](/concepts/rules/#what-makes-a-rule-run-again), never an intended one):
+  each instance's newest value, the aggregate instance
   `''` only when the key has no other instance there, and an instance last seen over an hour ago left out
   and named as stale. Last seen is not last changed: a property is stored only when it changes, so the
   limit is judged on when collection last observed it, and for another rule's output on when that rule

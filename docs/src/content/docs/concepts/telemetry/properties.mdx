@@ -450,12 +450,17 @@ gated on the settle window.
 
 The pipeline stays acyclic:
 
-> A rule may **read** observed and calculated values as truth. It may **compare** an intended or
-> declared value against observed. It may **not** treat an intended value as truth to infer a new
-> fact.
+> A rule **reads** a value set by hand first, then observed and calculated values. It never treats an
+> intended value as truth.
 
-The one forward edge, a command to its intended row, is terminal, so rules reading only observed and
-calculated values keep the graph acyclic with no runtime guard.
+A value set by hand is a declared row. [Only an operator writes one](#who-writes-a-key-the-writer-class),
+never a rule, so reading it cannot close a loop. A command's intended row says what we asked for, not
+what happened. No rule reads it, so a command's path ends there. The graph stays acyclic with no
+runtime guard.
+
+[Reconciliation](#reconciliation-want-told-is) and a command's settlement are where intended and
+declared values are compared with what was observed. Some parts of a rule
+[skip a value set by hand](/concepts/rules/#limits-today) today.
 
 ## The sample tables
 
