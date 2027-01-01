@@ -683,6 +683,7 @@ func (p *PG) readRoundIn(ctx context.Context, tx pgx.Tx, raised []string, adopt 
 			} else if err := set.loadLists(ctx, tx, round, run, *read); err != nil {
 				return correlate.Round{}, nil, err
 			}
+			round.Unasked = run.isUnasked
 			return round, set, nil
 		}
 		set = nil

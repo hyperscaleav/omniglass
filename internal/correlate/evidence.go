@@ -147,6 +147,8 @@ func Again(r Round) map[string]Rooting {
 			switch {
 			case !found && x.Root == "":
 				continue
+			case !found && r.Unasked != nil && r.Unasked(id):
+				continue
 			case !found:
 			case to.id == x.Root && !worth.sharper(to.cause.Rule, x.Cause.Rule):
 				continue

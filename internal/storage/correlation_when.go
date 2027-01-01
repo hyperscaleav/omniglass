@@ -156,11 +156,26 @@ type whenRun struct {
 	lists   *listWorld       // what the whens that read a list are answered from (#4578)
 	// unread says the lists are not read, and stand empty: an alarm is opening.
 	unread bool
+	// answered is what a when that reads lists alone said of them: one cause's
+	// lists are asked about by every alarm under it, and walking them for each
+	// grows with the square of the outage.
+	answered map[listsAsked]bool
+	unasked  map[string]bool // the alarms a when could not be checked for
 }
+
+type listsAsked struct {
+	when  *rules.CorrelationWhen
+	lists [2]*rules.CorrelationLists
+}
+
+func (run *whenRun) isUnasked(alarmID string) bool { return run.unasked[alarmID] }
 
 func newWhenRun() *whenRun {
 	return &whenRun{left: correlationWhenBudget, unsaved: map[string]map[string]bool{}, failed: map[string]error{}}
 }
+
+// noLists is a side's lists where they are not read.
+var noLists = &rules.CorrelationLists{}
 
 var errWhensTookTooLong = errors.New("the rules' whens took too long together")
 
@@ -174,9 +189,11 @@ func (run *whenRun) bind(r *correlate.Rule, w *rules.CorrelationWhen) {
 		if w == nil {
 			return false
 		}
-		if run.left <= 0 {
-			run.warn(name, errWhensTookTooLong)
-			return false
+		mark := func() {
+			if run.unasked == nil {
+				run.unasked = map[string]bool{}
+			}
+			run.unasked[event.ID] = true
 		}
 		p := rules.CorrelationPair{Protocol: e.Protocol, EventPort: e.DependentPort, RelatedPort: e.Port}
 		if downstream {
@@ -186,11 +203,29 @@ func (run *whenRun) bind(r *correlate.Rule, w *rules.CorrelationWhen) {
 		if downstream {
 			at, from = e.Upstream, e.Dependent
 		}
-		if run.unread {
-			empty := &rules.CorrelationLists{}
-			p.Lists = [2]*rules.CorrelationLists{empty, empty}
-		} else {
-			p.Lists = [2]*rules.CorrelationLists{run.lists.of(at, related.Since), run.lists.of(from, related.Since)}
+		// Only the sides the when reads are listed: the rest would be built for
+		// nothing, once for every alarm.
+		readsEvent, readsRelated := w.ListsRead()
+		for i, side := range [2]struct {
+			reads bool
+			at    string
+		}{{readsEvent, at}, {readsRelated, from}} {
+			switch {
+			case !side.reads:
+			case run.unread:
+				p.Lists[i] = noLists
+			default:
+				p.Lists[i] = run.lists.of(side.at, related.Since)
+			}
+		}
+		asked, once := listsAsked{w, p.Lists}, w.ReadsListsAlone()
+		if holds, ok := run.answered[asked]; once && ok {
+			return holds
+		}
+		if run.left <= 0 {
+			run.warn(name, errWhensTookTooLong)
+			mark()
+			return false
 		}
 		p.Event, _ = event.Facts.(*rules.CorrelationFacts)
 		p.Related, _ = related.Facts.(*rules.CorrelationFacts)
@@ -203,8 +238,16 @@ func (run *whenRun) bind(r *correlate.Rule, w *rules.CorrelationWhen) {
 				run.unsaved[id] = map[string]bool{}
 			}
 			run.unsaved[id][event.ID] = true
+			mark()
 		case err != nil && !errors.Is(err, rules.ErrValueNotReported) && !errors.Is(err, rules.ErrValueSeveral):
 			run.warn(name, err)
+			mark()
+		}
+		if once && err == nil {
+			if run.answered == nil {
+				run.answered = map[listsAsked]bool{}
+			}
+			run.answered[asked] = holds
 		}
 		return holds && err == nil
 	}

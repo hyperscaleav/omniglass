@@ -160,6 +160,13 @@ type CorrelationWhen struct {
 	// lists which of each side's lists it reads (powers, then network_peers).
 	facts [2]bool
 	lists [2][2]bool
+	rel   bool // it reads something of the relationship
+}
+
+// ReadsListsAlone reports whether the when reads lists and nothing else, so its
+// answer is the same for every pair with the same lists.
+func (w *CorrelationWhen) ReadsListsAlone() bool {
+	return w.ReadsLists() && w.facts == [2]bool{} && !w.rel
 }
 
 // Checks is how many things the when reads: each value, and each list of other
@@ -336,6 +343,9 @@ func (w *CorrelationWhen) uses(root *ast.Node, source string) (uses []correlatio
 	var walk func(slot *ast.Node, up []*ast.Node)
 	walk = func(slot *ast.Node, up []*ast.Node) {
 		n := *slot
+		if id, ok := n.(*ast.IdentifierNode); ok && id.Value == "relationship" {
+			w.rel = true
+		}
 		if id, ok := n.(*ast.IdentifierNode); ok && (id.Value == SideEvent || id.Value == SideRelatedEvent) {
 			side := pairEvent
 			if id.Value == SideRelatedEvent {

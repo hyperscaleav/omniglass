@@ -591,6 +591,10 @@ type Round struct {
 	Raised   []string
 	Adopt    []string
 	Adopting bool
+	// Unasked reports, once the rules have been asked, an alarm one could not be
+	// checked for. Again leaves such an alarm the root it has: not checked is not
+	// the same as no rule fits. Nil when every rule can be checked.
+	Unasked func(alarmID string) bool
 }
 
 // Decision is a round's roots: each raised alarm that has one (absent for

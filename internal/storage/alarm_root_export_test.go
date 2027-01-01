@@ -15,6 +15,12 @@ func (p *PG) ExportRecheckRoots(ctx context.Context) error {
 	return err
 }
 
+// ExportSharpenReasons is the sweep's check of the reasons read off other
+// components, by itself.
+func (p *PG) ExportSharpenReasons(ctx context.Context) error {
+	return p.sharpenReasons(ctx, time.Now())
+}
+
 // ExportRetryCauseChecks runs the failed checks due at now, as the sweep does.
 func (p *PG) ExportRetryCauseChecks(ctx context.Context, now time.Time) error {
 	return p.retryCauseChecks(ctx, now)

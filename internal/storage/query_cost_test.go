@@ -299,6 +299,51 @@ func TestQueryCostOfAnOutageAskingARuleOfYourOwn(t *testing.T) {
 	})
 }
 
+// A strip that powers a fleet of quiet components is the reason for them all, and
+// the sweep checks those reasons again by what the others it powers show (#4578).
+// It reads them together, not one component at a time.
+func TestQueryCostOfCheckingReasonsAgain(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "check again the reasons of the alarms under one strip",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'strip', (select id from product limit 1)`)
+			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `with made as (
+					insert into connection_relationship (from_component_id, to_component_id, kind, medium, reached_through, by)
+					select s.id, c.id, 'power-cord', 'power-cord', false, 'hand' from component c join component s on s.name = 'strip' where c.name like 'leaf-%'
+					returning id, from_component_id, to_component_id
+				), carried as (
+					insert into connection_relationship_protocol (connection_id, protocol, direction, provider) select id, 'ac_power', 'forward', 'from' from made
+				)
+				insert into connection_edge (connection_id, protocol, provider_component_id, dependent_component_id, reached_through)
+				select id, 'ac_power', from_component_id, to_component_id, false from made`)
+			db.Exec(t, unreachableSQL, `strip`)
+			db.Exec(t, unreachableSQL, `leaf-%`)
+			db.Exec(t, `update alarm set correlation_rule_id = r.id, cause_protocol = 'ac_power',
+					root_alarm_id = s.id, cause_alarm_id = s.id
+				from correlation_rule r, alarm s join component sc on sc.id = s.component_id and sc.name = 'strip'
+				where r.name = 'upstream-down' and alarm.id <> s.id`)
+			db.Exec(t, `vacuum analyze`)
+			return func() error { return gw.ExportSharpenReasons(ctx) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var under int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from alarm where root_alarm_id is not null`).Scan(&under); err != nil {
+				t.Fatal(err)
+			}
+			if under != items {
+				t.Errorf("%d alarms are under the strip, want all %d: none of the others is shown to answer", under, items)
+			}
+		},
+	})
+}
+
 // The sweep looks after fifty earlier forms of rules, each kept for one open alarm of
 // thousands (#4197). It reads the open alarms once, not once for each form.
 func TestQueryCostOfKeepingEarlierFormsOfRules(t *testing.T) {
