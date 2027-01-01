@@ -649,7 +649,12 @@ var systemConfig = scopedConfig[System]{
 	},
 	afterDelete: func(ctx context.Context, p *PG, q txQuerier, before *System) error {
 		if before.LocationID == nil {
-			return nil // placed nowhere: its removal rolls up to nothing
+			if before.ParentID == nil {
+				return nil // placed nowhere: its removal rolls up to nothing
+			}
+			// It was where its parent is, and a system in it there counts
+			// again (#4061).
+			return p.recomputeChain(ctx, q, nil, []ownerRef{{ID: *before.ParentID}}, nil)
 		}
 		// The place it left recounts: a system left alone there reads as the
 		// place again (#872).
@@ -800,6 +805,11 @@ func (p *PG) createSystemTx(ctx context.Context, tx pgx.Tx, actorID string, spec
 	}
 	if loc != nil {
 		locationID = &loc.ID
+	} else if parent != nil {
+		// A system made inside another with no location of its own takes the
+		// outer one's, written on it, so it stays put when that one moves
+		// (#4569). It was already placed there through its parent.
+		locationID = parent.LocationID
 	}
 
 	// standard is a catalog, not a scoped tree: resolve by id (a standard's id is
@@ -1314,14 +1324,10 @@ func (p *PG) ResetSystemName(ctx context.Context, actorID, name string, read, ac
 // reparent branch: dropping them here, rather than moving them, would delete
 // the only entry point for a system reparent and make the guard unreachable.
 //
-// Health: a reparent (moving within the system tree) does not move health, as
-// before (the rollup runs system -> location, not through the system tree). A
-// relocate (a location change) DOES still recompute, both ends, exactly as
-// UpdateSystem's old combined patch did: TestHealthMovesOnRelocation is the
-// proof this is load-bearing, not incidental, so "a placement move never
-// recomputes health" (true for every component move, and for a system
-// reparent) does NOT generalize to a system's own location field, which the
-// health rollup depends on directly.
+// Health: a reparent and a relocate both recompute, at the place the system
+// left and the one it is at now. A location counts a system only when no system
+// around it is at that location too (#4061), so a new parent alone can change
+// what either place counts.
 //
 // A move changes what the system, its subtree and their primary members
 // resolve their variables to, so it evaluates them again as a variable write
@@ -1354,6 +1360,12 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 	matchedBefore, err := servicesOverSystem(ctx, tx, before.ID)
 	if err != nil {
 		return nil, err
+	}
+	// Where it is before the move, its own location or its parent's, read
+	// before the write: that location counts again what it counted for it.
+	var wasAt *string
+	if err := tx.QueryRow(ctx, `select system_place($1::uuid)::text`, before.ID).Scan(&wasAt); err != nil {
+		return nil, fmt.Errorf("storage: read where system %s is: %w", before.Name, err)
 	}
 	// The platform system keeps its reserved name and stays unplaced (#1625).
 	if err := refusePlatformSystem(ctx, tx, before.ID); err != nil {
@@ -1566,16 +1578,13 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 	if err := writeAuditRes(ctx, tx, actorID, "move", "system", after.ID, before, after); err != nil {
 		return nil, err
 	}
-	// The location moves the system's contribution from one rollup to another,
-	// so BOTH are recomputed: the one it left may have just improved. See the
-	// doc comment above for why this survives the "a move never recomputes
-	// health" invariant that holds everywhere else.
-	if movedLocation := !sameOptional(before.LocationID, after.LocationID); movedLocation {
+	// A location counts a system there only when none around it is there too
+	// (#4061), so a new parent, like a new location, changes what is counted:
+	// at the place the system left and the place it is at now.
+	if !sameOptional(before.ParentID, after.ParentID) || !sameOptional(before.LocationID, after.LocationID) {
 		var left []string
-		if before.LocationID != nil {
-			// The id is already in hand; no lookup needed at all (see
-			// systemConfig.afterDelete for the same shape).
-			left = append(left, *before.LocationID)
+		if wasAt != nil {
+			left = append(left, *wasAt)
 		}
 		if err := p.recomputeMovedSystem(hctx, tx, after.ID, left...); err != nil {
 			return nil, err

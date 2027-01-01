@@ -39,6 +39,7 @@ const table: Table = {
   "/components": { components: [] },
   "/systems/{name}:listTags": { tags: [] },
   "/systems/{name}/slots": { slots: [] },
+  "/systems/{name}/member-systems": { members: [] },
   "/systems/{name}/health": { health: "healthy", transitions: [] },
   "/systems/{name}/properties": {
     properties: [{ property_type_name: "room-number", label: "Room number", data_type: "string", from_contract: true, is_set: false, required: false }],

@@ -292,7 +292,7 @@ Effective service hours for a system
 omniglass system effective-service-hour list <name>
 ```
 
-Resolves the service hours that apply to this system and where the service hours were set: its own service hours, else the nearest above it (a system: the systems it sits inside, then the location it is at and the locations above), else the platform's. Also every service hours setting it shadows, and whether this system has one of its own. A location the caller may not read is left unnamed; its service hours still apply. Gated by system:read; the system must be in the caller's read scope.
+Resolves the service hours that apply to this system and where the service hours were set: its own service hours, else the nearest above it (a system: the location it is at and the locations above), else the platform's. Also every service hours setting it shadows, and whether this system has one of its own. A location the caller may not read is left unnamed; its service hours still apply. Gated by system:read; the system must be in the caller's read scope.
 
 Arguments:
   <name>  The name, uuid or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -384,7 +384,7 @@ Read a system's health
 omniglass system health get <name> [flags]
 ```
 
-The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Each is raised by a system event rule bound to the system, its standard or the platform; GET /system-event-rules lists the shipped ones, which pass the faults of its components and services up to it. Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot counts too, since nothing covers for it. Cause and root_alarm say whether the trouble started outside the system. Ids, health and alarms cover only the components the caller's component:read admits (child systems: system:read). One the caller cannot open is named by name and label alone, in a slot's unopened_occupants, or in unopened_members for a member in no slot; a service in a slot is named in its services with no id. The health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Each is raised by a system event rule bound to the system, its standard or the platform; GET /system-event-rules lists the shipped ones, which pass the faults of its components and services up to it. Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component and child system in the system, slotted or not, with its own health, its open alarms and the slot it fills; a component outside every slot counts too, since nothing covers for it, and a child system in no slot never affects the health. Cause and root_alarm say whether the trouble started outside the system. Ids, health and alarms cover only the components the caller's component:read admits (child systems: system:read). One the caller cannot open is named by name and label alone, in a slot's unopened_occupants, or in unopened_members for a member in no slot; a service in a slot is named in its services with no id. The health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
 
 Arguments:
   <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -570,6 +570,69 @@ Example:
 omniglass system member update <name> <component>
 ```
 
+### `omniglass system member-system`
+
+Commands for the member-system resource
+
+#### `omniglass system member-system delete`
+
+Take a system out of a system
+
+```
+omniglass system member-system delete <name> <member>
+```
+
+Takes the system member out of this one. Refused with a 409 while it fills a slot here: unassign the slot first. One that is not in this system is a 404. Gated by system:update on both systems. Hard delete: the row is removed.
+
+Arguments:
+  <name>  Name of the outer system, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+  <member>  Name of the system in it, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass system member-system delete <name> <member>
+```
+
+#### `omniglass system member-system list`
+
+List the systems in a system
+
+```
+omniglass system member-system list <name>
+```
+
+The systems that are in this one, ordered by name, each with the slot it fills. One that fills no slot has no slot field and never affects this system's health. One outside the caller's system:read is its name and label alone. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+
+Arguments:
+  <name>  Name of the system, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass system member-system list <name>
+```
+
+#### `omniglass system member-system update`
+
+Put a system in a system, with no slot
+
+```
+omniglass system member-system update <name> <member>
+```
+
+Puts the system member in this one without filling a slot, so it is listed here and never affects this system's health. It keeps its own location, tags, variables and service hours. Idempotent. Gated by system:update on both systems, as filling a slot with a system is: one outside the read scope is a non-disclosing 404, one readable but not writable a 403 that names it. Refused with a 409 when this system is already inside the member.
+
+Arguments:
+  <name>  Name of the outer system, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+  <member>  Name of the system in it, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass system member-system update <name> <member>
+```
+
 ### `omniglass system metric`
 
 Commands for the metric resource
@@ -631,7 +694,7 @@ Move a system
 omniglass system move <name> [flags]
 ```
 
-Relocates and/or re-parents a system: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is scope-injected, and one that would put the system inside itself, or inside a system it already holds through parents and memberships at any depth, is a 422 naming both; clearing parent to root requires an all-scoped move grant. A separate act from update, and a separately grantable one (system:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. A relocate still recomputes health at both ends (the location it left and the one it arrived at); a reparent does not, since the health rollup runs system -> location, never through the system tree. A taken name at the destination is a 409. A move can RENAME the system: a platform-generated name is scoped to its placement bucket, so a move that changes the bucket re-mints the name and the ordinal in the destination. A move that changes no bucket, including a re-stated placement and a relocate of a parented system (a parent wins over a location), leaves the name alone, and an operator-typed name is never touched. Gated by system:move; read and move scopes drive the 404 versus 403 split, for the system moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). system:move has to hold at the destination too (403). A component that moves along and is in more than one system takes component:move on the components of every one of them (403, naming none). A move is refused (403) if it would give you a right, over anything that moves, that you do not hold now. The refusal names no row. What moves is this row, what is inside it, and the components in a system that moves.
+Relocates and/or re-parents a system: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is scope-injected, and one that would put the system inside itself, or inside a system it already holds through parents and memberships at any depth, is a 422 naming both; clearing parent to root requires an all-scoped move grant. A separate act from update, and a separately grantable one (system:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. A relocate or a reparent recomputes location health at both ends (the place it left and the one it is at now), since a location counts a system only when no system around it is at that location too. A taken name at the destination is a 409. A move can RENAME the system: a platform-generated name is scoped to its placement bucket, so a move that changes the bucket re-mints the name and the ordinal in the destination. A move that changes no bucket, including a re-stated placement and a relocate of a parented system (a parent wins over a location), leaves the name alone, and an operator-typed name is never touched. Gated by system:move; read and move scopes drive the 404 versus 403 split, for the system moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). system:move has to hold at the destination too (403). A component that moves along and is in more than one system takes component:move on the components of every one of them (403, naming none). A move is refused (403) if it would give you a right, over anything that moves, that you do not hold now. The refusal names no row. What moves is this row, what is inside it, and the components in a system that moves.
 
 Arguments:
   <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -1245,7 +1308,7 @@ Update a system
 omniglass system update <name> [flags]
 ```
 
-Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released otherwise (a released component stays a member; a released system stops being one, since a system is a member only while it fills a slot; a released service keeps its link). A service linked to the system then fills the one open slot of the new standard that asks for it. Clearing the standard releases every inherited assignment. Admission: a change to a standard whose calc rules the system does not already run carries them onto the calc tick, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings, and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by system:update; read and update scopes drive the 404 versus 403 split. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
+Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released otherwise (a released component stays a member; a released system stops being one, since the slot is what made it a member; a released service keeps its link). A service linked to the system then fills the one open slot of the new standard that asks for it. Clearing the standard releases every inherited assignment. Admission: a change to a standard whose calc rules the system does not already run carries them onto the calc tick, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings, and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by system:update; read and update scopes drive the 404 versus 403 split. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
 
 Arguments:
   <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.

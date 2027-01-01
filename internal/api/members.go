@@ -199,6 +199,96 @@ func registerMemberRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 	})
 }
 
+type memberSystemBody struct {
+	Name  string `json:"name" doc:"Name of the system"`
+	Label string `json:"label,omitempty" doc:"The system's label; absent when it has none"`
+	ID    string `json:"id,omitempty" doc:"The system's uuid. Absent where the caller may not read it (system:read), who sees its name and label alone"`
+	Slot  string `json:"slot,omitempty" doc:"The slot it fills in the outer system; absent when it fills none"`
+}
+
+type listMemberSystemsOutput struct {
+	Body struct {
+		System  string             `json:"system"`
+		Members []memberSystemBody `json:"members"`
+	}
+}
+
+type memberSystemPathInput struct {
+	Name   string `path:"name" doc:"Name of the outer system, or a dotted address (e.g. boi.17c.$sys.av)"`
+	Member string `path:"member" doc:"Name of the system in it, or a dotted address"`
+}
+
+// registerMemberSystemRoutes wires the systems in a system (#4569).
+func registerMemberSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "list-member-systems",
+		Extensions:  mcpExposed(),
+		Method:      http.MethodGet,
+		Path:        "/systems/{name}/member-systems",
+		Summary:     "List the systems in a system",
+		Description: "The systems that are in this one, ordered by name, each with the slot it fills. One that fills no slot has no slot field and never affects this system's health. One outside the caller's system:read is its name and label alone. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+	}, "system", "read"), func(ctx context.Context, in *systemMembersInput) (*listMemberSystemsOutput, error) {
+		ms, err := gw.ListMemberSystems(ctx, in.Name, a.scopeFor(ctx, "system", "read"))
+		if err != nil {
+			return nil, mapMemberSystemErr(err)
+		}
+		out := &listMemberSystemsOutput{}
+		out.Body.System = in.Name
+		out.Body.Members = make([]memberSystemBody, 0, len(ms))
+		for _, m := range ms {
+			out.Body.Members = append(out.Body.Members, memberSystemBody{Name: m.Name, Label: m.Label, ID: m.ID, Slot: m.Slot})
+		}
+		return out, nil
+	})
+
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID:   "add-member-system",
+		Extensions:    mcpExposed(),
+		Method:        http.MethodPut,
+		Path:          "/systems/{name}/member-systems/{member}",
+		DefaultStatus: http.StatusNoContent,
+		Summary:       "Put a system in a system, with no slot",
+		Description:   "Puts the system member in this one without filling a slot, so it is listed here and never affects this system's health. It keeps its own location, tags, variables and service hours. Idempotent. Gated by system:update on both systems, as filling a slot with a system is: one outside the read scope is a non-disclosing 404, one readable but not writable a 403 that names it. Refused with a 409 when this system is already inside the member.",
+	}, "system", "update"), func(ctx context.Context, in *memberSystemPathInput) (*struct{}, error) {
+		if err := gw.AddMemberSystem(ctx, actorID(ctx), in.Name, in.Member,
+			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update")); err != nil {
+			return nil, mapMemberSystemErr(err)
+		}
+		return nil, nil
+	})
+
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
+		OperationID:   "remove-member-system",
+		Method:        http.MethodDelete,
+		Path:          "/systems/{name}/member-systems/{member}",
+		DefaultStatus: http.StatusNoContent,
+		Summary:       "Take a system out of a system",
+		Description:   "Takes the system member out of this one. Refused with a 409 while it fills a slot here: unassign the slot first. One that is not in this system is a 404. Gated by system:update on both systems.",
+	}), "system", "update"), func(ctx context.Context, in *memberSystemPathInput) (*struct{}, error) {
+		if err := gw.RemoveMemberSystem(ctx, actorID(ctx), in.Name, in.Member,
+			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update")); err != nil {
+			return nil, mapMemberSystemErr(err)
+		}
+		return nil, nil
+	})
+}
+
+func mapMemberSystemErr(err error) error {
+	var need *storage.SystemUpdateNeeded
+	var loop *storage.SystemLoopError
+	switch {
+	case errors.As(err, &need):
+		return huma.Error403Forbidden(need.Error())
+	case errors.As(err, &loop):
+		return huma.Error409Conflict(loop.Error())
+	case errors.Is(err, storage.ErrSystemMemberNotFound):
+		return huma.Error404NotFound("that system is not in this one")
+	case errors.Is(err, storage.ErrSystemMemberOccupied):
+		return huma.Error409Conflict("that system still fills a slot here; unassign the slot first")
+	}
+	return mapMemberErr(err)
+}
+
 func mapMemberErr(err error) error {
 	if placeErr, ok := mapPlaceErr(err); ok {
 		return placeErr

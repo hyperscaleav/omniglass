@@ -8,7 +8,8 @@ import Picker, { type PickerOption } from "./ui/Picker";
 import ListProblems, { type Listed } from "./ListProblems";
 import SegmentedControl from "./ui/SegmentedControl";
 import { moveComponent } from "../lib/components";
-import { moveSystem } from "../lib/systems";
+import { moveSystem, systemsQuery } from "../lib/systems";
+import { innerSystemsQuery } from "../lib/member_systems";
 import { applyMembershipSteps, componentSystems, planSystemMove, type Member } from "../lib/members";
 import { componentSlots } from "../lib/child_slots";
 import { systemSlots, systemSlotsQuery, staffingLabel } from "../lib/system_slots";
@@ -106,6 +107,12 @@ export default function MoveEntity(props: {
     return props.currentParent || stale() ? [{ value: ROOT, label: "No parent (top level)", detail: "needs a grant over every location" }, ...list] : list;
   });
 
+  // A system's inner systems stay where they are unless asked along (#4569).
+  const movesSystem = () => open() && props.kind === "system" && mode() === "place";
+  const systems = useRead(systemsQuery, () => movesSystem() && ([] as const));
+  const inner = useRead(innerSystemsQuery, () => movesSystem() && !!systems.data && ([props.id, systems.data!] as const));
+  const [along, setAlong] = createSignal(false);
+
   // The destination system's slots, for the optional slot choice.
   const slots = useRead(systemSlotsQuery, () => mode() === "system" && !!dest() && ([dest()!] as const));
   const slotOptions = createMemo<PickerOption[]>(() =>
@@ -118,6 +125,7 @@ export default function MoveEntity(props: {
   const reset = () => {
     setDest(null);
     setSlot(null);
+    setAlong(false);
     setErr(null);
   };
   const pickMode = (m: string) => {
@@ -201,7 +209,20 @@ export default function MoveEntity(props: {
         } else {
           const body = mode() === "place" ? { location: to === ROOT ? "" : to } : { parent: to === ROOT ? "" : to };
           if (props.kind === "component") await counted(moveComponent(props.id, body));
-          else await counted(moveSystem(props.id, body));
+          else {
+            const also = mode() === "place" && along() ? (inner.data ?? []).filter((s) => s.id && s.movable) : [];
+            await counted(moveSystem(props.id, body));
+            for (const s of also) {
+              try {
+                await counted(moveSystem(s.id!, body));
+              } catch (e) {
+                const detail = (e as { detail?: unknown } | null)?.detail;
+                // A lost answer is not a refusal, and keeps its own words.
+                if (e instanceof NoAnswerError || typeof detail !== "string") throw e;
+                throw { ...(e as object), detail: `${entityLabel(s)}: ${detail}` };
+              }
+            }
+          }
         }
       });
       // A move that was cancelled says so in its own message, and leaves the
@@ -253,6 +274,22 @@ export default function MoveEntity(props: {
             value={dest()}
             onChange={(v) => { setDest(v); setSlot(null); setErr(null); }}
           />
+          <Show when={mode() === "place" && inner.data?.length ? inner.data : undefined}>
+            {(list) => (
+              <div class="flex flex-col gap-1 text-sm" data-testid="move-inner">
+                <p class="text-muted">Systems inside it stay where they are: {list().map((s) => entityLabel(s)).join(", ")}.</p>
+                <Show when={list().some((s) => s.movable)}>
+                  <label class="flex items-center gap-2">
+                    <input type="checkbox" class="checkbox checkbox-sm" checked={along()} onChange={(e) => setAlong(e.currentTarget.checked)} />
+                    <span>{list().every((s) => s.movable) ? "Move them too" : `Move ${list().filter((s) => s.movable).map((s) => entityLabel(s)).join(", ")} too`}</span>
+                  </label>
+                </Show>
+              </div>
+            )}
+          </Show>
+          <Show when={mode() === "place"}>
+            <ListProblems reads={[["systems inside it", inner]]} />
+          </Show>
           <Show when={mode() === "system" && dest()}>
             <ListProblems reads={[["slots", slots]]} />
           </Show>

@@ -1985,3 +1985,13 @@ func (UnimplementedGateway) SetSystemConnectionChoice(context.Context, string, s
 func (UnimplementedGateway) ApplySystemConnections(context.Context, string, string, scope.Set, scope.Set, scope.Set, ConnectionScopes) ([]SystemConnection, error) {
 	return nil, nil
 }
+
+func (UnimplementedGateway) ListMemberSystems(context.Context, string, scope.Set) ([]MemberSystem, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) AddMemberSystem(context.Context, string, string, string, scope.Set, scope.Set) error {
+	return nil
+}
+func (UnimplementedGateway) RemoveMemberSystem(context.Context, string, string, string, scope.Set, scope.Set) error {
+	return nil
+}
