@@ -10,6 +10,7 @@ import { describeError } from "../lib/format";
 import { withBase } from "../lib/base";
 import Button from "./Button";
 import LoadFailed from "./LoadFailed";
+import Picker from "./ui/Picker";
 import { Check, X } from "./icons";
 
 // NoSlotSystems (#4569): the systems in this one that fill no slot, added and
@@ -28,7 +29,11 @@ export default function NoSlotSystems(props: { system: string; canUpdate: boolea
     const here = new Set([props.system, ...(q.data ?? []).map((m) => m.id)]);
     return (systems.data ?? [])
       .filter((s) => !here.has(s.id) && s.name !== props.system)
-      .map((s) => ({ id: s.id, label: childChangeable(s) ? entityLabel(s) : `${entityLabel(s)} (you cannot change it)`, disabled: !childChangeable(s) }))
+      .map((s) => {
+        const detail = [s.name, s.location_label || s.location || "no location"];
+        if (!childChangeable(s)) detail.push("you cannot change it");
+        return { value: s.id, label: entityLabel(s), detail: detail.join(" · "), disabled: !childChangeable(s) };
+      })
       .sort((a, b) => Number(a.disabled) - Number(b.disabled) || a.label.localeCompare(b.label));
   };
 
@@ -75,13 +80,10 @@ export default function NoSlotSystems(props: { system: string; canUpdate: boolea
       </Show>
       <Show when={props.canUpdate && systems.data}>
         <div class="flex items-center gap-1.5">
-          <select class="select select-bordered select-sm min-w-0 flex-1" aria-label="System to add" value={picked()} onChange={(e) => setPicked(e.currentTarget.value)}>
-            <option value="">Add a system…</option>
-            <For each={options()} keyed={(o) => o.id}>
-              {(o) => <option value={o().id} disabled={o().disabled}>{o().label}</option>}
-            </For>
-          </select>
-          <Button square size="sm" intent="action" icon={Check} label="Add system" title="Add" disabled={busy() || !picked()} onClick={() => void run(() => addMemberSystem(props.system, picked()))} />
+          <div class="min-w-0 flex-1">
+            <Picker aria-label="System to add" placeholder="Add a system…" options={options()} value={picked() || null} onChange={(v) => setPicked(v ?? "")} />
+          </div>
+          <Button square size="md" intent="action" icon={Check} label="Add system" title="Add" disabled={busy() || !picked()} onClick={() => void run(() => addMemberSystem(props.system, picked()))} />
         </div>
       </Show>
       <Show when={error()}>

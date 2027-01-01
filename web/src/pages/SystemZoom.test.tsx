@@ -484,7 +484,7 @@ describe("the components-first body (#790)", () => {
   it("a no-slot member is a row saying so, not a strip of chips", async () => {
     await mount();
     const row = screen.getByTestId(`member-${uuidFor("szp-c-power")}`);
-    expect(within(row).getByText("not in a slot")).toBeTruthy();
+    expect(within(row).getByText("no slot")).toBeTruthy();
     expect(screen.queryByTestId("no-slot-strip")).toBeNull();
   });
 

@@ -4,6 +4,7 @@ import NoSlotSystems from "./NoSlotSystems";
 import OutsideSlotNotice from "./OutsideSlotNotice";
 import { reply, serve } from "../testing/server";
 import { uuidFor } from "../lib/testids";
+import { pickInPicker, typeInPicker } from "./ui/Picker.testkit";
 import type { HealthMemberBody } from "../api/api.gen";
 
 const room = uuidFor("boardroom");
@@ -35,8 +36,9 @@ describe("NoSlotSystems", () => {
     expect(await view.findByText("None.")).toBeTruthy();
     const pick = await view.findByLabelText("System to add");
     // The one already in a slot is not offered again.
-    await waitFor(() => expect(Array.from((pick as HTMLSelectElement).options).map((o) => o.textContent)).toEqual(["Add a system…", "Lobby Signage"]));
-    fireEvent.change(pick, { target: { value: signage } });
+    // It is the searchable picker the slots use, since a fleet has hundreds.
+    expect(await typeInPicker(pick, "")).toEqual([expect.stringContaining("Lobby Signage")]);
+    await pickInPicker(pick, "Lobby Signage");
     fireEvent.click(view.getByRole("button", { name: "Add system" }));
     expect(await view.findByRole("link", { name: "Lobby Signage" })).toBeTruthy();
     const out = view.getByRole("button", { name: "Take Lobby Signage out" }) as HTMLButtonElement;
