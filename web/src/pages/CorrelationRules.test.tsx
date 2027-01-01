@@ -148,7 +148,7 @@ describe("CorrelationRules", () => {
   });
 
   it("names a component once when its cause stays under it", async () => {
-    const end = { component: "ups-1", component_id: uuidFor("cmp-ups") };
+    const end = { alarm_id: uuidFor("a-0"), component: "ups-1", component_id: uuidFor("cmp-ups") };
     const move = { alarm_id: uuidFor("a-1"), component: "display-1", component_id: uuidFor("cmp-d"), severity: "high", message: "Power off", change: "relinked" as const, from: end, to: end, already_told: false, raised_at: at };
     const server = await mount(admin, {
       "POST /correlation-rules:preview": answer({ enabled_now: true, enabled: false, open_alarms: outcome({ relinked: 1, alarms: [move] }) }),
