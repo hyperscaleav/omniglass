@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -23,14 +24,20 @@ const countedAtItsPlace = `not exists (
 	join system o on o.id = around.id
 	where coalesce(o.location_id, system_place(o.id)) = s.location_id)`
 
-// HealNestedSystemHealth recomputes, at boot, each location the upgrade listed
-// as one that may have counted an inner system twice (#4061), and takes it off
-// the list, so the work runs once. A migration cannot run the rollup. It
-// reports how many locations' recorded health changed.
+// recountBatch is how many listed locations one boot transaction recounts, so
+// a location above several of them is worked out once for all of them.
+const recountBatch = 100
+
+// HealNestedSystemHealth recomputes, at boot, the locations the upgrade listed
+// as ones that may have counted an inner system twice (#4061), and takes them
+// off the list, so the work runs once. A migration cannot run the rollup. It
+// reports how many of those locations' recorded health changed.
 func (p *PG) HealNestedSystemHealth(ctx context.Context) (int, error) {
+	// A location deleted since has nothing to recount and no name.
 	rows, err := p.pool.Query(ctx, `
-		select distinct d.location_id::text, coalesce(l.name, '')
-		from location_health_recount_due d left join location l on l.id = d.location_id`)
+		select d.location_id::text, coalesce(l.name, '')
+		from location_health_recount_due d left join location l on l.id = d.location_id
+		order by 1`)
 	if err != nil {
 		return 0, fmt.Errorf("storage: read the locations to recount: %w", err)
 	}
@@ -40,33 +47,37 @@ func (p *PG) HealNestedSystemHealth(ctx context.Context) (int, error) {
 		return 0, fmt.Errorf("storage: read the locations to recount: %w", err)
 	}
 	changed := 0
-	for _, l := range locs {
-		wrote := false
-		err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
-			// A location deleted since has nothing to recount.
+	for batch := range slices.Chunk(locs, recountBatch) {
+		ids := make([]string, 0, len(batch))
+		refs := make([]ownerRef, 0, len(batch))
+		for _, l := range batch {
+			ids = append(ids, l.ID)
 			if l.Name != "" {
-				var before, after int64
-				const latest = `select coalesce(max(id), 0) from property where location_id = $1::uuid`
-				if err := tx.QueryRow(ctx, latest, l.ID).Scan(&before); err != nil {
-					return err
-				}
-				if err := p.recomputeChain(ctx, tx, nil, nil, []ownerRef{{ID: l.ID, Name: l.Name}}); err != nil {
-					return err
-				}
-				if err := tx.QueryRow(ctx, latest, l.ID).Scan(&after); err != nil {
-					return err
-				}
-				wrote = after != before
+				refs = append(refs, ownerRef{ID: l.ID, Name: l.Name})
 			}
-			_, err := tx.Exec(ctx, `delete from location_health_recount_due where location_id = $1::uuid`, l.ID)
+		}
+		wrote := 0
+		err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+			var before int64
+			if err := tx.QueryRow(ctx, `select coalesce(max(id), 0) from property`).Scan(&before); err != nil {
+				return err
+			}
+			if err := p.recomputeChain(ctx, tx, nil, nil, refs); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, `select count(distinct location_id) from property
+				where id > $1 and location_id = any($2::uuid[])`, before, ids).Scan(&wrote); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, `delete from location_health_recount_due where location_id = any($1::uuid[])`, ids)
 			return err
 		})
 		if err != nil {
-			slog.Warn("a location could not have its health recounted; the next start tries again",
-				"location", l.ID, "error", err.Error())
-		} else if wrote {
-			changed++
+			slog.Warn("some locations could not have their health recounted; the next start tries again",
+				"locations", len(ids), "error", err.Error())
+			continue
 		}
+		changed += wrote
 	}
 	return changed, nil
 }

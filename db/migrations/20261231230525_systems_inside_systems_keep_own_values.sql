@@ -72,14 +72,15 @@ FROM taken k JOIN public.system s ON s.id = k.above_id JOIN public.schedule sc O
 -- there (#4061). The rollup is the server's to run, so the locations that may
 -- have recorded it are listed here, and the next boot works them out again.
 CREATE TABLE IF NOT EXISTS public.location_health_recount_due (
-    location_id uuid NOT NULL
+    location_id uuid NOT NULL PRIMARY KEY
 );
 
 INSERT INTO public.location_health_recount_due (location_id)
 SELECT DISTINCT s.location_id FROM public.system s
 WHERE s.location_id IS NOT NULL
   AND (s.parent_id IS NOT NULL OR EXISTS (SELECT 1 FROM public.membership_relationship m
-    WHERE m.upstream_system_id = s.id AND m.ended_at IS NULL));
+    WHERE m.upstream_system_id = s.id AND m.ended_at IS NULL))
+ON CONFLICT (location_id) DO NOTHING;
 
 -- The location it is shown at today: that of the nearest system around it that
 -- has one. A system with none above it stays without.

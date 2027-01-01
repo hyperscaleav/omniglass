@@ -9316,7 +9316,8 @@
      {
       "name": "location_id",
       "type": "uuid",
-      "nullable": false
+      "nullable": false,
+      "pk": true
      }
     ]
    },

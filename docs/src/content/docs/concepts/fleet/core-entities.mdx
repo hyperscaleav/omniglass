@@ -329,7 +329,8 @@ tops, and "everything" is the cascade's `platform` tier, never a location.
 Nesting is same-kind: a chassis over its line cards, a hall over its member systems. A component's
 chain feeds the cascade (deeper wins). A system inside another takes nothing from the outer one: it
 keeps its own location, tags, variables and service hours ([ADR-4569](/developer/architecture/decisions/adr-4569/)). Nesting does not feed the health rollup: a system's health rolls up to its location, never through
-the system tree ([health](/concepts/health-and-alarms/health/)). Containment implies nothing about power or
+the system tree ([health](/concepts/health-and-alarms/health/)). A location does not count a system
+inside another when the outer one is at that same location. Containment implies nothing about power or
 reach: a parent's reboot holds none of its children for being its children.
 
 ### Connections and hosts: what a component needs

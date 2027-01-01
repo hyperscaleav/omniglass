@@ -529,6 +529,7 @@ telemetry: {
   }
   location_health_recount_due: {
     shape: sql_table
+    location_id: uuid {constraint: primary_key}
   }
   log_line: {
     shape: sql_table

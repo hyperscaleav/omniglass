@@ -471,7 +471,7 @@ func (p *PG) ListEntityTags(ctx context.Context, ownerKind string, ownerName *st
 
 // ResolveTags returns the effective tags for a component: every key that
 // resolves onto it down the structural cascade (platform -> location tree ->
-// system tree -> component tree), keys unioning and values overriding
+// its primary system -> component tree), keys unioning and values overriding
 // most-specific-wins, with the shadowed candidates included so the surface can
 // teach the override. A non-propagating key resolves only from a binding on the
 // component itself. The component must be within the read scope; an out-of-scope

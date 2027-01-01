@@ -316,7 +316,8 @@ already holds the worst of its own.
 
 **A system inside another counts once.** A location counts a system placed there, unless a system around
 it is at that same location: its parent, or a system it is in, in a slot or not. Then only the outer one
-counts, so a fault the outer system rides through does not mark the location. An inner system at a
+counts, so a fault the outer system rides through does not mark the location. An inner system the outer
+one has no slot for then shows its health on no location. An inner system at a
 different location counts there. An outer system with no location of its own is where its parent is
 ([ADR-4061](/developer/architecture/decisions/adr-4061/)).
 
