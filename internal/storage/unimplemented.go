@@ -1973,6 +1973,9 @@ func (UnimplementedGateway) ListSystemConnections(context.Context, string, scope
 	return nil, nil
 }
 
+func (UnimplementedGateway) SetSystemConnectionChoice(context.Context, string, string, string, *ConnectionChoice, scope.Set, scope.Set, scope.Set, ConnectionScopes) ([]SystemConnection, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) ApplySystemConnections(context.Context, string, string, scope.Set, scope.Set, scope.Set, ConnectionScopes) ([]SystemConnection, error) {
 	return nil, nil
 }

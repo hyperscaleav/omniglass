@@ -776,6 +776,9 @@ link. So whoever makes a link must hold rights on **both sides** of it
 - **A connection takes the same two on both ends**, whether you make it by hand or decide one a
   [switch proposes](/concepts/fleet/core-entities/#proposed-connections-discovery-proposes-an-operator-decides). A
   proposal that moves a component to another port takes them on both ends of the connection it ends too.
+- **A system that [differs from its standard](/concepts/fleet/relationships/#connections-a-standard-declares)**
+  takes `system:update` to say so. A connection that choice makes takes the two on both ends, and one it
+  gives up takes `component:update` on either end.
 - **A link to a system takes update on both ends**: `component:update` on the service and `system:update` on
   the system. A system takes no commands itself. The same two rights cover the
   [slot the link fills](/concepts/fleet/relationships/#how-a-service-fills-a-slot).

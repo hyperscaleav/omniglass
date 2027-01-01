@@ -13155,6 +13155,23 @@ export type SetComponentPropertyInputBody = {
   value: unknown;
 };
 
+export type SetConnectionChoiceInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * The port it comes from here; an empty string is the standard's again
+     * @maxLength 64
+     */
+  from_port?: string;
+  /** true: this system has no such connection. false: it is wired here again */
+  not_wired?: boolean;
+  /**
+     * The port it goes into here; an empty string is the standard's again
+     * @maxLength 64
+     */
+  to_port?: string;
+};
+
 export type SetLocationPropertyInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -13681,7 +13698,7 @@ export const SystemConnectionBodyChange = {
 } as const;
 
 /**
- * Where it comes from: from_standard (the system's standard declares it), changed_here (the two are connected for this, not as the standard says), added_here (this system's standard does not declare it)
+ * Where it comes from: from_standard (the system's standard declares it), changed_here (this system chose another port, or the two are connected for this, not as the standard says), not_wired_here (this system says it has no such connection), added_here (this system's standard does not declare it)
  */
 export type SystemConnectionBodySource = typeof SystemConnectionBodySource[keyof typeof SystemConnectionBodySource];
 
@@ -13689,11 +13706,12 @@ export type SystemConnectionBodySource = typeof SystemConnectionBodySource[keyof
 export const SystemConnectionBodySource = {
   from_standard: 'from_standard',
   changed_here: 'changed_here',
+  not_wired_here: 'not_wired_here',
   added_here: 'added_here',
 } as const;
 
 /**
- * connected, to_apply (applying changes it: see change), or blocked (another cable holds its input)
+ * connected, to_apply (applying changes it: see change), blocked (another cable holds its input), or not_wired (this system says it is not wired here)
  */
 export type SystemConnectionBodyState = typeof SystemConnectionBodyState[keyof typeof SystemConnectionBodyState];
 
@@ -13702,6 +13720,7 @@ export const SystemConnectionBodyState = {
   connected: 'connected',
   to_apply: 'to_apply',
   blocked: 'blocked',
+  not_wired: 'not_wired',
 } as const;
 
 export type SystemConnectionEndBody = {
@@ -13720,6 +13739,8 @@ export type SystemConnectionBody = {
   blocked_by_port?: string;
   /** What applying a to_apply row does: add (make or take up the connection), change (move it to what the standard now names), or remove (the standard no longer declares it) */
   change?: SystemConnectionBodyChange;
+  /** This system stored a choice for the line, which deleting the choice goes back on */
+  chosen?: boolean;
   /** The port the standard names, when this is not as it says */
   expected_from_port?: string;
   /** The kind the standard names, when this is not as it says */
@@ -13730,9 +13751,11 @@ export type SystemConnectionBody = {
   kind: string;
   /** The connection, absent while none is made */
   relationship_id?: string;
-  /** Where it comes from: from_standard (the system's standard declares it), changed_here (the two are connected for this, not as the standard says), added_here (this system's standard does not declare it) */
+  /** Where it comes from: from_standard (the system's standard declares it), changed_here (this system chose another port, or the two are connected for this, not as the standard says), not_wired_here (this system says it has no such connection), added_here (this system's standard does not declare it) */
   source: SystemConnectionBodySource;
-  /** connected, to_apply (applying changes it: see change), or blocked (another cable holds its input) */
+  /** The standard's line this row is for, absent on a row for none. A system's choice is made against it */
+  standard_connection_id?: string;
+  /** connected, to_apply (applying changes it: see change), blocked (another cable holds its input), or not_wired (this system says it is not wired here) */
   state: SystemConnectionBodyState;
   to: SystemConnectionEndBody;
 };
@@ -34821,6 +34844,97 @@ export const unsnoozeSystemAlarm = async (name: string,
     method: 'POST'
 
 
+  }
+);}
+
+
+
+export type deleteSystemConnectionChoiceResponse200 = {
+  data: SystemConnectionsOutputBody
+  status: 200
+}
+
+export type deleteSystemConnectionChoiceResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type deleteSystemConnectionChoiceResponseSuccess = (deleteSystemConnectionChoiceResponse200) & {
+  headers: Headers;
+};
+export type deleteSystemConnectionChoiceResponseError = (deleteSystemConnectionChoiceResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteSystemConnectionChoiceResponse = (deleteSystemConnectionChoiceResponseSuccess | deleteSystemConnectionChoiceResponseError)
+
+export const getDeleteSystemConnectionChoiceUrl = (name: string,
+    line: string,) => {
+
+
+
+
+  return `/systems/${name}/connection-choices/${line}`
+}
+
+/**
+ * Removes what this system chose for one line of its standard, and connects it as the standard says. When this system gives nothing up and another cable is in the way, the connection is not made and the system's list shows what is there. When it would give one up for one it cannot make, that is a 409, with nothing written. Gated by system:update. A connection this moves also takes component:update and command:issue on both ends of one it makes, and component:update on either end of one it gives up, or a 403 that says which right on which component, with nothing written. Hard delete: the row is removed.
+ * @summary Go back to what the standard says
+ */
+export const deleteSystemConnectionChoice = async (name: string,
+    line: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSystemConnectionChoiceResponse> => {
+
+  return ogFetch<deleteSystemConnectionChoiceResponse>(getDeleteSystemConnectionChoiceUrl(name,line),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type setSystemConnectionChoiceResponse200 = {
+  data: SystemConnectionsOutputBody
+  status: 200
+}
+
+export type setSystemConnectionChoiceResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type setSystemConnectionChoiceResponseSuccess = (setSystemConnectionChoiceResponse200) & {
+  headers: Headers;
+};
+export type setSystemConnectionChoiceResponseError = (setSystemConnectionChoiceResponseDefault) & {
+  headers: Headers;
+};
+
+export type setSystemConnectionChoiceResponse = (setSystemConnectionChoiceResponseSuccess | setSystemConnectionChoiceResponseError)
+
+export const getSetSystemConnectionChoiceUrl = (name: string,
+    line: string,) => {
+
+
+
+
+  return `/systems/${name}/connection-choices/${line}`
+}
+
+/**
+ * Says how this system differs from one line of its standard: another port, or not wired here. The connection moves at once, by this system's claim alone, so one another system also claims stays. The choice holds through a refill of the slot and through later changes to the standard. A choice that cannot be made beside what is there is a 409, with nothing written. Gated by system:update. A connection this moves also takes component:update and command:issue on both ends of one it makes, and component:update on either end of one it gives up, or a 403 that says which right on which component, with nothing written.
+ * @summary Change one of the standard's connections on a system
+ */
+export const setSystemConnectionChoice = async (name: string,
+    line: string,
+    setConnectionChoiceInputBody: NonReadonly<SetConnectionChoiceInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<setSystemConnectionChoiceResponse> => {
+
+  return ogFetch<setSystemConnectionChoiceResponse>(getSetSystemConnectionChoiceUrl(name,line),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', setConnectionChoiceInputBody, options?.headers)
   }
 );}
 

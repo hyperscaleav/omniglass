@@ -3736,6 +3736,24 @@ export interface paths {
       error: og.unsnoozeSystemAlarmResponseError["data"];
     };
   };
+  "/systems/{name}/connection-choices/{line}": {
+    delete: {
+      path: { "name": string; "line": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteSystemConnectionChoiceResponseSuccess["data"];
+      error: og.deleteSystemConnectionChoiceResponseError["data"];
+    };
+    patch: {
+      path: { "name": string; "line": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.setSystemConnectionChoice>[2]>;
+      bodyRequired: true;
+      data: og.setSystemConnectionChoiceResponseSuccess["data"];
+      error: og.setSystemConnectionChoiceResponseError["data"];
+    };
+  };
   "/systems/{name}/connections": {
     get: {
       path: { "name": string };

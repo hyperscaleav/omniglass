@@ -1414,6 +1414,9 @@ type Gateway interface {
 	DeleteStandardConnection(ctx context.Context, actorID, standard, id string) error
 	ListSystemConnections(ctx context.Context, systemName string, read, compRead scope.Set) ([]SystemConnection, error)
 	ApplySystemConnections(ctx context.Context, actorID, systemName string, read, action, compRead scope.Set, sc ConnectionScopes) ([]SystemConnection, error)
+	// SetSystemConnectionChoice changes what a system decided for one line of
+	// its standard (#3809), nil to go back to what the standard says.
+	SetSystemConnectionChoice(ctx context.Context, actorID, systemName, lineID string, change *ConnectionChoice, read, action, compRead scope.Set, sc ConnectionScopes) ([]SystemConnection, error)
 	// AssignSlotWith is AssignSlot with the assignment's own declarations
 	// (#3206): the control processor output feeding the component.
 	// AcknowledgeSystemAlarm records a human seeing a system's own alarm

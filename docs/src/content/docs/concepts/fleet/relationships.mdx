@@ -370,6 +370,9 @@ standard it came from.
   happens to what an old standard declared when a system moves to another one.
 - **Deleting a system ends nothing.** Connections belong to their components, so they stay. A system that
   takes one up later never ends it by letting go.
+- **One system can differ from a line.** It can use another port, or say the connection is not wired
+  there. The choice is about the line, so it holds when the slot is filled again and when the standard
+  changes. It moves only that system's claim, and it can go back to what the standard says.
 - **Either end can still end it**, as with any connection.
 
 ## A service that sends its own records
@@ -1037,9 +1040,6 @@ generated from them.
 - **Instance parents are still in place.** System parents and component parents still exist beside relationships.
   System parents come out in [#3780](https://github.com/hyperscaleav/omniglass/issues/3780), and component
   parents with runtime bays ([#3635](https://github.com/hyperscaleav/omniglass/issues/3635)).
-- **One system cannot differ from its standard's connections on purpose.** There is no way yet to
-  change a port for one system and have a refill keep it, or to say a connection is not wired there
-  ([#3809](https://github.com/hyperscaleav/omniglass/issues/3809)).
 - **A host link is not a relationship yet.** What a component runs on is read and written with
   `omniglass component dependency`, and only the console lists it with the rest. It moves in
   [#3635](https://github.com/hyperscaleav/omniglass/issues/3635).

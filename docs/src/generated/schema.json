@@ -5594,6 +5594,68 @@
       "definition": "CREATE UNIQUE INDEX system_parent_name_key ON public.system USING btree (parent_id, name) WHERE (parent_id IS NOT NULL)"
      }
     ]
+   },
+   "system_connection_choice": {
+    "columns": [
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "standard_connection_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "standard_connection.id"
+     },
+     {
+      "name": "not_wired",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     },
+     {
+      "name": "from_port",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "to_port",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "system_connection_choice_from_port_check",
+      "expr": "CHECK (((char_length(from_port) \u003e= 1) AND (char_length(from_port) \u003c= 64)))"
+     },
+     {
+      "name": "system_connection_choice_says_check",
+      "expr": "CHECK ((not_wired = ((from_port IS NULL) AND (to_port IS NULL))))"
+     },
+     {
+      "name": "system_connection_choice_to_port_check",
+      "expr": "CHECK (((char_length(to_port) \u003e= 1) AND (char_length(to_port) \u003c= 64)))"
+     }
+    ]
    }
   },
   "identity": {
