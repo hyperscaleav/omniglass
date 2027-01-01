@@ -4275,7 +4275,7 @@ components:
       type: object
     CorrelationRuleBody:
       additionalProperties: false
-      description: A rule that says one event caused another, by what the two events are, the relationship between their components and the longest time between them, and when it needs to, by an expression that narrows them.
+      description: A rule that says one event caused another (`caused_by`) or only that two are related (`related_to`), by what the two events are, the relationship between their components and the longest time between them, and when it needs to, by an expression that narrows them.
       properties:
         $schema:
           description: A URL to the JSON Schema for this object.
@@ -8215,7 +8215,7 @@ components:
           description: The event_type's uuid, the stable form of key
           type: string
         id:
-          description: The event's id
+          description: The event's id, as a link from another event names it
           type: string
         instance:
           description: The series discriminator (e.g. the endpoint), when set
@@ -8250,7 +8250,6 @@ components:
           $ref: "#/components/schemas/ValueOriginBody"
           description: "Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and managing component that caught it"
       required:
-        - id
         - ts
         - key
         - event_type_id
@@ -20163,7 +20162,7 @@ components:
           description: The event_type's uuid, the stable form of key
           type: string
         id:
-          description: The event's id
+          description: The event's id, as a link from another event names it
           type: string
         instance:
           description: The series discriminator (e.g. the endpoint), when set
@@ -20207,7 +20206,6 @@ components:
           $ref: "#/components/schemas/ValueOriginBody"
           description: "Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and managing component that caught it"
       required:
-        - id
         - ts
         - key
         - event_type_id

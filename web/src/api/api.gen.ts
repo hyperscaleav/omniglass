@@ -4149,7 +4149,7 @@ export type CorrelationRelationshipBody = {
 };
 
 /**
- * A rule that says one event caused another, by what the two events are, the relationship between their components and the longest time between them, and when it needs to, by an expression that narrows them.
+ * A rule that says one event caused another (`caused_by`) or only that two are related (`related_to`), by what the two events are, the relationship between their components and the longest time between them, and when it needs to, by an expression that narrows them.
  */
 export type CorrelationRuleBody = {
   /** A URL to the JSON Schema for this object. */
@@ -7265,8 +7265,8 @@ export type EventBody = {
   derived_by_rule_id?: string;
   /** The event_type's uuid, the stable form of key */
   event_type_id: string;
-  /** The event's id */
-  id: string;
+  /** The event's id, as a link from another event names it */
+  id?: string;
   /** The series discriminator (e.g. the endpoint), when set */
   instance?: string;
   /** The event_type name of the occurrence (e.g. call-started) */
@@ -13983,8 +13983,8 @@ export type SystemEventBody = {
   derived_by_rule_id?: string;
   /** The event_type's uuid, the stable form of key */
   event_type_id: string;
-  /** The event's id */
-  id: string;
+  /** The event's id, as a link from another event names it */
+  id?: string;
   /** The series discriminator (e.g. the endpoint), when set */
   instance?: string;
   /** The event_type name of the occurrence (e.g. call-started) */

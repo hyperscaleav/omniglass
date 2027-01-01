@@ -24,7 +24,7 @@ const (
 )
 
 type eventBody struct {
-	ID              string           `json:"id" doc:"The event's id"`
+	ID              string           `json:"id,omitempty" doc:"The event's id, as a link from another event names it"`
 	Related         []relatedBody    `json:"related,omitempty" doc:"What a related_to correlation rule linked this event to, newest first, at most 50, each with the rule that linked them. Only what the caller may open is listed, with no count of the rest"`
 	TS              time.Time        `json:"ts" doc:"When the occurrence happened"`
 	Key             string           `json:"key" doc:"The event_type name of the occurrence (e.g. call-started)"`
@@ -135,7 +135,7 @@ func registerEventRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 // not flatten an embedded struct, so the embed would serve flattened JSON
 // while the published schema hid the fields, which is drift by construction.
 type systemEventBody struct {
-	ID              string           `json:"id" doc:"The event's id"`
+	ID              string           `json:"id,omitempty" doc:"The event's id, as a link from another event names it"`
 	Related         []relatedBody    `json:"related,omitempty" doc:"What a related_to correlation rule linked this event to, newest first, at most 50, each with the rule that linked them. Only what the caller may open is listed, with no count of the rest"`
 	TS              time.Time        `json:"ts" doc:"When the occurrence happened"`
 	Key             string           `json:"key" doc:"The event_type name of the occurrence (e.g. call-started)"`
