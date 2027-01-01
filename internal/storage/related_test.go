@@ -502,3 +502,31 @@ func TestWhatEachTypeOfRuleMayName(t *testing.T) {
 		t.Fatalf("the issue's example: %+v, %v, want side same_system", r, err)
 	}
 }
+
+// The values a related_to rule's when reads are saved as an alarm opens, with no
+// caused_by rule naming the key to do it.
+func TestARelatedRulesWhenWithNoCausedByRuleOnItsKey(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	f.sql(t, `update correlation_rule set enabled = false where type = 'caused_by'`)
+	f.rule(t, "signal-after-firmware", noSignalEvent, firmwareEvent, func(s *storage.CorrelationRuleSpec) {
+		s.When = `event.value["signal-state"] == "absent"`
+	})
+	f.event(t, "display-1", "firmware-changed", "firmware", 0)
+	alarm := f.noSignal(t, "display-1")
+	f.link(t)
+	wantRelated(t, "the alarm", messages(f.ofAlarm(t, alarm.ID, f.all)), "firmware")
+}
+
+// A run of event ids with nothing in them, as a deleted component leaves, does
+// not end the reading back a new rule does.
+func TestANewRuleReadsPastAGapInTheEventIDs(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	f.event(t, "display-1", "firmware-changed", "firmware", 0)
+	f.sql(t, `select setval(pg_get_serial_sequence('event', 'id'), 50000)`)
+	f.rule(t, "press-after-firmware", storage.CorrelationEvent{EventType: "button-pressed"}, firmwareEvent)
+	f.event(t, "display-1", "button-pressed", "press", 0)
+	f.link(t)
+	wantRelated(t, "the press", f.related(t, "press"), "firmware")
+}

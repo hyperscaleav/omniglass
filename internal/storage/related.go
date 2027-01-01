@@ -36,9 +36,10 @@ const (
 	// relatedLock is the advisory lock a pass holds, so two servers never read
 	// past each other's uncommitted candidates and miss a pair.
 	relatedLock = `select pg_advisory_xact_lock(hashtext('omniglass.related'))`
-	// relatedBlock is how many event ids one step of a backfill reads, and how far
-	// behind the newest id a backfill leaves its mark for inserts not yet committed.
+	// relatedBlock is how many event ids one step of finding where to start reads.
 	relatedBlock = 10_000
+	// relatedStep is how many event ids one committed step links.
+	relatedStep = 2_000
 	// relatedWhenTries is how many related events a rule with a when tries for one
 	// event, nearest first.
 	relatedWhenTries = 100
@@ -55,13 +56,12 @@ type relatedRule struct {
 func (r *relatedRule) after() time.Duration { return min(r.TimeLimit, correlate.NoticeGap) }
 
 // LinkRelated makes the links the related_to rules ask for among the events
-// written since the last call.
+// written since the last call. It works in steps that each commit, so a pass cut
+// short keeps what it did and the next goes on from there.
 func (p *PG) LinkRelated(ctx context.Context) error {
-	var version int64
 	var on, kept bool
-	if err := p.pool.QueryRow(ctx, `select coalesce((select version from correlation_rule_version), 0),
-			exists (select 1 from correlation_rule where enabled and type = 'related_to'),
-			exists (select 1 from related_state)`).Scan(&version, &on, &kept); err != nil {
+	if err := p.pool.QueryRow(ctx, `select exists (select 1 from correlation_rule where enabled and type = 'related_to'),
+			exists (select 1 from related_state)`).Scan(&on, &kept); err != nil {
 		return fmt.Errorf("storage: read the related_to rules: %w", err)
 	}
 	if !on {
@@ -80,23 +80,45 @@ func (p *PG) LinkRelated(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	pass := &relatedPass{own: own}
+	for {
+		done, err := p.linkRelatedStep(ctx, pass)
+		if err != nil || done {
+			return err
+		}
+	}
+}
+
+// relatedPass is what one call of LinkRelated carries from step to step.
+type relatedPass struct {
+	own uint64
+	// safe is the highest id the mark may move to; read is how far this call has
+	// read, which the mark lags while inserts below it may not be committed.
+	safe, read int64
+	version    int64
+	begun      bool
+}
+
+// linkRelatedStep links the next relatedStep event ids in one transaction, and
+// says whether the newest is reached.
+func (p *PG) linkRelatedStep(ctx context.Context, pass *relatedPass) (bool, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("storage: begin linking related events: %w", err)
+		return false, fmt.Errorf("storage: begin linking related events: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	if err := noJIT(ctx, tx); err != nil {
-		return err
+		return false, err
 	}
 	if _, err := tx.Exec(ctx, relatedLock); err != nil {
-		return fmt.Errorf("storage: wait for the other matching pass: %w", err)
+		return false, fmt.Errorf("storage: wait for the other matching pass: %w", err)
 	}
 	list, err := relatedRules(ctx, tx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if len(list) == 0 {
-		return nil
+		return true, nil
 	}
 	var types, keys []string
 	var longest time.Duration
@@ -113,48 +135,86 @@ func (p *PG) LinkRelated(ctx context.Context) error {
 		}
 		longest = max(longest, r.TimeLimit)
 	}
-	var newest, mark int64
+	var version, newest int64
 	var xmin uint64
-	var read *int64
-	if err := tx.QueryRow(ctx, `select coalesce((select max(id) from event), 0), `+oldestRunningSQL+`,
-			(select event_id from related_state where rules_version = $1)`, version).Scan(&newest, &xmin, &read); err != nil {
-		return fmt.Errorf("storage: read how far the events were matched: %w", err)
+	var mark, marked *int64
+	if err := tx.QueryRow(ctx, `select coalesce((select version from correlation_rule_version), 0), coalesce((select max(id) from event), 0), `+oldestRunningSQL+`,
+			(select event_id from related_state), (select rules_version from related_state)`).Scan(&version, &newest, &xmin, &mark, &marked); err != nil {
+		return false, fmt.Errorf("storage: read how far the events were matched: %w", err)
 	}
-	var fresh []int64
-	if read == nil {
-		// A rule was written: take in what is already there, as far back as the
-		// longest time limit looks.
-		if fresh, err = backfillCandidates(ctx, tx, newest, longest+correlate.NoticeGap, types, keys); err != nil {
-			return err
+	if !pass.begun {
+		pass.safe = max(p.relatedHorizon.pass(newest, xmin, pass.own), newest-reconcileSpan)
+	}
+	// from is where this step reads on from, and held where the mark stands now.
+	var from, held int64
+	switch {
+	case mark == nil || *marked != version:
+		// A rule was written: take in again what is already there, as far back
+		// as the longest time limit looks.
+		if from, err = relatedStart(ctx, tx, newest, longest+correlate.NoticeGap); err != nil {
+			return false, err
 		}
-		mark = max(0, newest-relatedBlock)
-		p.relatedHorizon.forget(newest)
-	} else {
-		if fresh, err = takeCandidates(ctx, tx, *read, newest, time.Time{}, types, keys); err != nil {
-			return err
+		if _, err := tx.Exec(ctx, `delete from related_candidate`); err != nil {
+			return false, fmt.Errorf("storage: drop the events kept for the older rules: %w", err)
 		}
-		mark = max(*read, p.relatedHorizon.pass(newest, xmin, own), newest-reconcileSpan)
-		p.relatedHorizon.forget(mark)
+		held = from
+	case pass.begun && pass.version == version:
+		from, held = max(pass.read, *mark), *mark
+	default:
+		from, held = *mark, *mark
+	}
+	to := min(from+relatedStep, newest)
+	fresh, err := takeCandidates(ctx, tx, from, to, types, keys)
+	if err != nil {
+		return false, err
 	}
 	if len(fresh) > 0 {
-		run := newWhenRun()
 		for _, r := range list {
-			if err := linkRule(ctx, tx, r, fresh, run); err != nil {
-				return err
+			// Each rule has its own time for its when, so one rule's does not
+			// use up another's.
+			if err := linkRule(ctx, tx, r, fresh, newWhenRun()); err != nil {
+				return false, err
 			}
 		}
 	}
-	if _, err := tx.Exec(ctx, `delete from related_candidate where received_at < now() - $1::interval`, longest+correlate.NoticeGap+time.Hour); err != nil {
-		return fmt.Errorf("storage: drop events too old to link: %w", err)
+	done := to >= newest
+	if done {
+		if _, err := tx.Exec(ctx, `delete from related_candidate where received_at < now() - $1::interval`, longest+correlate.NoticeGap+time.Hour); err != nil {
+			return false, fmt.Errorf("storage: drop events too old to link: %w", err)
+		}
 	}
+	next := max(held, min(to, pass.safe))
 	if _, err := tx.Exec(ctx, `insert into related_state (rules_version, event_id) values ($1, $2)
-		on conflict (only_row) do update set rules_version = excluded.rules_version, event_id = excluded.event_id`, version, mark); err != nil {
-		return fmt.Errorf("storage: keep how far the events were matched: %w", err)
+		on conflict (only_row) do update set rules_version = excluded.rules_version, event_id = excluded.event_id`, version, next); err != nil {
+		return false, fmt.Errorf("storage: keep how far the events were matched: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("storage: commit linking related events: %w", err)
+		return false, fmt.Errorf("storage: commit linking related events: %w", err)
 	}
-	return nil
+	pass.begun, pass.version, pass.read = true, version, to
+	p.relatedHorizon.forget(next)
+	return done, nil
+}
+
+// relatedStart is the event id to read on from so that every event received
+// within the last back is read. It walks down from newest a block of ids at a
+// time, so that it needs no index of its own on event, and over any run of ids
+// with no event in it.
+func relatedStart(ctx context.Context, q querier, newest int64, back time.Duration) (int64, error) {
+	hi := newest
+	for hi > 0 {
+		var older bool
+		var below int64
+		if err := q.QueryRow(ctx, `select coalesce((select max(received_at) < now() - $3::interval from event where id > $1 and id <= $2), false),
+				coalesce((select max(id) from event where id <= $1), 0)`, hi-relatedBlock, hi, back).Scan(&older, &below); err != nil {
+			return 0, fmt.Errorf("storage: read how old the events are: %w", err)
+		}
+		if older {
+			return hi, nil
+		}
+		hi = below
+	}
+	return 0, nil
 }
 
 // relatedRules is the related_to rules that are on. One whose when no longer
@@ -189,19 +249,19 @@ func relatedRules(ctx context.Context, q querier) ([]*relatedRule, error) {
 }
 
 // takeCandidates copies the events with an id in (from, to] that a rule could
-// link, received at or after since, and returns those it had not copied before.
+// link, and returns those it had not copied before.
 // An alarm's opening event brings the value its rule reads and what its severity
 // does to its component. Events of a location or an outpost are never linked.
-func takeCandidates(ctx context.Context, q querier, from, to int64, since time.Time, types, keys []string) ([]int64, error) {
+func takeCandidates(ctx context.Context, q querier, from, to int64, types, keys []string) ([]int64, error) {
 	rows, err := q.Query(ctx, `insert into related_candidate (event_id, received_at, event_type, sample_key, effect, instance, component_id, system_id, alarm_id)
 		select e.id, e.received_at, coalesce(et.name, ''), coalesce(r.sample_key, ''), coalesce(l.health_effect, ''), e.instance, e.component_id, e.system_id, a.id
 		from event e left join (select id, name from event_type_in_effect() event_type) et on et.id = e.event_type_id
 		left join alarm a on a.id = e.alarm_id and a.opening_event_id = e.id
 		left join component_event_rule r on r.id = a.raised_by_rule_id and a.component_id is not null
 		left join severity_level l on l.name = a.severity
-		where e.id > $1 and e.id <= $2 and e.received_at >= $3 and num_nonnulls(e.component_id, e.system_id) = 1
-			and (et.name = any($4::text[]) or r.sample_key = any($5::text[]))
-		on conflict (event_id) do nothing returning event_id`, from, to, since, textArray(types), textArray(keys))
+		where e.id > $1 and e.id <= $2 and num_nonnulls(e.component_id, e.system_id) = 1
+			and (et.name = any($3::text[]) or r.sample_key = any($4::text[]))
+		on conflict (event_id) do nothing returning event_id`, from, to, textArray(types), textArray(keys))
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the events to link: %w", err)
 	}
@@ -210,34 +270,6 @@ func takeCandidates(ctx context.Context, q querier, from, to int64, since time.T
 		return nil, fmt.Errorf("storage: read the events to link: %w", err)
 	}
 	return ids, nil
-}
-
-// backfillCandidates takes the events received within the last back, walking
-// the ids down from newest a block at a time, so that it needs no index of its
-// own on event. It returns every candidate then held, for the rules just written
-// to be asked over.
-func backfillCandidates(ctx context.Context, q querier, newest int64, back time.Duration, types, keys []string) ([]int64, error) {
-	var since time.Time
-	if err := q.QueryRow(ctx, `select now() - $1::interval`, back).Scan(&since); err != nil {
-		return nil, fmt.Errorf("storage: read the clock: %w", err)
-	}
-	for hi := newest; hi > 0; hi -= relatedBlock {
-		if _, err := takeCandidates(ctx, q, hi-relatedBlock, hi, since, types, keys); err != nil {
-			return nil, err
-		}
-		var older bool
-		if err := q.QueryRow(ctx, `select coalesce(max(received_at) < $3, true) from event where id > $1 and id <= $2`, hi-relatedBlock, hi, since).Scan(&older); err != nil {
-			return nil, fmt.Errorf("storage: read how old the events are: %w", err)
-		}
-		if older {
-			break
-		}
-	}
-	rows, err := q.Query(ctx, `select event_id from related_candidate`)
-	if err != nil {
-		return nil, fmt.Errorf("storage: read the events to link: %w", err)
-	}
-	return pgx.CollectRows(rows, pgx.RowTo[int64])
 }
 
 // relatedPair is one choice a rule has for one event.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -45,6 +46,14 @@ type correlationWhens struct {
 
 // any reports whether a rule has a when, so that the statements read for them.
 func (w *correlationWhens) any() bool { return w != nil && (len(w.of) > 0 || len(w.saves) > 0) }
+
+// savedKeys is the keys whose alarms have values saved as they open.
+func (w *correlationWhens) savedKeys() []string {
+	if w == nil {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(w.saves))
+}
 
 // withRelatedSaves adds the values the whens of the related_to rules read of an
 // alarm, so that they are saved as it opens, like any other. Those rules are not
