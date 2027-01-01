@@ -215,6 +215,15 @@ func (p *PG) SetSystemConnectionChoice(ctx context.Context, actorID, systemName,
 		if err != nil {
 			return nil, err
 		}
+		// Going back can have nothing left to write once the system's delete has
+		// taken the choice with it, and would answer as if it had worked (#4557).
+		var there bool
+		if err := tx.QueryRow(ctx, `select exists (select 1 from system where id = $1::uuid)`, sys.ID).Scan(&there); err != nil {
+			return nil, fmt.Errorf("storage: read the system again: %w", err)
+		}
+		if !there {
+			return nil, ErrSystemNotFound
+		}
 		if err := tx.Commit(ctx); err != nil {
 			return nil, fmt.Errorf("storage: commit choose a connection: %w", err)
 		}

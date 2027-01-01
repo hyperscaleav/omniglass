@@ -179,7 +179,7 @@ func (p *PG) AssignChildSystem(ctx context.Context, actorID, systemName, slotNam
 	_, err := retryDeadlock(ctx, func() (struct{}, error) {
 		return struct{}{}, p.assignChildOnce(ctx, actorID, systemName, slotName, childName, read, action)
 	})
-	return err
+	return p.orSystemGone(ctx, err, systemName, read, action)
 }
 
 func (p *PG) assignChildOnce(ctx context.Context, actorID, systemName, slotName, childName string, read, action scope.Set) error {
