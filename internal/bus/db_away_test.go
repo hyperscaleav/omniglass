@@ -163,13 +163,8 @@ func TestALandingAgainstABlackHoledDatabaseIsBoundedAndFreesItsSlot(t *testing.T
 	// connection until its own deadline. Left to chance, a busy machine
 	// decides whether every connection is held, so the test cuts the network a
 	// second time with holders on the pool, after the loop above has shown a
-	// swallowed landing is bounded. First the network comes back and the
-	// relay drops its connections, so the holders start on fresh ones. The
-	// holders share one context that is cancelled, and joined, however the
-	// test ends.
-	relay.Blackhole(false)
-	relay.Down(true)
-	relay.Down(false)
+	// swallowed landing is bounded. The holders share one context that is
+	// cancelled, and joined, however the test ends.
 	holders, stopHolders := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	var pinged atomic.Int64
@@ -189,31 +184,45 @@ func TestALandingAgainstABlackHoledDatabaseIsBoundedAndFreesItsSlot(t *testing.T
 			}
 		}()
 	}
-	for warm := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
-		if st := via.PoolStat(); st.Total == st.Max && pinged.Load() >= 50 {
-			break // the pool has new connections, so each holder's query is on one
+	// A cut can catch one of the server's own queries on a connection. That
+	// query then holds the slot until its own deadline, or times out and pgx
+	// closes the connection, and the new one cannot be made through the
+	// black hole (a connection still being made is not counted as acquired).
+	// Either way the pool never fills with the holders' queries, so the test
+	// does not wait: it lifts the cut, drops the relay's connections, lets the
+	// holders open fresh ones, and cuts again, a few times at most.
+	filled := false
+	for try := 0; try < 5 && !filled; try++ {
+		relay.Blackhole(false)
+		relay.Down(true)
+		relay.Down(false)
+		seen := pinged.Load()
+		for warm := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			if st := via.PoolStat(); st.Total == st.Max && pinged.Load() >= seen+50 {
+				break // the pool has new connections, so each holder's query is on one
+			}
+			if time.Now().After(warm) {
+				t.Fatalf("the pool never opened its connections: %+v", via.PoolStat())
+			}
 		}
-		if time.Now().After(warm) {
-			t.Fatalf("the pool never opened its connections: %+v", via.PoolStat())
+		relay.Blackhole(true)
+		// A query on a working network takes milliseconds, so a pool that
+		// stays full for a second is held by swallowed queries, all of them
+		// the holders' (the server's would end on their own, later).
+		var fullSince time.Time
+		for wait := time.Now().Add(4 * time.Second); time.Now().Before(wait); time.Sleep(10 * time.Millisecond) {
+			if st := via.PoolStat(); st.Acquired < st.Max || serverQueriesStuck() > 0 {
+				fullSince = time.Time{}
+			} else if fullSince.IsZero() {
+				fullSince = time.Now()
+			} else if time.Since(fullSince) >= time.Second {
+				filled = true
+				break
+			}
 		}
 	}
-	relay.Blackhole(true)
-	// A query on a working network takes milliseconds, so a pool that stays
-	// full for a second is held by swallowed queries. Some are the server's,
-	// which end at their own short deadlines and pass their slot to a waiting
-	// holder, so wait until every swallowed query is a holder's.
-	var fullSince time.Time
-	for full := time.Now().Add(2 * time.Minute); ; time.Sleep(10 * time.Millisecond) {
-		if st := via.PoolStat(); st.Acquired < st.Max || serverQueriesStuck() > 0 {
-			fullSince = time.Time{}
-		} else if fullSince.IsZero() {
-			fullSince = time.Now()
-		} else if time.Since(fullSince) >= time.Second {
-			break
-		}
-		if time.Now().After(full) {
-			t.Fatalf("the pool never filled with the holders' queries: %+v", via.PoolStat())
-		}
+	if !filled {
+		t.Fatalf("the pool never filled with the holders' queries in 5 cuts: %+v", via.PoolStat())
 	}
 
 	// The network coming back is not enough for a connection that was in use
