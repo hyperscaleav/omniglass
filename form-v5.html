@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Correlation rule form</title>
+<meta name="claude:search" content="A working prototype of a form for writing alarm correlation rules in a monitoring console, on sample data. A person picks the event that sets things off, the conditions, and the events that roll up under it, and sees a live preview. A second view holds the design notes: flow diagram, counts, what was removed, and the approved words. Dark and light console look.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f7fb,#080c16);--card:light-dark(#fff,#0c1320);--up:light-dark(#e9eff6,#121d30);--ink:light-dark(#0e1726,#e7eef6);--mut:light-dark(#4b586c,#9aa6b8);--line:light-dark(#d3dce8,#22304a);--pri:#21cab9;--on:#04201d;--pt:light-dark(#08695f,#3fd9c9);--tint:light-dark(#dcf5f2,#0c2a30);--bad:light-dark(#b0262d,#ff8a8d);--badbg:light-dark(#fdeaea,#2c1219);--warn:light-dark(#7a4d0b,#f0b232);--warnbg:light-dark(#fdf3df,#2a200c);--ok:light-dark(#0a6a45,#3ecf8e);--strip:light-dark(#0e1726,#111b2e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans",ui-sans-serif,system-ui,sans-serif;display:flex;flex-direction:column;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+code,.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:.88em;font-variant-ligatures:none}
+h1,h2,h3,p,ul,ol{margin:0;padding:0}ul,ol{list-style:none}
+[hidden]{display:none!important}
+
+/* the strip round the prototype: not part of the product */
+.strip{flex:none;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 14px;background:var(--strip);color:#e7eef6}
+.strip b{font-weight:600;margin-right:auto}
+.strip select{height:40px;max-width:100%;flex:0 1 300px;background:#1b2942;color:#fff;border:1px solid #3a4c6d;border-radius:6px;padding:0 8px;font-size:16px}
+.seg{display:flex;border:1px solid #3a4c6d;border-radius:6px;overflow:hidden}
+.seg button{border:0;background:none;color:#c7d2e2;height:40px;padding:0 14px}
+.seg button[aria-pressed=true]{background:var(--pri);color:var(--on);font-weight:600}
+
+.cmp{width:max-content;margin:8px 0 4px;border-color:var(--line)}.cmp button{color:var(--mut)}
+/* the console */
+.app{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 448px;position:relative}
+.app.solo{grid-template-columns:minmax(0,1fr)}
+.page{overflow:auto;padding:20px 24px 60px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.tabs button{border:0;background:none;padding:0 12px;height:44px;color:var(--mut);border-bottom:2px solid transparent}
+.tabs [aria-selected=true]{color:var(--ink);font-weight:600;border-color:var(--pri)}
+.rowhead{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 12px}
+.list{border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.list>li{display:flex;align-items:center;gap:10px;padding:10px 12px;border-top:1px solid var(--line)}
+.list>li:first-child{border-top:0}
+.list>li.new{background:var(--tint)}
+.grow{flex:1}
+.linkrow{display:block;text-align:left;background:none;border:0;padding:4px 0;flex:1}
+.linkrow:hover .t{text-decoration:underline}
+.t{font-weight:600;display:block;overflow-wrap:anywhere}.s{color:var(--mut);font-size:13px;display:block;overflow-wrap:anywhere}
+.kid{padding-left:34px!important;position:relative}
+.kid:before{content:"";position:absolute;left:19px;top:0;bottom:50%;width:9px;border:solid var(--line);border-width:0 0 2px 2px;border-radius:0 0 0 6px}
+.dot{flex:none;width:9px;height:9px;border-radius:50%;background:#fb923c}.dot.h{background:#f0676b}
+.pill{flex:none;font-size:13px;border-radius:5px;padding:1px 8px;background:var(--up);color:var(--ink);white-space:nowrap}
+.sw{flex:none;position:relative;width:46px;height:44px;border:0;background:none}
+.sw:before{content:"";position:absolute;inset:10px 1px;border-radius:12px;background:var(--up);border:1px solid var(--line)}
+.sw:after{content:"";position:absolute;top:14px;left:5px;width:16px;height:16px;border-radius:50%;background:var(--mut)}
+.sw[aria-checked=true]:before{background:var(--pri);border-color:var(--pri)}.sw[aria-checked=true]:after{left:25px;background:var(--on)}
+
+.draw{display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line);background:var(--bg);position:relative}
+.draw>header{flex:none;display:flex;align-items:center;gap:8px;padding:8px 8px 8px 18px;border-bottom:1px solid var(--line)}
+.draw>header h2{font-size:16px;font-weight:600;flex:1;overflow-wrap:anywhere}
+.body{flex:1;overflow:auto;padding:16px 18px 28px;display:flex;flex-direction:column}
+.draw>footer{flex:none;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;padding:10px 18px;border-top:1px solid var(--line);background:var(--bg)}
+.b{white-space:nowrap;min-height:44px;border-radius:7px;border:1px solid var(--line);background:var(--card);padding:0 14px;font-weight:500}
+.b.p{background:var(--pri);border-color:var(--pri);color:var(--on);font-weight:600}
+.b.sm{min-height:36px;padding:0 11px;font-size:14px}
+.x{flex:none;width:44px;height:44px;border:0;background:none;border-radius:7px;color:var(--mut);display:grid;place-items:center}
+.x:hover{background:var(--up);color:var(--ink)}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+.types{display:grid;gap:8px;margin-bottom:18px;border:0;padding:0;margin-inline:0}
+.types label{position:relative;display:flex;gap:10px;border:1px solid var(--line);border-radius:10px;padding:9px 12px;background:var(--card);cursor:pointer}
+.types input{accent-color:var(--pri);width:18px;height:18px;margin:2px 0 0;flex:none}
+.types label:has(:checked){border-color:var(--pri);background:var(--tint)}
+.types label:has(:focus-visible){outline:2px solid var(--pri);outline-offset:2px}
+
+/* the three blocks */
+.blk{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:12px}
+.blk.first{border-color:var(--pri)}
+.blk h3{font-size:17px;line-height:1.3;font-weight:600}
+.hd{display:flex;align-items:flex-start;gap:8px;justify-content:space-between}
+.on{font-size:14px;color:var(--mut);display:block}
+.on em{font-style:normal;color:var(--pt);font-weight:600}
+.tag{display:inline-flex;align-items:center;font-size:13px;font-weight:600;color:var(--pt);white-space:nowrap;margin:0 -8px 0 0}
+.cond{border-left:2px solid var(--pri);margin-left:22px;padding:14px 0 16px 16px;display:grid;gap:14px}
+.cond h3{font-size:15px;font-weight:600;line-height:1.3}
+.lab{display:flex;align-items:center;font-size:13px;font-weight:500;color:var(--mut);margin-bottom:2px;min-height:26px}
+.ln{display:flex;align-items:flex-start;gap:6px;border-top:1px solid var(--line);padding:8px 0 6px}
+.hd+.ls{margin-top:10px}
+.ls .x{margin:-6px -6px -6px 0}
+.cond .ln{border:1px solid var(--pri);background:var(--tint);border-radius:8px;padding:8px 10px;margin-bottom:6px}
+.or{display:block;font-size:13px;color:var(--mut)}
+.ev{font-weight:600;display:flex;gap:6px;align-items:center}.ev svg{width:14px;height:14px;color:var(--mut)}
+.note{display:block;font-size:13px;color:var(--pt)}
+.add{width:100%;min-height:44px;border:1px dashed color-mix(in srgb,var(--mut) 60%,transparent);border-radius:8px;background:none;color:var(--mut);text-align:left;padding:0 12px}
+.add.more{width:auto;margin-bottom:-6px;border:0;padding:0 8px 0 0;color:var(--pt);font-weight:500;font-size:14px}
+.add.need{border-color:var(--bad);color:var(--bad)}
+.err{color:var(--bad);font-size:13px;margin-top:4px;display:block}
+.pair{font-size:13px;color:var(--mut);display:block;overflow-wrap:anywhere}.pair b{color:var(--ink);font-weight:500}
+.warnline{color:var(--warn);font-size:13px;display:block}
+.pick{border:1px solid var(--pri);border-radius:8px;overflow:hidden;background:var(--bg)}
+.pick input{width:100%;height:44px;border:0;border-bottom:1px solid var(--line);background:none;padding:0 12px;font-size:16px;outline-offset:-2px}
+.pick ul{max-height:290px;overflow:auto}
+.pick li button{display:flex;width:100%;gap:8px;align-items:center;text-align:left;border:0;background:none;padding:8px 12px;min-height:44px}
+.pick li button:disabled{opacity:.6;cursor:default}
+.pick li button:hover,.pick li button:focus-visible{background:var(--tint);outline-offset:-2px}
+.pick .s{overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical}
+.pick .foot{font-size:13px;color:var(--mut);padding:8px 12px;border-top:1px solid var(--line)}
+.win{display:flex;gap:8px}.win input,.win select{height:44px;border:1px solid var(--line);border-radius:7px;background:var(--card);padding:0 10px;font-size:16px}.win input{width:76px}
+
+.exn{display:none}.body.exon .exn{display:block}
+.ex{position:relative}
+.ex textarea{display:block;width:100%;min-height:46px;field-sizing:content;resize:vertical;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:10px 12px;font:16px/1.5 "JetBrains Mono",ui-monospace,Menlo,monospace;font-size:max(14px,min(16px,1em))}
+.ex textarea::placeholder{color:var(--mut);opacity:.85}
+.ex.bad textarea{border-color:var(--bad)}
+.sug{position:absolute;z-index:5;left:0;right:0;top:calc(100% + 4px);background:var(--card);border:1px solid var(--pri);border-radius:8px;max-height:280px;overflow:auto;box-shadow:0 12px 28px #0006}
+.sug li{padding:7px 12px;cursor:pointer;border-top:1px solid var(--line)}.sug li:first-child{border:0}
+.sug li.g{cursor:default;font-size:13px;color:var(--mut);padding:5px 12px;background:var(--up)}
+.sug li[aria-selected=true]{background:var(--tint)}
+.sug code{display:block;overflow-wrap:anywhere}
+.chk{display:flex;flex-wrap:wrap;gap:2px 16px;margin-top:6px;font-size:14px}
+.chk li{display:flex;gap:5px;align-items:center;color:var(--ok)}.chk li.no{color:var(--bad);font-weight:500}.chk li.idle{color:var(--mut)}
+.chk svg{width:16px;height:16px}
+
+.prev{margin-top:20px}.prev h3,.nm h3{font-size:15px;font-weight:600}
+.prev .list{margin-top:8px}.prev .list>li{padding-block:7px}
+.sum{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+.sum .pill.up{background:var(--tint);color:var(--pt);font-weight:600}
+.sub{font-size:13px;color:var(--mut);margin-top:12px;display:flex;align-items:center;min-height:26px}
+.off .t{font-weight:500}.off{opacity:.9}
+.al{border-radius:8px;padding:10px 12px;font-size:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.al>span{flex:1 1 200px}
+.al.bad{background:var(--badbg);color:var(--bad)}.al.warn{background:var(--warnbg);color:var(--warn)}.al.info{background:var(--up)}
+.tick{display:flex;gap:10px;align-items:center;min-height:44px;cursor:pointer}.tick input{width:20px;height:20px;accent-color:var(--pri);flex:none}
+.sk{height:44px;border-radius:8px;margin-top:8px;background:var(--up);animation:pu 1s infinite alternate}@keyframes pu{to{opacity:.45}}
+.nm{margin-top:20px;border-top:1px solid var(--line);padding-top:10px}
+.nm input{width:100%;height:44px;border:1px solid var(--line);border-radius:7px;background:var(--card);padding:0 12px;font-size:16px;margin-bottom:6px}
+.pin{border:1px solid var(--pri);border-radius:8px;padding:8px 12px;display:flex;align-items:center;gap:8px;margin-top:8px;background:var(--tint)}
+
+.i{flex:none;width:30px;height:30px;margin:-4px 0;border:0;background:none;color:var(--mut);display:inline-grid;place-items:center;border-radius:50%;position:relative}
+.i:after{content:"";position:absolute;inset:-7px}
+.i svg{width:15px;height:15px}
+#tip{position:fixed;z-index:20;width:min(290px,calc(100vw - 24px));background:var(--ink);color:var(--bg);border-radius:8px;padding:9px 12px;font-size:14px;line-height:1.45;box-shadow:0 8px 24px #0005}
+#toast{position:fixed;z-index:15;left:50%;bottom:22px;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 28px);background:var(--ink);color:var(--bg);border-radius:9px;padding:6px 6px 6px 16px;display:flex;align-items:center;gap:12px}
+#toast button{min-height:40px;border:0;border-radius:6px;background:var(--pri);color:var(--on);font-weight:600;padding:0 12px;white-space:nowrap}
+.scrim{position:fixed;inset:0;z-index:10;background:#0009;display:grid;place-items:center;padding:16px}
+.dlg{background:var(--bg);border:1px solid var(--line);border-radius:12px;width:min(460px,100%);max-height:86vh;overflow:auto;padding:18px}
+.dlg h2{font-size:18px}.dlg .act{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin-bottom:18px}.facts dt{color:var(--mut);font-size:14px}.facts dd{margin:0;overflow-wrap:anywhere}
+
+/* the picture */
+.pic{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:12px 8px 10px;margin-bottom:14px;display:flex;flex-direction:column;align-items:center}
+.pic.sys{border-style:dashed;border-color:var(--mut)}
+.pic .cap{font-size:13px;color:var(--mut);text-align:center;margin-top:7px;padding:0 6px}.pic .cap b{color:var(--ink);font-weight:600}
+.pic .fr{width:100%;display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--mut);padding:0 4px 8px 6px;min-height:36px}.pic .fr .b{font-size:13px;padding:0 10px}
+.nd.st{margin-right:5px;box-shadow:5px 5px 0 -1.5px var(--card),5px 5px 0 0 var(--line)}.nd .eg{font-style:italic}
+.onb{border:0;background:none;color:var(--pt);font-weight:600;padding:4px 2px;min-height:32px;display:inline-flex;align-items:center;gap:3px;text-align:left;text-decoration:underline dotted;text-underline-offset:4px;position:relative}.onb:after{content:"";position:absolute;inset:-6px}.onb svg{width:15px;height:15px}
+.hand{display:block;font-size:13px;color:var(--warn)}
+.tk{width:20px;color:var(--pt);display:grid}.pre{display:flex;align-items:center;justify-content:space-between;background:var(--up);border-radius:8px 8px 0 0;padding:5px 6px 5px 12px;font-size:14px}.pre code{overflow-wrap:anywhere}.pre+.ex textarea{border-radius:0 0 8px 8px}
+.nd{position:relative;border:1.5px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.25;overflow-wrap:break-word}
+.nd svg{color:var(--mut)}.nd:hover{border-color:var(--pri)}
+.nd.hit{border-color:var(--bad)}.nd.hit:after{content:"";position:absolute;top:-6px;right:-6px;width:12px;height:12px;border-radius:50%;background:#f0676b;border:2px solid var(--card)}
+.nd.q{border-style:dashed;background:none}
+.nd.top{display:flex;gap:9px;align-items:center;text-align:left;padding:7px 13px;min-height:50px;max-width:94%}.nd.top b{display:block;font-size:14px;font-weight:600}.nd.top span span{color:var(--mut);display:block}
+.tr{width:2px;height:11px;background:var(--pri)}.tr.d{position:relative}.tr.d:after{content:"";position:absolute;left:-4px;bottom:-1px;border:5px solid transparent;border-bottom:0;border-top-color:var(--pri)}
+.lk{border:1px solid var(--pri);border-radius:14px;background:var(--tint);color:var(--ink);font-size:13px;min-height:28px;padding:2px 12px}.lk b{font-weight:600}.lk.q{border-style:dashed;background:none;color:var(--mut)}
+.kids{display:flex;width:100%;justify-content:center}
+.kids li{flex:0 1 96px;padding:12px 4px 0;position:relative;display:flex}
+.kids li:before{content:"";position:absolute;top:0;left:calc(50% - 1px);height:12px;width:2px;background:var(--pri)}
+.kids li:after{content:"";position:absolute;top:0;left:0;right:0;height:2px;background:var(--pri)}
+.kids.c .nd:before{content:"";position:absolute;top:-8px;left:calc(50% - 5px);border:5px solid transparent;border-bottom:0;border-top:7px solid var(--pri)}.kids.c .out .nd:before{display:none}
+.nd.ev1{border-color:var(--pri)}
+.kids li.f:after{left:50%}.kids li.l:after{right:calc(50% - var(--x,0)*100%)}.kids li.out:after,.kids li.out:before{display:none}
+.kids .nd{width:100%;min-height:74px;padding:8px 3px 6px;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center}
+.kids .out .nd{border-style:dashed;opacity:.85}.kids small{font-size:13px;color:var(--mut)}.kids em{font-style:normal;color:var(--warn)}
+.exd{font-size:13px;color:var(--mut);display:block;margin-top:5px}.exd.w{color:var(--warn)}
+.nw{display:inline-block!important;font-weight:600;font-size:13px!important;color:var(--pt)!important;background:var(--tint);border-radius:5px;padding:0 7px;margin-left:6px}
+details.who{margin-top:6px}details.who summary{font-size:14px;font-weight:500}
+
+/* notes */
+.notes{flex:1;min-height:0;overflow:auto;font-size:16px}
+.band{padding:clamp(26px,4vw,48px) max(5vw,16px)}.band>*{max-width:1080px;margin-inline:auto}
+.band.alt{background:var(--card);border-block:1px solid var(--line)}
+.notes h1{font-size:clamp(28px,5vw,40px);line-height:1.1;letter-spacing:-.01em;max-width:22ch;margin-inline:auto;width:100%}
+.band>h1{max-width:1080px}.notes h2{font-size:23px;line-height:1.2;margin-bottom:14px}
+.lead{margin-top:12px!important}.lead,.notes p{text-wrap:pretty}.lead span{display:block;max-width:66ch}
+.flow{display:grid;grid-template-columns:minmax(0,1fr) 30px minmax(0,1.5fr) 30px minmax(0,1fr);align-items:stretch;margin-top:26px!important}
+.fb{border:2px solid var(--line);border-radius:12px;padding:14px;background:var(--card);display:flex;flex-direction:column;gap:4px;justify-content:center}
+.fb.m{border-color:var(--pri);background:var(--tint)}.fb b{font-size:17px}.fb span{font-size:14px;color:var(--mut)}
+.fb ol{display:grid;gap:5px;margin-top:6px}.fb ol li{background:var(--bg);border-radius:6px;padding:6px 10px;font-size:15px}
+.starts{display:grid;gap:10px}.ar{display:grid;place-items:center;color:var(--pt)}.ar svg{width:22px;height:22px}
+.nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 24px}
+.nums div{border-top:3px solid var(--pri);padding-top:8px}.nums strong{display:block;font-size:30px;line-height:1.15;font-weight:600}.nums s{color:var(--mut);text-decoration:none;font-weight:400}.nums span{font-size:14px;color:var(--mut)}
+.cases{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px}
+.cases button{display:flex!important;flex-direction:column;justify-content:flex-start;text-align:left;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:14px;display:block;font-size:15px}
+.cases button:hover{border-color:var(--pri)}.cases b{display:block;font-size:16px;margin-bottom:6px}.cases span{display:block;margin-top:4px}.cases i{font-style:normal;color:var(--pt);font-weight:600}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 48px}
+.dl{display:grid}.dl>li{border-top:1px solid var(--line);padding:11px 0}.dl b{display:block}.dl span{color:var(--mut);font-size:15px}
+.terms{counter-reset:n}.terms>li{counter-increment:n;position:relative;padding-left:40px}.terms>li:before{content:counter(n);position:absolute;left:0;top:11px;width:26px;height:26px;border-radius:50%;background:var(--pri);color:var(--on);display:grid;place-items:center;font-weight:600;font-size:14px}
+details summary:before{content:"+";color:var(--pt);font-size:22px;width:18px}details[open] summary:before{content:"–"}details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;gap:8px}
+.g{color:var(--warn)}
+@media(max-width:820px){
+ .app{grid-template-columns:minmax(0,1fr)}.app:not(.solo) .page{display:none}.draw{border:0}.page{padding:10px 14px 70px}.body{padding-inline:14px}.draw>footer{padding-inline:14px}
+ .strip select{order:3;flex:1 1 100%}.two{grid-template-columns:minmax(0,1fr)}.nums{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .flow{grid-template-columns:minmax(0,1fr)}.ar{height:30px}.ar svg{transform:rotate(90deg)}
+}
+@media(max-width:480px){.draw>footer .b{flex:1 1 auto}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;scroll-behavior:auto!important}}
+</style></head><body>
+<div class="strip"><b>Correlation rule form</b><select id="show" aria-label="Example or state to show"></select><div class="seg" role="group" aria-label="View"><button id="v-form" aria-pressed="true">Form</button><button id="v-notes" aria-pressed="false">Notes</button></div></div>
+<div class="app" id="app"><main class="page" id="page"></main><section class="draw" id="draw" aria-label="Panel"></section></div>
+<main class="notes" id="notes" hidden>
+<section class="band"><h1>A rule form that starts from the event that sets things off</h1>
+<p class="lead"><span>Top to bottom it reads as one sentence: if this happens, under these conditions, then any of these roll up under it. The cause is always the first block, and the relationship says which device is which, so nobody picks a side. A picture at the top draws the rule, with one example from your fleet.</span></p>
+<div class="flow" role="img" aria-label="Flow: start from an alarm or from the Correlation rules page, fill in one form with its preview, press Create and turn on, and end on the alarms page with one alarm and six under it.">
+<div class="starts"><div class="fb"><b>An alarm</b><span>Seven alarms for one dead PDU. New correlation rule fills in its event.</span></div><div class="fb"><b>Correlation rules</b><span>In the Catalog. New rule, or open one to change it.</span></div></div>
+<div class="ar"><svg viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></svg></div>
+<div class="fb m"><b>One form</b><ol><li>Type</li><li>Picture, following your picks</li><li>If this happens</li><li>Under these conditions</li><li>Then any of these roll up under it</li><li>Preview, updating as you go</li></ol></div>
+<div class="ar"><svg viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></svg></div>
+<div class="fb"><b>Alarms</b><span>One alarm with six under it. Done.</span></div></div></section>
+<section class="band alt"><h2>Built form against this one</h2><div class="nums">
+<div><strong><s>4 to</s> 2</strong><span>screens, from the rules list to a rule that is on</span></div>
+<div><strong><s>10 to</s> 7</strong><span>fields on the form, plus an optional pick in each “on” line. Time limit and name come filled in, and the description is behind Edit name</span></div>
+<div><strong><s>4 to</s> 1</strong><span>buttons after the last field: preview, create, switch, turn on</span></div>
+<div><strong><s>7 to</s> 1</strong><span>guesses for someone new. My count from the walk-through below, not a test with people</span></div></div></section>
+<section class="band"><h2>Device type and product: a pick in the “on” line, saved in the expression</h2><div class="two"><ul class="dl">
+<li><b>In the form</b><span>“On any platform” is now a pick. Leave it at any, or choose types, products or both. Any one of them counts. A type brings everything under it. The list shows only what has the relationship, with counts.</span></li>
+<li><b>Zoom and Teams</b><span>No pick needed. Manages already ties each platform to its own codecs, so Zoom going down never touches a Teams room. You’d pick Zoom only if one codec is managed by two platforms.</span></li>
+<li><b>A side about a system</b><span>The list offers system types, such as Huddle room. With events of both kinds on one side there’s no pick, and that takes two rules.</span></li></ul>
+<ul class="dl"><li><b>Where it’s saved</b><span>In the expression, as its first part. Event, relationship and time limit stay separate, because the server finds the candidates with those and checks the expression last. Event rules save their Instance pick the same way today.</span></li>
+<li><b>Why not an API field of its own</b><span>Then one fact could be set in two places that disagree. It would also need the table, API, CLI and preview to change, and the server would read the same type and product either way.</span></li>
+<li><b>After a hand edit</b><span>The form reads back only the exact shape it writes. Anything else stays in the expression, and the “on” line says it’s narrowed there. Nothing is lost or rewritten.</span></li>
+<li><b>I’d change my mind if</b><span>the rules list has to filter by type, or you want “wrong type” as a reason an alarm wasn’t rolled up.</span></li></ul></div></section>
+<section class="band alt"><h2>Words, all approved January 1, 2027</h2><ol class="dl terms">
+<li><b>If this happens, Under these conditions, Then any of these roll up under it, Then any of these are related</b><span>The block headings, from your messages. The line under each says where, such as “on any device it powers”.</span></li>
+<li><b>“Roll up” replaces “group”</b><span>In the form, the preview and the alarms page, so one word is used for it. The glossary’s caused alarm entry would change to match.</span></li>
+<li><b>Upstream and downstream leave the form</b><span>The picture doesn’t use them either. They stay in the glossary and in the expression, where you ruled on them today. The form says “a device it powers” instead, which is already in the connection catalog.</span></li>
+<li><b><code>event</code> and <code>related_event</code> swap places</b><span>Today <code>event</code> is the alarm that gets grouped, and <code>related_event</code> is its cause. Approved: <code>event</code> becomes the one that sets things off, and <code>related_event</code> what rolls up. This changes the API, the CLI and the shipped rules. They’re new since v0.3.0, so now is the cheap time. Three open tickets touch the same names.</span></li>
+<li><b>“Causes” in place of “Caused by” as the type. Approved January 1, 2027</b><span>The form is told from the trigger: this causes those. “Caused by” is told from the other end. It fits an alarm’s own page, where it stays. The API value becomes <code>causes</code> too, because with change 4 <code>event</code>, <code>caused_by</code>, <code>related_event</code> would say it backwards. Related to works from both ends and stays.</span></li>
+<li><b><code>component</code> goes in the path</b><span>A component’s facts read <code>event.component.type</code>, <code>event.component.product</code>, <code>event.component.value["battery-charge"]</code> and <code>event.component.has["battery-charge"]</code>. The same goes for <code>related_event</code>. These facts are all saved today, so it’s only a rename. <code>event.component.downstream.power</code> comes with the ticket being built now.</span></li>
+<li><b><code>event.name</code> says which event it was</b><span>Such as <code>"reachability-lost"</code>, as the form lists it. I wouldn’t use <code>event.type</code>: all 24 shipped event rules have the same event type, <code>rule-fired</code>. This one is new, and the alarm already knows its rule.</span></li>
+<li><b><code>event.component.types</code>: the type and the ones above it</b><span>Today an expression sees only the component’s own type, so <code>== "display"</code> misses an interactive display. This list makes <code>"display" in event.component.types</code> catch both. It’s the same reach as a slot’s accepted types.</span></li>
+<li><b><code>event.system.types</code>, for an event on a system</b><span>A room’s alarm has no component, so it reads its system. Nothing about a system is saved for a rule today. It’s only for an event on a system, because one component can be in several.</span></li>
+<li><b>New catalog words for Manages and Schedules</b><span>“A platform” and “a component or system it manages”. “A booking service” and “a system it schedules”.</span></li>
+<li><b>The glossary’s example for relationship</b><span>“Such as a PDU that powers a display, or a platform that manages a codec.” Today it only has the platform.</span></li></ol></section>
+<section class="band"><h2>Real cases, read from the form</h2><div class="cases" id="cases"></div></section>
+<section class="band alt"><h2>Who writes a rule, and what I expect they’d say</h2><div class="two">
+<ul class="dl"><li><b>Causes</b><span>“One PDU died and I got seven messages. Next time, send me one, and tell me it’s the PDU.”</span></li><li><b>Starts</b><span>On the alarms page, right after it happened.</span></li><li><b>Done when</b><span>The next time, it’s one alarm and one message.</span></li></ul>
+<ul class="dl"><li><b>Related to</b><span>“The picture drops right after someone changes the input. I want to see the two together, but keep both messages.”</span></li><li><b>Starts</b><span>On one alarm, or in the Catalog when they suspect a link.</span></li><li><b>Done when</b><span>Opening one event shows the other.</span></li></ul></div></section>
+<section class="band"><div class="two"><div><h2>Removed, and why</h2><ul class="dl">
+<li><b>Root alarm switch</b><span>It was set by the switch and shown on the box. Now the cause is always the first block.</span></li>
+<li><b>Upstream and Downstream headings</b><span>People had to translate them for every kind of cable.</span></li>
+<li><b>“Only on that port” checkbox</b><span>An event about a port already means the device on that port. The line says so.</span></li>
+<li><b>Outage only checkbox</b><span>Moves to the expression. A shipped rule’s setting shows on its event line.</span></li>
+<li><b>The sentence under the form</b><span>The form is the sentence.</span></li>
+<li><b>The line that explains event and related_event</b><span>Each block shows its own name while you use the expression.</span></li>
+<li><b>“Without the expression” counts</b><span>The preview lists what the expression leaves out, by name.</span></li>
+<li><b>Preview button and turn-on dialog for a new rule</b><span>The preview is already on the form, with the open alarms choice in it.</span></li></ul></div>
+<div><h2>Not solved yet</h2><ul class="dl">
+<li><b>Event names</b><span>A PDU that lost power shows as “Reachability lost”. Someone new has to know that. The list puts events that are open now first, which helps, but better labels would help more.</span></li>
+<li><b>“Upstream power lost” and “Upstream network lost”</b><span>Two shipped rules still say upstream in their names. I left them, because you settled that wording on Dec 31.</span></li>
+<li><b>A system as the cause</b><span>A Related to rule can start from a system. For a cause, no relationship starts from a system today, except membership, and a system’s own alarm already follows its members.</span></li><li><b>Related to has no preview</b><span>The server can’t list the links before the rule is on.</span></li></ul>
+<h2 style="margin-top:28px">New work for the builder</h2><ul class="dl">
+<li><b>Preview as you go</b><span>It runs after each pause in typing. I haven’t measured what that costs on a big fleet. If it’s slow, a Preview button comes back.</span></li>
+<li><b>The picture</b><span>It needs one real example from the fleet for the relationship you pick. With none, it shows the kinds of thing instead. Next steps through the others.</span></li>
+<li><b>Types above, in what an alarm saves</b><span>The alarm keeps its component’s type and product today. It would also keep the types above it. The list of picks with counts needs a read too.</span></li><li><b>A Network switch type</b><span>Omniglass ships Network device with no switch type under it. Only switches works once that type exists, or by product.</span></li><li><b>Outage as a word in the expression</b><span><code>event.alarm_effect</code> doesn’t exist yet. Until it does, keep the checkbox.</span></li>
+<li><b>Why nothing matches, and alarms left out by name</b><span>The server works this out for one alarm today, not for a preview.</span></li>
+<li><b>New rule from an alarm</b><span>The same form with one event filled in. It can come later.</span></li></ul></div></div></section>
+<section class="band alt"><details id="walk"><summary>Walk-through of the built form, with its guesses</summary><ol class="dl" id="steps"></ol></details></section>
+</main>
+<div id="tip" role="tooltip" hidden></div><div id="toast" role="status" hidden></div><div id="modal"></div>
+<script>
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
+const P={x:'M6 6l12 12M18 6L6 18',bell:'M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20h4',ok:'M5 12.5l4.5 4.5L19 7',i:'M12 11v6M12 7.5v.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',q:'M9.3 9.5a2.8 2.8 0 1 1 3.9 2.6c-.8.4-1.2.9-1.2 1.9M12 17v.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',dash:'M7 12h10',pen:'M4 20l1-4L16 5l3 3L8 19z',chev:'M6 9l6 6 6-6',plug:'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4',scr:'M3 5h18v11H3zM9 20h6M12 16v4',box:'M3 8h18v8H3zM7 12h.01M11 12h6',cloud:'M7 18a4 4 0 0 1-.5-8 6 6 0 0 1 11.3 1A3.6 3.6 0 0 1 17.5 18z',room:'M4 21V4h11v17M2 21h20M15 8h5v13M11.5 12.5v.01',cam:'M3 7h12v10H3zM15 11l6-3v8l-6-3'};
+const ic=n=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
+const TIPS={type:'Causes: the alarms it causes roll up under it, and people who can open it get one message. Related to: each event shows the other, and nothing is held back.',
+root:'The alarm that caused the others. People are told about it alone.',
+rel:'How two things in the fleet are joined, such as a PDU that powers a display, or a platform that manages a codec.',
+within:'Counted from the first event. It still counts if the first one is noticed up to 5 minutes late.',
+ex:'Anything else that must be true. Click in the field or type to see what it can read. This icon opens the expressions help page.',
+open:'Left unticked, the rule is for new alarms, and the open ones stay as they are.',
+week:'What the rule would have done to alarms that have cleared, by the relationships there were then.',
+saved:'A value is saved when an alarm opens, once a rule that is on reads it. These opened before that.',
+name:'The name people see. The API and CLI name follows it.',
+pin:'The alarm you came from.',pre:'From your picks above. It’s saved as the start of this expression, so change it there.',port:'If nothing else took the device down, the switch port itself may be at fault. Then both alarms stay.'};
+const tip=(k,c='i')=>`<button type="button" class="i" data-tip="${k}" aria-label="Help">${ic(c)}</button>`;
+/* ---- sample data ---- */
+const EV={reach:['Reachability lost','An endpoint stopped answering its reachability probe.'],agent:['Agent stale','A component’s management agent has not completed its heartbeat for more than five minutes.'],link:['Port link down','A switch port that a component is plugged into lost its link.',{port:1}],codec:['Codec not signed in','A codec reports that it is not signed in to its meeting platform.'],sched:['Scheduling not signed in','A system reports that its scheduling is not signed in.',{sys:1}],nosig:['No signal','A display has no signal on the input it is set to.'],fan:['Fan failed','A component reports that its own fan stopped.'],lamp:['Lamp out','A component reports its own lamp failed.'],batt:['Battery low','A component’s battery has less than a tenth of its charge left.'],rec:['Recorder failed','A capture appliance reports its recorder failed.'],input:['Input changed','Someone or something changed the input.',{no:1}],fw:['Firmware changed','A component’s firmware version changed.',{no:1}],call:['Call ended','A call ended on a component.',{no:1}]};
+const ev=k=>({k,n:EV[k][0],d:EV[k][1],...(EV[k][2]||{})});
+const REL={ac:['AC power','a power source','a device it powers'],audio:['Audio','an audio source','a device it sends audio to'],host:['Host','a host','a device running on it'],man:['Manages','a platform','a component or system it manages'],net:['Network','a network device','a device on its network'],port:['Network','a device','the switch port it is plugged into'],poe:['PoE','a PoE switch','a device it powers over PoE'],rs:['RS-232 control','a controller','a device it controls over RS-232'],sch:['Schedules','a booking service','a system it schedules'],video:['Video','a video source','a device it sends video to'],same:['Same system','any component or system','anything in the same system']};
+const CABLE=['ac','audio','net','poe','rs','video'];
+const TY={'power-device':['Power device'],pdu:['PDU','power-device'],'display-device':['Display device'],display:['Display','display-device'],'touch-panel':['Touch panel'],codec:['Codec'],amplifier:['Amplifier'],camera:['Camera'],dsp:['DSP'],recorder:['Recorder'],switcher:['Presentation switcher'],'network-device':['Network device'],'network-switch':['Network switch','network-device'],'access-point':['Access point','network-device'],service:['Service'],'ucc-service':['UCC service','service'],'booking-service':['Booking service','service'],collaboration:['Collaboration room'],huddle:['Huddle room','collaboration'],board:['Board room','collaboration']};
+const PR={pdu:['ferrite-pdu-8','Ferrite PDU 8'],display:['halden-75','Halden 75'],'touch-panel':['tern-10','Tern 10'],codec:['vela-c2','Vela C2'],amplifier:['oro-4','Oro 4'],camera:['osprey-ptz','Osprey PTZ'],dsp:['corvid-8','Corvid 8'],recorder:['lathe-r1','Lathe R1'],switcher:['junction-6','Junction 6'],'network-switch':['gantry-24','Gantry 24'],'access-point':['gantry-air','Gantry Air'],zoom:['zoom','Zoom'],teams:['microsoft-teams','Microsoft Teams'],book:['roomly','Roomly']};
+const ups=t=>t?[t,...ups(TY[t]?.[1])]:[];const PN=Object.fromEntries(Object.values(PR));
+const C={};const add=(id,n,type,sys,o={})=>C[id]={id,n,type,sys,p:(PR[id]||PR[type]||[''])[0],...o};
+add('pdu','Rack PDU 1','pdu','Boardroom');[['disp','display'],['codec','codec'],['amp','amplifier'],['panel','touch-panel'],['cam','camera']].forEach(([i,t])=>add(i,'Boardroom '+t.replace('-',' '),t,'Boardroom'));add('rec1','Boardroom recorder','recorder','Boardroom');add('bsw','Boardroom switch','network-switch','Boardroom');
+add('sw','Floor 2 switch','network-switch','Floor 2');[['d2','Room 204 display','display'],['dsp2','Room 204 DSP','dsp'],['c2','Room 206 codec','codec'],['p2','Room 206 touch panel','touch-panel']].forEach(a=>add(...a,a[1].slice(0,8)));
+add('zoom','Zoom','ucc-service','');add('teams','Microsoft Teams','ucc-service','');['401','402'].forEach(r=>add('t'+r,`Room ${r} codec`,'codec','Room '+r));add('ap','Lobby access point','access-point','Lobby');add('lob','Lobby touch panel','touch-panel','Lobby');['301','302','303'].forEach(r=>add('z'+r,`Room ${r} codec`,'codec','Room '+r));
+add('book','Scheduling platform','booking-service','');['3','4'].forEach(r=>add('h'+r,'Huddle '+r,'huddle','Huddle '+r,{isSys:1}));
+add('h3p','Huddle 3 panel','touch-panel','Huddle 3');add('swr','Room 110 switcher','switcher','Room 110');add('d110','Room 110 display','display','Room 110');
+add('pdu2','Rack PDU 2','pdu','Room 120');add('d120','Room 120 display','display','Room 120');add('c120','Room 120 codec','codec','Room 120');
+const J=[...['disp','codec','amp','panel','cam'].map(b=>['ac','pdu',b]),['ac','pdu2','d120'],['ac','pdu2','c120'],...['d2','dsp2','c2','p2'].map((b,i)=>['net','sw',b,'ge'+(i+1)]),['net','bsw','codec','ge3'],['net','bsw','disp','ge4'],['net','bsw','cam','ge5'],...['301','302','303'].map(r=>['man','zoom','z'+r]),['man','teams','t401'],['man','teams','t402'],['net','ap','lob','lan1'],['sch','book','h3'],['sch','book','h4'],['ac','pdu','rec1'],['video','swr','d110'],['video','codec','disp'],['audio','codec','amp'],['rs','panel','disp']];
+let n=0;const al=(c,e,t,o={})=>({id:++n,c,e,t,...o});
+const OPEN=[al('pdu','reach',2,{h:1}),...['disp','codec','amp','panel'].map(c=>al(c,'reach',3,{h:1,hc:1})),al('cam','reach',6,{h:1,hc:1,v:{'battery-charge':.8}}),al('bsw','link',3,{port:'ge3'}),al('bsw','link',3,{port:'ge4'}),al('sw','reach',20,{h:1}),...['d2','dsp2','c2','p2'].map(c=>al(c,'reach',21,{h:1})),al('zoom','reach',40,{h:1}),...['z301','z302','z303'].map(c=>al(c,'codec',42)),al('z302','fan',44),al('book','reach',60,{h:1}),al('h3','sched',62),al('h4','sched',63),al('d110','nosig',80),al('swr','input',79,{ev:1}),al('h3p','agent',63),al('rec1','rec',5),al('t401','codec',90),al('ap','reach',30,{h:1}),al('lob','reach',31,{h:1})];
+const WEEK=[al('pdu2','reach',1),al('d120','reach',2),al('c120','reach',2),al('zoom','reach',200),al('z301','codec',201),al('z303','codec',202),al('sw','reach',300),al('d2','reach',301),al('c2','reach',302)];
+const blank=()=>({type:'',a:[],r:[],lim:'10',unit:'m',ex:'',b:[],pa:[],pb:[],name:'',desc:'',lab:false});
+const BAT='!related_event.component.has["battery-charge"] || related_event.component.value["battery-charge"] < 0.1';
+const mk=(type,a,r,b,o={})=>({...blank(),type,a,r,b,...o});
+const CASES={pdu:['A PDU loses power',mk('c',['reach'],['ac'],['reach','rec'])],sw:['A switch goes down',mk('c',['reach'],['net'],['reach'])],zoom:['Zoom is down, with Teams in the same fleet',mk('c',['reach'],['man'],['codec'])],book:['A scheduling platform is down, and rooms say so',mk('c',['reach'],['sch'],['sched'])],rel:['Related to, in one system',mk('r',['input'],['same'],['nosig'],{lim:'2'})],onlysw:['Only network switches as the cause',mk('c',['reach'],['net'],['reach'],{pa:['t:network-switch']})],relsys:['Related to, starting from a system',mk('r',['sched'],['same'],['agent'])],port:['A dead device and its switch port',mk('c',['reach'],['port'],['link'])]};
+const STATES={none:'Empty form',alarm:'Start from an alarm',list:'Start from the Catalog',nomatch:'Nothing matches yet',badex:'Expression doesn’t compile',badbool:'Expression isn’t true or false',edit:'Change a rule that is on',wrong:'An alarm rolled up by mistake',ship:'A shipped rule',hand:'Type edited by hand in the expression',unsaved:'Values not saved yet',load:'Preview loading',fail:'Preview failed',evfail:'Events didn’t load'};
+let RULES,G,S,LAB='Causes';
+function seed(){RULES=[
+ {id:1,name:'Connected component down',on:0,ship:1,f:mk('c',['reach'],['port'],['link'],{out:1})},
+ {id:2,name:'Host down',on:1,ship:1,f:mk('c',['reach'],['host'],['reach'],{out:1})},
+ {id:3,name:'Upstream network lost',on:0,ship:1,f:mk('c',['reach'],['net'],['reach'],{out:1})},
+ {id:4,name:'Upstream power lost',on:0,ship:1,f:mk('c',['reach'],['ac'],['reach'],{out:1})}];G={};}
+/* ---- words made from the draft ---- */
+const or=a=>a.join(' or ');
+const low=t=>/^[A-Z]{2}/.test(t)?t:t[0].toLowerCase()+t.slice(1),an=t=>(/^([aeio]|[AEFHILMNORSX][A-Z])/.test(t)?'an ':'a ')+t;
+const pickW=k=>k[0]==='p'?PN[k.slice(2)]:an(low(TY[k.slice(2)][0]));
+const any=t=>t.replace(/^an? /,'any ');
+const src=(f,a)=>f.pa?.length?or(f.pa.map(pickW)):f.r.length?or([...new Set(f.r.map(k=>a?REL[k][1]:any(REL[k][1])))]):'any component';
+const dst=f=>f.pb?.length?or(f.pb.map(pickW)):f.r.length?or([...new Set(f.r.map(k=>any(REL[k][2])))]):'';
+const evs=a=>or(a.map(k=>EV[k][0]));
+const auto=f=>!f.a.length||!f.r.length?'':f.type==='r'?(f.b.length?`${evs(f.a)} and ${f.b.map(k=>EV[k][0].toLowerCase()).join(' or ')}`:''):`${evs(f.a)} on ${src(f,1)}`;
+const nameOf=f=>f.name||auto(f);
+/* ---- the expression: enough of the language to check and run it ---- */
+const FN={all:'every one in the list fits',any:'at least one in the list fits',none:'none in the list fits',count:'how many in the list fit'};
+const side=(k)=>[[k+'.name','Which event it was, such as "reachability-lost"','s'],[k+'.component.type','The type of the component it happened on','s'],[k+'.component.types','That type and the ones above it','sl'],[k+'.component.product','That component’s product','s'],[k+'.component.value["battery-charge"]','A value it had when the event happened','n'],[k+'.component.has["battery-charge"]','Whether it reported that value','b'],[k+'.component.downstream.power','Everything that component powers','l'],[k+'.component.downstream.network','Everything on its network','l'],[k+'.component.upstream.network','What gives it its network','l'],[k+'.system.types','Its system’s type and the ones above, for an event on a system','sl']];
+const NAMES=[...side('event'),...side('related_event'),['relationship.protocol','What the connection carries','s']];
+const onSys=k=>S.f[k].length&&S.f[k].every(x=>ev(x).sys);
+const EX1=()=>onSys('b')?['event.name == "reachability-lost"','only when that is what set it off']:['related_event.component.value["battery-charge"] < 0.1','only when its battery is nearly empty'];
+const exs=()=>[[EX1()[0],EX1()[1][0].toUpperCase()+EX1()[1].slice(1)],...(onSys('b')?[]:[[BAT,'Only things with no battery, or an empty one']]),...(S.f.r.includes('ac')?[['all(event.component.downstream.power, .down)','Only when everything it powers is down']]:[])];
+function parse(t){const T=[],re=/\s*(?:(\d+(?:\.\d+)?)|("[^"]*"|'[^']*')|(&&|\|\||==|!=|<=|>=|[<>!()[\].,])|([A-Za-z_]\w*))/y;let p=0;const bad=m=>{throw{m}};
+while(t.slice(p).trim()){re.lastIndex=p;const m=re.exec(t);if(!m)bad(t.slice(p).trim()[0]==='"'?'A quote is not closed.':t.slice(p).trim()[0]==='='?'Use == to compare.':`“${t.slice(p).trim()[0]}” can’t go here.`);T.push({k:m[1]?'n':m[2]?'s':m[3]?'o':'i',v:m[0].trim()});p=re.lastIndex}
+let i=0,inl=0;const is=(...v)=>T[i]&&T[i].k!=='s'&&v.includes(T[i].v),eat=v=>{if(!is(v))bad(T[i]?`Expected ${v} before ${T[i].v}.`:`It ends too soon. Expected ${v}.`);i++};
+const near=(w,L)=>L.find(x=>{const a=[...w],b=[...x];let d=0;for(const c of new Set([...a,...b]))d+=Math.abs(a.filter(y=>y===c).length-b.filter(y=>y===c).length);return d<=2});
+const bin=(nx,ops,ty)=>()=>{let l=nx();while(is(...ops)){const o=T[i++].v,r=nx();if(ty==='b'&&(l.y!=='b'||r.y!=='b'))bad(`Both sides of ${o} must be true or false.`);if(o==='in'){if(l.y!=='s'||r.y!=='sl')bad('in needs text on the left and a list of names on the right.')}else if(ty==='c'&&l.y!==r.y)bad(`It compares ${Y[l.y]} with ${Y[r.y]}.`);l={o,l,r,y:'b'}}return l};
+const Y={s:'text',n:'a number',b:'true or false',l:'a list',sl:'a list of names'};
+const un=()=>{if(is('!')){i++;const x=un();if(x.y!=='b')bad('! needs something true or false after it.');return{o:'!',l:x,y:'b'}}return at()};
+const at=()=>{const q=T[i++];if(!q)bad('It ends too soon.');if(q.k==='n')return{v:+q.v,y:'n'};if(q.k==='s')return{v:q.v.slice(1,-1),y:'s'};if(q.v==='('){const x=oo();eat(')');return x}if(q.v==='['){const v=[];while(T[i]?.k==='s'){v.push(T[i++].v.slice(1,-1));if(is(','))i++}eat(']');return{v,y:'sl'}}
+if(q.v==='.'&&inl){const f=T[i++];if(!['down','answers'].includes(f?.v))bad('In a list, use .down or .answers.');return{m:f.v,y:'b'}}
+if(q.k!=='i')bad(`${q.v} can’t go here.`);if(q.v==='true'||q.v==='false')return{v:q.v==='true',y:'b'};
+if(is('(')){if(!FN[q.v])bad(`There is no function ${q.v}().`);i++;const l=oo();if(l.y!=='l')bad(`${q.v}() needs a list, such as event.component.downstream.power.`);eat(',');inl++;const r=oo();inl--;eat(')');return{fn:q.v,l,r,y:q.v==='count'?'n':'b'}}
+const R=['event','related_event','relationship'];if(!R.includes(q.v)){const g=near(q.v,R);bad(`There is no name ${q.v}.`+(g?` Did you mean ${g}?`:''))}
+if(!is('.'))bad(`${q.v} needs a dot and a name, such as ${q.v==='relationship'?'relationship.protocol':q.v+'.component.type'}.`);i++;let f=T[i++]?.v;const path=[q.v];
+if(q.v==='relationship'){if(f!=='protocol')bad('relationship has protocol.');return{path:[q.v,f],y:'s'}}
+if(f==='name')return{path:[q.v,f],y:'s'};
+if(['type','product','value','has','downstream','upstream'].includes(f))bad(`For the component, write ${q.v}.component.${f}.`);
+if(f!=='component'&&f!=='system')bad(f?`${q.v} has no ${f}. It has name, component and system.`:`${q.v} needs a name after the dot.`);
+const own=f,pre=q.v+'.'+f;eat('.');f=T[i++]?.v;if(f==='types')return{path:[q.v,own,f],y:'sl'};if(own==='system'){if(f!=='type')bad(`${pre} has type and types.`);return{path:[q.v,own,f],y:'s'}}
+if(f==='type'||f==='product')return{path:[q.v,own,f],y:'s'};if(f==='value'||f==='has'){if(!is('['))bad(`${pre}.${f} needs a value’s name, such as ["battery-charge"].`);i++;const k=T[i++];if(k?.k!=='s')bad('Put the value’s name in quotes.');eat(']');return{path:[q.v,own,f,k.v.slice(1,-1)],y:f==='has'?'b':'n'}}
+if(f==='upstream'||f==='downstream'){eat('.');const c=T[i++]?.v;if(!['power','network','video'].includes(c))bad(`After ${f}, use power, network or video.`);return{path:[q.v,own,f,c],y:'l'}}
+bad(f?`${pre} has no ${f}.`:`${pre} needs a name after the dot.`)};
+const cmp=bin(un,['==','!=','<=','>=','<','>','in'],'c'),an=bin(cmp,['&&'],'b'),oo=bin(an,['||'],'b');const r=oo();if(T[i])bad(`${T[i].v} can’t go here.`);return r}
+function check(t){if(!t.trim())return{};try{const x=parse(t);return x.y==='b'?{ok:1,x}:{comp:1,bad:`It returns ${({s:'text',n:'a number',l:'a list',sl:'a list'})[x.y]}. Compare it with something, such as ${x.y==='s'?'== "display"':x.y==='n'?'< 0.1':x.y==='sl'?'"codec" in …':'all(…, .down)'}.`}}catch(e){if(!e.m)throw e;return{err:e.m}}}
+const isDown=c=>OPEN.some(a=>a.c===c&&a.e==='reach');
+function run(x,env,it){const g=y=>run(y,env,it);if('v'in x)return x.v;if(x.m)return x.m==='down'?isDown(it):!isDown(it);if(x.fn){const L=g(x.l),k=L.filter(c=>run(x.r,env,c)).length;return{all:L.length>0&&k===L.length,any:k>0,none:!k,count:k}[x.fn]}
+if(x.path){const[s,w,f,k]=x.path;if(s==='relationship')return env.r;const a=env[s],c=C[a.c];if(w==='name')return EV[a.e][0].toLowerCase().replace(/ /g,'-');if(w==='system'){if(!c.isSys)throw{m:'missing'};return f==='types'?ups(c.type):c.type}if(c.isSys)throw{m:'missing'};if(f==='types')return ups(c.type);if(f==='type')return c.type;if(f==='product')return c.p;if(f==='has')return!!a.v&&k in a.v;if(f==='value'){if(!a.v||!(k in a.v))throw{m:'missing'};return a.v[k]}const K={power:'ac',network:'net',video:'video'}[k];return J.filter(j=>j[0]===K&&j[f==='downstream'?1:2]===c.id).map(j=>j[f==='downstream'?2:1])}
+if(x.o==='!')return!g(x.l);const l=g(x.l);if(x.o==='&&')return l&&g(x.r);if(x.o==='||')return l||g(x.r);const r=g(x.r);if(x.o==='in')return r.includes(l);return{'==':l===r,'!=':l!==r,'<':l<r,'>':l>r,'<=':l<=r,'>=':l>=r}[x.o]}
+/* A pick in an "on" line is the first part of the one saved expression. */
+const clause=(f,k)=>{const n=k==='a'?'event':'related_event',L=(f['p'+k]||[]).map(x=>x[0]==='p'?`${n}.component.product == "${x.slice(2)}"`:`"${x.slice(2)}" in ${n}.${x[0]==='s'?'system':'component'}.types`);return L.length>1?`(${L.join(' || ')})`:L[0]||''};
+const full=f=>[clause(f,'a'),clause(f,'b'),f.ex.trim()&&(clause(f,'a')||clause(f,'b'))&&f.ex.includes('||')?`(${f.ex.trim()})`:f.ex.trim()].filter(Boolean).join(' && ');
+const kind=(f,k)=>{const L=f[k],n=L.filter(x=>EV[x][2]?.sys).length;return L.length?n===L.length?'s':n?'mix':'t':k==='b'&&f.r.includes('sch')?'s':'t'};
+const tidy=f=>{for(const k of['a','b']){const q=kind(f,k);f['p'+k]=f['p'+k].filter(x=>q==='s'?x[0]==='s':q==='t'&&x[0]!=='s')}};
+/* ---- matching ---- */
+const mins=f=>+f.lim*(f.unit==='h'?60:1);
+const pairsOf=k=>k==='port'?J.filter(j=>j[0]==='net').map(j=>['port',j[2],j[1],j[3]]):k==='same'?[]:J.filter(j=>j[0]===k);
+function match(f,L){const ck=check(full(f)),out=[],left=[];for(const x of L){if(!f.b.includes(x.e))continue;let hit,no;for(const k of f.r)for(const p of pairsOf(k)){if(p[2]!==x.c)continue;for(const y of L){if(y.c!==p[1]||!f.a.includes(y.e)||y===x)continue;const d=x.t-y.t;if(d>mins(f)||d<-5)continue;if(EV[y.e][2]?.port&&y.port!==p[3])continue;if(k==='port'&&(!y.hc||x.port!==p[3]))continue;
+let ok=true;if(ck.x)try{ok=run(ck.x,{event:y,related_event:x,r:REL[k][0]})}catch{ok=false}if(ok)hit=y;else no=y}}if(hit)out.push({x,y:hit});else if(no)left.push({x,y:no})}return{out,left}}
+/* ---- screens ---- */
+const nowOpen=k=>OPEN.filter(a=>a.e===k&&!a.ev).length;
+const nm=a=>C[a.c].n,sayA=a=>EV[a.e][0]+(a.port?` on ${a.port}`:'');
+function page(){const A=S.tab==='alarms';let h=`<div class="tabs" role="tablist"><button role="tab" aria-selected="${A}" data-a="tab" data-v="alarms">Alarms</button><button role="tab" aria-selected="${!A}" data-a="tab" data-v="rules">Correlation rules</button></div>`;
+if(A){const L=OPEN.filter(a=>!a.ev),top=L.filter(a=>!G[a.id]);h+=`<div class="rowhead"><span class="s">${top.length} open${L.length-top.length?`, ${L.length-top.length} rolled up`:''}. Sample data.</span></div><ul class="list">`+top.map(a=>{const kids=L.filter(x=>G[x.id]?.to===a.id);return row(a,kids.length?`<span class="pill">${kids.length} rolled up</span>`:'')+kids.map(k=>row(k,'','kid')).join('')}).join('')+'</ul>'}
+else h+=`<div class="rowhead"><span class="s">${RULES.length} rules. Sample data.</span><button class="b p" data-a="new">New rule</button></div><ul class="list">`+RULES.map(r=>`<li${r.fresh?' class="new"':''}><button class="linkrow" data-a="rule" data-v="${r.id}"><span class="t">${esc(r.name)}</span><span class="s">${esc(evs(r.f.a))} → ${esc(evs(r.f.b))}, ${esc(or(r.f.r.map(k=>REL[k][0])))}${r.f.pa?.length?', '+esc(src(r.f)):''}</span><span class="s">${r.f.type==='c'?LAB:'Related to'}${r.ship?', official':''}</span></button><button class="sw" role="switch" aria-checked="${!!r.on}" aria-label="${esc(r.name)} on" data-a="switch" data-v="${r.id}"></button></li>`).join('')+'</ul>';
+$('page').innerHTML=h;$('app').classList.toggle('solo',!S.draw)}
+const row=(a,x='',c='')=>`<li class="${c}"><span class="dot ${a.h?'h':''}"></span><button class="linkrow" data-a="alarm" data-v="${a.id}"><span class="t">${esc(nm(a))}</span><span class="s">${esc(sayA(a))}</span></button>${x}</li>`;
+const shell=(t,b,f='')=>`<header><h2>${esc(t)}</h2><button class="x" data-a="close" aria-label="Close">${ic('x')}</button></header><div class="body" id="body">${b}</div>${f?`<footer>${f}</footer>`:''}`;
+function alarmPanel(){const a=OPEN.find(x=>x.id===S.alarm),g=G[a.id],r=g&&RULES.find(x=>x.id===g.rule),to=g&&OPEN.find(x=>x.id===g.to);
+return shell(nm(a),`<dl class="facts"><dt>Event</dt><dd>${esc(sayA(a))}</dd><dt>System</dt><dd>${esc(C[a.c].sys||'None')}</dd>${g?`<dt>Caused by</dt><dd>${esc(nm(to))}, ${esc(sayA(to))}</dd><dt>Through</dt><dd>${esc(r.name)}</dd>`:'<dt>Caused by</dt><dd>Nothing. It stands alone.</dd>'}</dl><div>${g?`<button class="b p" data-a="fix">Change this rule</button>`:`<button class="b p" data-a="from">New correlation rule</button>`}</div>`)}
+/* the form */
+function problem(f,side,k){const e=ev(k);if(e.no&&f.type==='c')return'It opens no alarm, so it can’t roll up.';if(side==='a'&&e.sys&&f.type==='c')return'It’s about a system, and no relationship starts from a system yet.';if(side==='a'&&e.sys&&f.r.length&&!f.r.includes('same'))return'It’s about a system. Pick Same system.';if(side==='b'&&f.r.includes('port')&&!e.port)return'It isn’t about a port.';if(side==='b'&&f.r.includes('sch')&&!e.sys)return'It isn’t about a system.';if(side==='b'&&e.sys&&f.r.length&&!f.r.some(r=>['man','sch','same'].includes(r)))return'It’s about a system, and this relationship joins components.';return''}
+function lineNote(f,side,k){const e=ev(k);if(side==='a'&&f.out)return'Outage only';if(side==='a'&&f.r.includes('port'))return'Only if something else took it down first, such as a PDU'+tip('port');if(side==='a'&&e.port&&f.r.length)return'Only the device on that port';return''}
+function evBlock(side){const f=S.f,L=f[side],A=side==='a',ro=S.ro,miss=S.tried&&!L.length;
+const h=A?'If this happens':f.type==='c'?'Then any of these roll up under it':'Then any of these are related';
+const w=A?src(f):dst(f),K=kind(f,side),can=!ro&&w&&K!=='mix',pk='p'+side;
+const hand=!ro&&!f[pk].length&&new RegExp('(^|[^_\\w])'+(A?'event':'related_event')+'\\.component\\.(types?|product)\\b').test(f.ex);
+const place=!w?'Pick the relationship first':can?`on <button type="button" class="onb" id="on-${side}" data-a="pick" data-v="${pk}" aria-expanded="${S.pick===pk}">${esc(w)}${ic('chev')}</button>${hand?'<span class="hand">Narrowed in the expression</span>':''}`:`on <em>${esc(w)}</em>`;
+return`<section id="blk-${side}" class="blk ${A&&f.type==='c'?'first':''}" aria-label="${h}"><div class="hd"><div><h3>${h}</h3><span class="on">${place}</span></div>${A&&f.type==='c'&&!f.r.includes('port')?`<span class="tag">root alarm${tip('root')}</span>`:''}</div>
+${S.pick===pk?onPicker(side):''}<ul class="ls">${L.map((k,i)=>{const p=problem(f,side,k),nt=lineNote(f,side,k);return`<li class="ln"><div class="grow">${i?'<span class="or">or</span>':''}<span class="ev">${esc(EV[k][0])}${ev(k).no?'':ic('bell')}</span>${nt?`<span class="note">${nt}</span>`:`<span class="s">${esc(EV[k][1])}</span>`}${p?`<span class="err">${p}</span>`:''}</div>${ro?'':`<button class="x" data-a="del" data-s="${side}" data-v="${k}" aria-label="Remove ${esc(EV[k][0])}">${ic('x')}</button>`}</li>`}).join('')}</ul>
+${ro?'':S.pick===side?picker(side):`<button id="add-${side}" class="add ${miss?'need':''} ${L.length?'more':''}" data-a="pick" data-v="${side}" style="margin-top:${L.length?0:10}px">${L.length?'+ Or another event':'Pick an event'}</button>${miss?'<span class="err">Pick at least one event.</span>':''}`}
+<span class="s exn">In the expression: <code>${A?'event':'related_event'}</code></span></section>`}
+function opts(side){const f=S.f,q=(S.q||'').toLowerCase();if(side==='r'){const has=f.r.length;return Object.keys(REL).filter(k=>!f.r.includes(k)&&(k!=='same'||f.type==='r')&&(!has||CABLE.includes(k))).map(k=>({k,n:REL[k][0],d:REL[k][2],c:k==='same'?'':pairsOf(k).length?`${pairsOf(k).length} joined`:'none yet'})).filter(o=>(o.n+o.d).toLowerCase().includes(q))}
+return Object.keys(EV).map(ev).filter(e=>!f[side].includes(e.k)&&!problem(f,side,e.k)&&(e.n+e.d).toLowerCase().includes(q)).map(e=>({...e,c:nowOpen(e.k)?`${nowOpen(e.k)} open`:'',o:nowOpen(e.k)})).sort((a,b)=>b.o-a.o||a.n.localeCompare(b.n))}
+function onOpts(side){const f=S.f,q=(S.q||'').toLowerCase(),K=kind(f,side),A=side==='a',sel=f['p'+side];let ids=f.r.length&&!f.r.includes('same')?[...new Set(f.r.flatMap(pairsOf).map(x=>x[A?1:2]))]:Object.keys(C);ids=ids.filter(i=>K==='s'?C[i].isSys:!C[i].isSys);const t={},p={};
+for(const i of ids){for(const u of ups(C[i].type))t[u]=(t[u]||0)+1;if(K!=='s'&&C[i].p)(p[C[i].p]=p[C[i].p]||[]).push(i)}
+const sy=K==='s'?'s:':'t:',cov=u=>ups(TY[u][1]).some(v=>sel.includes(sy+v)),hit=(n,d)=>(n+d).toLowerCase().includes(q),out=[];
+const walk=(u,l)=>{const ch=Object.keys(t).filter(v=>TY[v][1]===u).sort((a,b)=>t[b]-t[a]),d=(K==='s'?'System type':'Type')+(Object.values(TY).some(v=>v[1]===u)?', and everything under it':'');if(hit(TY[u][0],d))out.push({k:sy+u,n:TY[u][0],d,c:t[u],l,cv:cov(u)});ch.forEach(v=>walk(v,l+1))};
+Object.keys(t).filter(u=>!TY[u][1]||!t[TY[u][1]]).sort((a,b)=>t[b]-t[a]).forEach(u=>walk(u,0));
+for(const x in p)if(hit(PN[x],'Product'))out.push({k:'p:'+x,n:PN[x],d:'Product',c:p[x].length,l:0,cv:p[x].every(i=>ups(C[i].type).some(u=>sel.includes('t:'+u)))});
+return out}
+const onRows=side=>{const f=S.f,sel=f['p'+side],A=side==='a',all=f.r.length?or([...new Set(f.r.map(k=>any(REL[k][A?1:2])))]):'any component';return(S.q?'':`<li><button data-a="onany" data-s="${side}" aria-pressed="${!sel.length}"><span class="tk">${sel.length?'':ic('ok')}</span><span class="grow"><span class="ev">${esc(all[0].toUpperCase()+all.slice(1))}</span></span></button></li>`)+(onOpts(side).map(o=>`<li><button data-a="on" data-s="${side}" data-v="${o.k}" aria-pressed="${sel.includes(o.k)||o.cv}" ${o.cv?'disabled':''} style="padding-left:${12+o.l*20}px"><span class="tk">${sel.includes(o.k)||o.cv?ic('ok'):''}</span><span class="grow"><span class="ev">${esc(o.n)}</span><span class="s">${o.d}</span></span><span class="pill">${o.c}</span></button></li>`).join('')||'<li class="foot">No match.</li>')};
+const onPicker=side=>`<div class="pick" style="margin-top:10px"><input id="q" placeholder="Search types${kind(S.f,side)==='s'?'':' and products'}" aria-label="Search" value="${esc(S.q||'')}" autocomplete="off"><ul id="opts">${onRows(side)}</ul><p class="foot" style="display:flex;justify-content:flex-end"><button class="b sm" data-a="pick" data-v="">Done</button></p></div>`;
+function picker(side){if(S.show==='evfail'&&side!=='r')return`<div class="al bad" style="margin-top:10px" role="alert"><span>The events didn’t load.</span><button class="b sm" data-a="evretry">Try again</button></div>`;
+return`<div class="pick" style="margin-top:10px"><input id="q" placeholder="${side==='r'?'Search relationships':'Search events'}" aria-label="Search" value="${esc(S.q||'')}" autocomplete="off"><ul id="opts">${optRows(side)}</ul>${side!=='r'&&S.f.type==='c'?'<p class="foot">Showing events that open an alarm.</p>':''}</div>`}
+const optRows=side=>opts(side).map(o=>`<li><button data-a="choose" data-s="${side}" data-v="${o.k}"><span class="grow"><span class="ev">${esc(o.n)}${side!=='r'&&!o.no?ic('bell'):''}</span><span class="s">${esc(o.d)}</span></span>${o.c?`<span class="pill">${o.c}</span>`:''}</button></li>`).join('')||'<li class="foot">No match.</li>';
+function relField(){const f=S.f,ro=S.ro,more=f.r.length&&f.r.every(k=>CABLE.includes(k)),miss=S.tried&&!f.r.length;
+const ps=f.r.flatMap(pairsOf);
+return`<div><span class="lab">Relationship${tip('rel')}</span>${f.r.map(k=>`<div class="ln"><div class="grow"><span class="ev">${REL[k][0]}</span><span class="s">${REL[k][2]}</span></div>${ro?'':`<button class="x" style="margin:-4px -6px -4px 0" data-a="del" data-s="r" data-v="${k}" aria-label="Remove ${REL[k][0]}">${ic('x')}</button>`}</div>`).join('')}
+${ps.length?'':f.r.length&&!f.r.includes('same')?'<span class="warnline">Nothing in your fleet has this relationship yet.</span>':''}
+${ro?'':S.pick==='r'?picker('r'):!f.r.length?`<button id="add-r" class="add ${miss?'need':''}" data-a="pick" data-v="r">Pick a relationship</button>${miss?'<span class="err">Pick a relationship.</span>':''}`:more?`<button id="add-r" class="add more" data-a="pick" data-v="r">+ Or another relationship</button>`:''}</div>`}
+function form(){const f=S.f,ro=S.ro,r=S.rule;
+const ty=(v,t,s)=>`<label><input type="radio" name="type" value="${v}" ${f.type===v?'checked':''} ${ro?'disabled':''}><span><span class="t">${t}</span><span class="s">${s}</span></span></label>`;
+let h=`<fieldset class="types"><legend class="lab">Type${tip('type')}</legend>${ty('c',LAB,'One alarm, the rest roll up under it. One message.')}${ty('r','Related to','Each shows the other. Each sends its own message.')}${S.tried&&!f.type?'<span class="err">Pick a type.</span>':''}</fieldset>`;
+if(f.type){h+='<div class="pic" id="pic" role="group" aria-label="Picture of the rule"></div>';const tw=!r&&!S.copy&&!f.pa.length&&!f.pb.length&&RULES.find(x=>x.ship&&x.f.type===f.type&&!f.ex.trim()&&''+x.f.a===''+f.a&&''+x.f.b===''+f.b&&''+x.f.r===''+f.r);
+h+=evBlock('a')+`<section class="cond" id="blk-r" aria-label="Under these conditions"><h3>Under these conditions</h3>${relField()}
+<div><span class="lab">Within${tip('within')}</span>${ro?`${f.lim} ${f.unit==='h'?'hours':'minutes'}`:`<div class="win"><input id="lim" inputmode="numeric" aria-label="Within" value="${esc(f.lim)}"><select id="unit" aria-label="Unit"><option value="m" ${f.unit==='m'?'selected':''}>minutes</option><option value="h" ${f.unit==='h'?'selected':''}>hours</option></select></div>${+f.lim>0?'':'<span class="err">Enter 1 or more.</span>'}`}</div>
+${ro?'':`<div><span class="lab">Expression, optional${tip('ex','q')}</span>${clause(f,'a')||clause(f,'b')?`<div class="pre"><code>${esc([clause(f,'a'),clause(f,'b')].filter(Boolean).join(' && '))}${' &&'}</code>${tip('pre')}</div>`:''}<div class="ex" id="ex"><textarea id="expr" rows="2" spellcheck="false" autocapitalize="off" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="sug" aria-label="Expression" placeholder="${esc(EX1()[0])}">${esc(f.ex)}</textarea><ul class="sug" id="sug" role="listbox" hidden></ul></div><div id="chk"></div></div>`}</section>`+evBlock('b');
+if(tw)h+=`<div class="al info" style="margin-top:14px"><span><b>${esc(tw.name)}</b> already does this. It ships with Omniglass and is ${tw.on?'on':'off'}.</span><button class="b sm" data-a="rule" data-v="${tw.id}">Open it</button></div>`;
+if(!ro)h+=`<section class="prev" aria-label="Preview" aria-live="polite" id="prev"></section>`;
+if(S.copy)h+=`<label class="tick" style="margin-top:12px"><input type="checkbox" id="offorig" checked><span>Turn off ${esc(S.copy.name)} too</span></label>`;
+if(!ro)h+=`<section class="nm" id="nm">${nameBox()}</section>`}
+const ft=ro?`<button class="b p" data-a="copy">Copy</button>`:r?`<button class="b p" data-a="save">Save changes</button>`:`<button class="b" data-a="create" data-v="0">Create, keep off</button><button class="b p" data-a="create" data-v="1">Create and turn on</button>`;
+return shell(ro?r.name:r?`Edit ${r.name}`:S.copy?`Copy ${S.copy.name}`:'New correlation rule',h,f.type?ft:'')}
+function nameBox(){const f=S.f;return f.lab?`<label class="lab" for="name">Name${tip('name')}</label><input id="name" value="${esc(nameOf(f))}"><label class="lab" for="desc">Description</label><input id="desc" value="${esc(f.desc)}">`:`<div class="hd" style="align-items:center"><div><span class="lab">Name${tip('name')}</span><span>${esc(nameOf(f)||'Fills in from the rule')}</span></div><button class="b sm" data-a="rename">Edit name</button></div>`}
+function checks(){const e=$('chk');if(!e)return;const f=S.f,c=check(f.ex);$('ex').classList.toggle('bad',!!(c.err||c.bad));$('body').classList.toggle('exon',!!f.ex.trim()||document.activeElement?.id==='expr');if(!f.ex.trim()){e.innerHTML=`<span class="exd">Example: ${EX1()[1]}</span>`;return}const same=c.ok&&['a','b'].map(k=>{const n=k==='a'?'event':'related_event',has=new RegExp('(^|[^_\\w])'+n+'\\.component\\.(types?|product)\\b').test(f.ex);if(!has||kind(f,k)==='s')return'';const m=lift(easy(f.ex));return f['p'+k].length?`<span class="exd w">This also narrows “on ${esc(k==='a'?src(f):dst(f))}”. Both must be true.</span>`:m&&m[k].length?`<div class="al info" style="margin-top:8px"><span>This belongs in the “on” line.</span><button class="b sm" data-a="mvup">Move it there</button></div>`:''}).find(Boolean);const lost=c.ok&&['a','b'].map(k=>{const n=k==='a'?'event':'related_event',has=w=>new RegExp('(^|[^_\\w])'+n+'\\.'+w).test(f.ex);return!f[k].length?'':onSys(k)&&has('component')?`${n} is on a system here, so it has no component.`:!f[k].some(x=>ev(x).sys)&&has('system')?`${n} is on a component here. Use ${n}.component.`:''}).find(Boolean);
+const li=(s,t)=>`<li class="${s}">${ic(s==='no'?'x':s==='idle'?'dash':'ok')}${t}</li>`;
+e.innerHTML=`<ul class="chk">${li(c.err?'no':'','Compiles')}${li(c.err?'idle':c.bad?'no':'','Returns true or false')}</ul>${c.err||c.bad?`<span class="err" role="status">${esc(c.err||c.bad)}</span>`:lost?`<span class="exd w" role="status">${esc(lost)}</span>`:same||''}`}
+const ready=f=>f.type&&f.a.length&&f.r.length&&f.b.length&&+f.lim>0&&![...f.a].some(k=>problem(f,'a',k))&&![...f.b].some(k=>problem(f,'b',k));
+let tm;function preview(now){clearTimeout(tm);pic();const e=$('prev');if(!e)return;const f=S.f,c=check(f.ex),H='<h3>Preview</h3>';
+if(!ready(f)){e.innerHTML=S.pin?H+pinRow(null):'';return}
+if(f.type==='r'){e.innerHTML=H+'<p class="s" style="font-size:14px">No alarm rolls up or is held back. Links show once the rule is on.</p>';return}
+if(c.err||c.bad){e.innerHTML=H+'<p class="s" style="font-size:14px">Fix the expression to see what rolls up.</p>';return}
+if(S.show==='fail'){e.innerHTML=H+'<div class="al bad" role="alert" style="margin-top:8px"><span>The preview didn’t load. Your rule is still here.</span><button class="b sm" data-a="retry">Try again</button></div>';return}
+if(!now){e.innerHTML=H+'<p class="s">Checking alarms…</p><div class="sk"></div><div class="sk"></div>';if(S.show!=='load')tm=setTimeout(()=>preview(1),420);return}
+e.innerHTML=H+result()}
+function pinRow(m){if(!S.pin)return'';const a=OPEN.find(x=>x.id===S.pin),on=m&&m.out.some(o=>o.x.id===a.id);return`<div class="pin"><span class="grow"><span class="t">${esc(nm(a))}</span><span class="s">The alarm you came from</span></span><span class="pill">${!m?'…':on?'rolls up':'stands alone'}</span></div>`}
+function diff(f,was){const m=match(f,OPEN),o=was?match(was,OPEN):{out:[]};const inn=m.out.filter(x=>!o.out.some(y=>y.x===x.x)),apart=o.out.filter(x=>!m.out.some(y=>y.x===x.x));return{m,inn,apart}}
+function result(){const f=S.f,was=S.rule?.on?S.rule.f:null,{m,inn,apart}=diff(f,was),w=match(f,WEEK),K=S.show==='unsaved';let h=pinRow(m);
+if(K)return h+`<div class="al warn" style="margin-top:8px"><span>${m.out.length+m.left.length} alarms not checked. Their battery charge wasn’t saved.</span>${tip('saved')}</div><p class="s" style="font-size:14px;margin-top:8px">Turn it on, and new alarms save the value. You can preview again after that.</p>`;
+const show=was?inn:m.out,tot=show.length+(was?apart.length:0);
+if(!tot&&!m.left.length){if(was)return h+'<p class="s" style="font-size:14px;margin-top:6px">No change to open alarms.</p>'+week(w);
+const hasA=OPEN.filter(a=>f.a.includes(a.e)).length,hasB=OPEN.filter(a=>f.b.includes(a.e)).length,ps=f.r.flatMap(pairsOf).length;
+const why=!hasA?`No open ${evs(f.a)} alarm.`:!hasB?`No open ${evs(f.b)} alarm.`:!ps?`Nothing is joined by ${or(f.r.map(k=>REL[k][0]))}.`:f.r.includes('port')?'No device that is down has a port with its link down.':`No two of them are joined by ${or(f.r.map(k=>REL[k][0]))} and ${f.lim} ${f.unit==='h'?'hours':'minutes'} apart or less.`;
+return h+`<div class="al info" style="margin-top:8px"><span><b>No open alarm matches yet.</b><br>${esc(why)}</span></div>`+week(w)}
+h+=`<div class="sum">${show.length?`<span class="pill up">${show.length} would roll up</span>`:''}${was&&apart.length?`<span class="pill">${apart.length} would stand alone</span>`:''}${!was&&m.left.length?`<span class="pill">${m.left.length} left out</span>`:''}</div><details class="who" ${was?'open':''}><summary>Show names</summary><ul class="list">`;
+const roots=[...new Set(show.map(o=>o.y))];h+=roots.map(y=>`<li><span class="dot h"></span><span class="grow"><span class="t">${esc(nm(y))}</span><span class="s">${esc(sayA(y))}</span></span><span class="tag" style="margin:0">${y.hc?'under Rack PDU 1':'root alarm'}</span></li>`+show.filter(o=>o.y===y).map(o=>`<li class="kid"><span class="grow"><span class="t">${esc(nm(o.x))}</span><span class="s">${esc(sayA(o.x))}</span></span></li>`).join('')).join('');
+h+=(was?apart:m.left).map(o=>`<li class="off"><span class="dot"></span><span class="grow"><span class="t">${esc(nm(o.x))}</span><span class="s">${was?'Stands alone. Notifies AV on-call':'Stands alone. The expression is false for it'}</span></span></li>`).join('')+'</ul></details>';
+if(tot)h+=`<label class="tick"><input type="checkbox" id="inc" ${S.inc?'checked':''}><span>Include ${tot===1?'this open alarm':`these ${tot} open alarms`}</span>${tip('open')}</label>`;
+return h+week(w)}
+const week=w=>`<span class="sub">Last 7 days: ${w.out.length?w.out.length+' would have rolled up':'none'}${tip('week')}</span>`;
+function draw(keep){const b=$('body'),y=keep&&b?b.scrollTop:0,id=document.activeElement?.id;$('draw').innerHTML=!S.draw?'':S.draw==='alarm'?alarmPanel():form();$('draw').hidden=!S.draw;if($('body'))$('body').scrollTop=y;if(S.draw==='form'){checks();preview()}if(keep&&id)$(id)?.focus({preventScroll:true})}
+const all=k=>{page();draw(k)};
+const open=(o)=>{Object.assign(S,{draw:'form',ro:0,rule:null,copy:null,pin:0,tried:0,pick:'',q:'',inc:0},o);all()};
+/* ---- suggestions ---- */
+let SG=[],si=-1;
+function word(){const t=$('expr'),l=t.value.slice(0,t.selectionStart),m=/[A-Za-z_][\w.]*(?:\["?[\w-]*)?$/.exec(l);return m?m[0]:''}
+function suggest(){const t=$('expr'),w=word(),q=w.toLowerCase(),empty=!t.value.trim();let L=[];
+const N=NAMES.filter(x=>q?x[0].toLowerCase().includes(q)&&x[0].toLowerCase()!==q:true).sort((a,b)=>b[0].startsWith(q)-a[0].startsWith(q));
+if(empty)L=[['g','Examples'],...exs().map(x=>['x',...x]),['g','Names'],...N.map(x=>['n',...x])];
+else if(q)L=[...N.map(x=>['n',...x]),...Object.entries(FN).filter(([k])=>k.startsWith(q)&&k!==q).map(([k,d])=>['f',k+'(',d])];
+else if(/(&&|\|\||\(|!|,)\s*$/.test(t.value.slice(0,t.selectionStart)))L=N.map(x=>['n',...x]);
+SG=L;si=-1;const e=$('sug');e.hidden=!L.length;t.setAttribute('aria-expanded',!!L.length);e.innerHTML=L.map((x,i)=>x[0]==='g'?`<li class="g" role="presentation">${x[1]}</li>`:`<li role="option" id="o${i}" aria-selected="false" data-a="sug" data-v="${i}">${x[0]==='x'?`<span class="t">${esc(x[2])}</span><code class="s">${esc(x[1])}</code>`:`<code>${esc(x[1])}</code><span class="s">${esc(x[2])}</span>`}</li>`).join('');e.scrollTop=0}
+function mark(d){const k=SG.map((x,i)=>x[0]==='g'?-1:i).filter(i=>i>=0);if(!k.length)return;const p=k.indexOf(si);si=k[(p+d+k.length+(p<0&&d<0?1:0))%k.length];document.querySelectorAll('#sug [role=option]').forEach(o=>o.setAttribute('aria-selected',o.id==='o'+si));$('o'+si).scrollIntoView({block:'nearest'});$('expr').setAttribute('aria-activedescendant','o'+si)}
+const hideSug=()=>{const e=$('sug');if(e){e.hidden=true;$('expr').setAttribute('aria-expanded',false);si=-1}};
+function take(i){const t=$('expr'),x=SG[i],c=t.selectionStart,w=word();if(x[0]==='x'){t.value=x[1];t.setSelectionRange(x[1].length,x[1].length)}else{t.value=t.value.slice(0,c-w.length)+x[1]+t.value.slice(c);const p=c-w.length+x[1].length;t.setSelectionRange(p,p)}S.f.ex=t.value;t.focus();hideSug();checks();preview()}
+/* ---- the picture: what sets it off on top, what follows below, the relationship between ---- */
+const icoOf=c=>({pdu:'plug',display:'scr','touch-panel':'scr',camera:'cam',huddle:'room','ucc-service':'cloud','booking-service':'cloud'})[c?.type]||'box';
+const top_=(t,ico,name,e,o={})=>`<button type="button" class="nd top ${o.hit?'hit':o.ev?'ev1':''} ${o.q?'q':''} ${o.st?'st':''}" data-a="jump" data-v="${o.to||'a'}" aria-label="${esc(name+', '+e)}">${ic(ico)}<span><b>${esc(name)}</b>${e?`<span>${esc(e)}</span>`:''}${o.eg?`<span class="eg">such as ${esc(o.eg)}</span>`:''}</span></button>`;
+function pic(){const e=$('pic');if(!e)return;const f=S.f,c=f.type==='c',ck=check(f.ex),same=f.r.includes('same'),port=f.r.includes('port'),rel=or([...new Set(f.r.map(k=>REL[k][0]))]),lim=`${f.lim||'?'} ${f.unit==='h'?'h':'min'}`;
+let y,kids=[],nx=0,fr='',P_;const ix=n=>(S.exi||0)%n;
+const link=`<button type="button" class="lk ${rel?'':'q'}" data-a="jump" data-v="r">${rel?`<b>${esc(rel)}</b> within ${esc(lim)}`:'Relationship'}</button>`;
+const ps=f.r.flatMap(pairsOf);
+if(same){const Y=OPEN.filter(a=>f.a.includes(a.e)).filter(a=>!f.b.length||OPEN.some(x=>x!==a&&f.b.includes(x.e)&&C[x.c].sys===C[a.c].sys));nx=Y.length;y=Y.length?Y[ix(nx)]:null;const room=y?C[y.c].sys:'Room 110';fr=room;P_=y?C[y.c]:null;kids=Object.values(C).filter(x=>x.sys===room&&(f.b.length?OPEN.some(a=>a.c===x.id&&f.b.includes(a.e)):x!==P_)).map(x=>({c:x,hit:f.b.length}));}
+else if(ps.length){const m=S.show==='unsaved'||ck.err||ck.bad||!f.a.length||!f.b.length?{out:[],left:[]}:match({...f,lim:+f.lim||10},OPEN);const ys=[...new Set([...m.out,...m.left].map(o=>o.y))].sort((a,b)=>[...m.out,...m.left].filter(o=>o.y===b).length-[...m.out,...m.left].filter(o=>o.y===a).length);
+const ok=i=>!f.pa.length||f.pa.some(k=>k[0]==='p'?C[i].p===k.slice(2):ups(C[i].type).includes(k.slice(2)));
+const Q=[...new Set(ps.map(x=>x[1]))].filter(ok).sort((a,b)=>OPEN.some(o=>o.c===b&&f.a.includes(o.e))-OPEN.some(o=>o.c===a&&f.a.includes(o.e))),rest=port&&ys.length?[]:Q.filter(q=>!ys.some(o=>o.c===q));nx=ys.length+rest.length;
+if(ys.length&&ix(nx)<ys.length){y=ys[ix(nx)];P_=C[y.c];kids=[...m.out.filter(o=>o.y===y).map(o=>({c:C[o.x.c],hit:1,p:o.x.port,e:o.x.e})),...m.left.filter(o=>o.y===y).map(o=>({c:C[o.x.c],hit:1,out:1,e:o.x.e}))];const s2=kids.findIndex((k,i)=>i>1&&!k.out&&k.e!==kids[0].e);if(s2>0)kids.splice(1,0,...kids.splice(s2,1))}
+else{P_=nx?C[rest[ix(nx)-ys.length]]:null;if(P_){y=OPEN.find(a=>a.c===P_.id&&f.a.includes(a.e));kids=ps.filter(x=>x[1]===P_.id).map(x=>{const h=f.a.length&&!y&&OPEN.some(a=>a.c===x[2]&&f.b.includes(a.e)&&!EV[a.e][2]?.port);return{c:C[x[2]],p:x[0]==='port'?x[3]:'',hit:h,out:h}}).sort((a,b)=>!!a.out-!!b.out)}}}
+let h=nx?`<div class="fr"><span>Example${nx>1?` ${ix(nx)+1} of ${nx}`:''}${fr?', '+esc(fr):''}</span>${nx>1?`<button type="button" class="b sm" data-a="nextex">Next</button>`:''}</div>`:'';
+const role=src(f);
+if(port&&c)h+=top_('','plug','Something else','took it down first',{hit:!!y,eg:y?'Rack PDU 1':''})+'<span class="tr d"></span>';
+h+=top_('',P_?icoOf(P_):f.r.includes('ac')?'plug':f.r.some(k=>['man','sch'].includes(k))?'cloud':'box',role[0].toUpperCase()+role.slice(1),f.a.length?y?EV[y.e][0]:P_?'No alarm now':evs(f.a):'Pick an event',{hit:y&&!y.ev,ev:y?.ev,q:!P_,eg:P_?.n,st:nx>1});
+h+=`<span class="tr"></span>${link}<span class="tr"></span>`;
+const outs=kids.filter(k=>k.out),ins=kids.filter(k=>!k.out),max=4;let show=kids.length>max?[...ins.slice(0,max-1-Math.min(1,outs.length)),...(kids.length?[{n:0}]:[]),...outs.slice(0,1)]:kids;const shown=show.filter(k=>k.c).length;show=show.map(k=>k.n===0?{n:kids.length-shown}:k);
+if(!kids.length)show=f.r.length&&!ps.length||!f.r.length?[{},{},{}]:[{}];const joined=show.filter(k=>!k.out).length;
+h+=`<ul class="kids ${c?'c':''}">${show.map((k,i)=>`<li class="${i===0?'f':''} ${i===joined-1?'l':''} ${k.out?'out':''}" ${i===joined-1?`style="--x:${Math.max(0,(show.length-1)/2-i)}"`:''}><button type="button" class="nd ${k.hit?'hit':''} ${k.c||k.n?'':'q'}" data-a="jump" data-v="b" aria-label="${esc(k.c?k.c.n+(k.out?', stands alone':''):k.n?k.n+' more':'Not picked yet')}">${k.n?`<b style="font-size:17px;margin:auto">+${k.n}</b>`:ic(k.c?icoOf(k.c):'box')+(k.c?`<span>${esc(k.c.n)}${k.p?' '+k.p:''}${k.out?'<br><em>stands alone</em>':f.b.length>1&&k.e?`<br><small>${esc(EV[k.e][0])}</small>`:''}</span>`:'')}</button></li>`).join('')}</ul>`;
+h+=`<span class="cap">${f.b.length?`<b>${esc(evs(f.b))}</b>`:'Pick what '+(c?'rolls up':'is related')}${dst(f)?' on '+esc(dst(f)):''}</span>`;
+e.className='pic'+(fr?' sys':'');e.innerHTML=h}
+/* ---- doing things ---- */
+function toast(m,act){const e=$('toast');e.innerHTML=`<span>${esc(m)}</span><button data-a="${act?'see':'hush'}">${act||'OK'}</button>`;e.hidden=false;clearTimeout(e.t);e.t=setTimeout(()=>e.hidden=true,9000)}
+function group(r,inc){if(!inc)return;const{m}=diff(r.f,null);for(const k in G)if(G[k].rule===r.id)delete G[k];if(r.on&&r.f.type==='c')m.out.forEach(o=>G[o.x.id]={to:o.y.hc&&r.f.r.includes('port')?1:o.y.id,rule:r.id})}
+function bad(){const f=S.f,c=check(f.ex);S.tried=1;if(ready(f)&&!c.err&&!c.bad)return false;draw(1);const el=document.querySelector('.need,.ex.bad,.ln .err,.err');el?.scrollIntoView({block:'center'});(el?.matches('.ex')?$('expr'):el?.closest('button'))?.focus();return true}
+function create(on){if(bad())return;const f={...S.f},inc=S.inc&&on,id=Date.now(),c=S.copy&&$('offorig')?.checked;const r={id,name:nameOf(f),on,f,fresh:1};RULES.forEach(x=>x.fresh=0);RULES.unshift(r);if(c&&on)S.copy.on=0;group(r,inc);S.draw='';S.tab='rules';all();toast(on?inc?'On. Open alarms rolled up.':'On for new alarms.':'Created. It’s off.',inc?'See alarms':'')}
+function dialog(r){const on=!r.on,L=r.f.type==='c'?match(r.f,OPEN).out.filter(o=>on||G[o.x.id]?.rule===r.id).length:0;$('modal').innerHTML=`<div class="scrim"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dt"><h2 id="dt">Turn ${on?'on':'off'} ${esc(r.name)}</h2><div class="sum" style="margin-top:12px"><span class="pill">${L} ${on?'would roll up':'would stand alone'}</span></div>${L?`<label class="tick"><input type="checkbox" id="dinc"><span>Include ${L===1?'this open alarm':`these ${L} open alarms`}</span>${tip('open')}</label>`:''}<div class="act"><button class="b" data-a="dno">Cancel</button><button class="b p" id="dyes" data-a="dyes" data-v="${r.id}">Turn ${on?'on':'off'}</button></div></div></div>`;$('dyes').focus()}
+const clone=f=>JSON.parse(JSON.stringify(f));
+/* Reads a pick back from a saved expression: only the shape the form itself writes. */
+function lift(t){const o={a:[],b:[]};t=t.trim();for(const k of['a','b']){const n=k==='a'?'event':'related_event',one=`(?:"[\\w-]+" in ${n}\\.(?:component|system)\\.types|${n}\\.component\\.product == "[\\w-]+")`,m=new RegExp(`^(${one}|\\(${one}(?: \\|\\| ${one})+\\))(?: && ([^]*)|$)`).exec(t);if(!m)continue;
+o[k]=m[1].replace(/^\(|\)$/g,'').split(' || ').map(x=>{const v=/"([\w-]+)"/.exec(x)[1];return(x.includes('.product')?'p:':x.includes('.system.')?'s:':'t:')+v});if(!o[k].every(x=>x[0]==='p'?PN[x.slice(2)]:TY[x.slice(2)]))return null;t=m[2]||''}
+const w=/^\(([^()]*(?:\([^()]*\)[^()]*)*)\)$/.exec(t);return{...o,ex:w&&(o.a.length||o.b.length)?w[1]:t}}
+const easy=t=>t.replace(/^(event|related_event)\.component\.type == ("[\w-]+")/,'$2 in $1.component.types');
+const onDraw=()=>{const y=$('opts').scrollTop;draw(1);$('opts').scrollTop=y};
+const ACT={tab(v){S.tab=v;S.draw='';all()},new(){open({f:blank()})},jump(v){const e=$('blk-'+v);e.scrollIntoView({block:'start',behavior:'smooth'});(e.querySelector('.add')||e.querySelector('button'))?.focus({preventScroll:true})},close(){S.draw='';all()},alarm(v){S.draw='alarm';S.alarm=+v;all()},
+from(){const a=OPEN.find(x=>x.id===S.alarm);open({f:{...blank(),type:'c',b:[a.e]},pin:a.id})},
+fix(){const r=RULES.find(x=>x.id===G[S.alarm].rule);open({f:{...clone(r.f),name:r.name},rule:r,pin:S.alarm})},
+rule(v){const r=RULES.find(x=>x.id===+v);open({f:{...clone(r.f),name:r.name},rule:r,ro:r.ship})},
+copy(){const r=S.rule,f=clone(r.f);f.name=r.name+' copy';open({f,copy:r})},
+on(v,k){const L=S.f['p'+k],i=L.indexOf(v);i<0?L.push(v):L.splice(i,1);if(v[0]!=='p'&&i<0){const u=v.slice(2);S.f['p'+k]=L.filter(x=>x===v||!(x[0]==='p'?Object.values(C).filter(c=>c.p===x.slice(2)).every(c=>ups(c.type).includes(u)):ups(x.slice(2)).includes(u)))}onDraw()},onany(v,k){S.f['p'+k]=[];onDraw()},mvup(){const o=lift(easy(S.f.ex));S.f.pa=S.f.pa.length?S.f.pa:o.a;S.f.pb=S.f.pb.length?S.f.pb:o.b;S.f.ex=o.ex;draw(1)},nextex(){S.exi=(S.exi||0)+1;pic()},
+pick(v){v=S.pick===v?'':v;S.pick=v;S.q='';draw(1);if(!v)return;document.querySelector('.pick')?.scrollIntoView({block:'nearest'});if(matchMedia('(hover:hover)').matches)$('q')?.focus({preventScroll:true})},
+choose(v,s){S.f[s].push(v);tidy(S.f);S.pick='';draw(1);$('add-'+s)?.focus({preventScroll:true})},
+del(v,s){S.f[s]=S.f[s].filter(k=>k!==v);if(s==='a')delete S.f.out;tidy(S.f);draw(1)},
+rename(){S.f.lab=true;$('nm').innerHTML=nameBox();$('name').focus()},
+retry(){S.show='';preview()},evretry(){S.show='';draw(1)},
+sug(v){take(+v)},create(v){create(+v)},
+save(){if(bad())return;const r=S.rule,inc=S.inc;r.f={...S.f};if(S.f.name)r.name=S.f.name;r.fresh=1;group(r,inc);S.draw='';S.tab=S.pin?'alarms':'rules';all();toast(inc?'Saved. Open alarms updated.':'Saved for new alarms.',inc&&!S.pin?'See alarms':'')},
+switch(v){dialog(RULES.find(x=>x.id===+v))},dno(){$('modal').innerHTML=''},dyes(v){const r=RULES.find(x=>x.id===+v),inc=$('dinc')?.checked;r.on=r.on?0:1;if(inc)r.on?group(r,1):Object.keys(G).forEach(k=>G[k].rule===r.id&&delete G[k]);$('modal').innerHTML='';all();toast(r.on?'On.':'Off.',inc?'See alarms':'')},
+see(){S.tab='alarms';S.draw='';$('toast').hidden=true;all()},hush(){$('toast').hidden=true},
+lab(v){LAB=v;document.querySelectorAll('[data-a=lab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));if($('page').innerHTML)page();draw(1)},case(v){$('show').value=v;go(v);view('form')}};
+document.addEventListener('click',e=>{const t=e.target.closest('[data-tip]');if(t){e.preventDefault();showTip(t,1);return}$('tip').hidden=true;if(!e.target.closest('#ex'))hideSug();const b=e.target.closest('[data-a]');if(b)ACT[b.dataset.a]?.(b.dataset.v,b.dataset.s)});
+let held;function showTip(b,hold){const p=$('tip');if(hold&&held===b&&!p.hidden&&p.h){p.hidden=true;return}p.h=hold;held=b;p.textContent=TIPS[b.dataset.tip];p.hidden=false;const r=b.getBoundingClientRect(),w=p.offsetWidth;p.style.left=Math.max(12,Math.min(innerWidth-w-12,r.left+r.width/2-w/2))+'px';p.style.top=(r.bottom+p.offsetHeight+10>innerHeight?r.top-p.offsetHeight-6:r.bottom+6)+'px'}
+document.addEventListener('pointerover',e=>{if(e.pointerType!=='mouse')return;const t=e.target.closest?.('[data-tip]');if(t)showTip(t);else if(!$('tip').h)$('tip').hidden=true});
+document.addEventListener('focusin',e=>{if(e.target.id==='expr'){suggest();checks()}if(e.target.matches?.('[data-tip]:focus-visible'))showTip(e.target)});
+document.addEventListener('scroll',()=>$('tip').hidden=true,true);
+document.addEventListener('mousedown',e=>{if(e.target.closest('#sug'))e.preventDefault()});
+document.addEventListener('input',e=>{const i=e.target.id,v=e.target.value;if(i==='expr'){S.f.ex=v;suggest();checks();preview()}else if(i==='lim'){S.f.lim=v.replace(/\D/g,'');if(v!==S.f.lim)e.target.value=S.f.lim;preview()}else if(i==='q'){S.q=v;$('opts').innerHTML=S.pick[0]==='p'?onRows(S.pick[1]):optRows(S.pick)}else if(i==='name')S.f.name=v;else if(i==='desc')S.f.desc=v});
+document.addEventListener('change',e=>{const i=e.target.id;if(e.target.name==='type'){S.f.type=e.target.value;if(S.f.type==='c')S.f.r=S.f.r.filter(k=>k!=='same');else if(!S.f.r.length)S.f.r=['same'];draw(1)}else if(i==='unit'){S.f.unit=e.target.value;preview()}else if(i==='inc')S.inc=e.target.checked;else if(i==='show'){go(e.target.value);view('form')}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('tip').hidden=true;if($('modal').innerHTML)return ACT.dno();if(S.pick){const p=S.pick;S.pick='';draw(1);$('add-'+p)?.focus();return}}
+if(e.target.id!=='expr')return;const o=!$('sug').hidden;if(e.key==='ArrowDown'||e.key==='ArrowUp'){if(o){e.preventDefault();mark(e.key==='ArrowDown'?1:-1)}}else if(e.key==='Enter'&&o&&si>=0){e.preventDefault();take(si)}else if(e.key==='Escape'||e.key==='Tab')hideSug();else if(e.key===' '&&e.ctrlKey){e.preventDefault();suggest()}});
+/* ---- jumping to a case or a state ---- */
+function go(v){seed();S={tab:'rules',draw:'',f:blank(),show:v};$('toast').hidden=true;$('modal').innerHTML='';const live=(f,name)=>{const r={id:9,name,on:1,f};RULES.unshift(r);group(r,1);return r};
+const p=()=>clone(CASES.pdu[1]);
+if(CASES[v])open({f:clone(CASES[v][1])});
+else if(v==='alarm'){S.tab='alarms';S.draw='alarm';S.alarm=2;all()}else if(v==='list')all();
+else if(v==='nomatch')open({f:mk('c',['reach'],['video'],['lamp'])});
+else if(v==='badex')open({f:{...p(),ex:'relatd_event.component.type == "display"'}});
+else if(v==='badbool')open({f:{...p(),ex:'related_event.component.type'}});
+else if(v==='edit'){const r=live(p(),'Rack power lost');open({f:{...clone(r.f),ex:BAT,name:r.name},rule:r})}
+else if(v==='wrong'){live(p(),'Rack power lost');S.tab='alarms';S.draw='alarm';S.alarm=6;all()}
+else if(v==='hand')open({f:mk('c',['reach'],['net'],['reach'],{ex:'event.component.product != "gantry-air"'})});
+else if(v==='ship')open({f:clone(RULES[3].f),rule:RULES[3],ro:1});
+else if(v==='unsaved')open({f:{...p(),ex:BAT}});
+else if(v==='load'||v==='fail')open({f:p()});
+else if(v==='evfail')open({f:{...blank(),type:'c'},pick:'a'});
+else open({f:blank()})}
+function view(v){const N=v==='notes';$('notes').hidden=!N;$('app').hidden=N;$('v-form').setAttribute('aria-pressed',!N);$('v-notes').setAttribute('aria-pressed',N);try{history.replaceState(null,'','#'+v)}catch{}}
+$('v-form').onclick=()=>view('form');$('v-notes').onclick=()=>view('notes');addEventListener('hashchange',()=>view(location.hash==='#notes'?'notes':'form'));
+$('show').innerHTML=`<optgroup label="Real cases">${Object.entries(CASES).map(([k,c])=>`<option value="${k}">${c[0]}</option>`).join('')}</optgroup><optgroup label="Starts and states">${Object.entries(STATES).map(([k,c])=>`<option value="${k}">${c}</option>`).join('')}</optgroup>`;
+$('cases').innerHTML=Object.entries(CASES).slice(0,7).map(([k,[t,f]])=>`<button data-a="case" data-v="${k}"><b>${t}</b><span>If <i>${evs(f.a)}</i> happens on ${src(f)},</span><span>${REL[f.r[0]][0]}, within ${f.lim} minutes,</span><span>then <i>${evs(f.b)}</i> on ${dst(f)} ${f.type==='c'?'rolls up under it':'is related to it'}.</span></button>`).join('');
+$('steps').innerHTML=[['Correlation rules','Presses New correlation rule.','That this page is where seven messages become one.',1],['Form, type','Picks Caused by.','Whether “root alarm” is the PDU.',1],['Form, Upstream box','Adds Reachability lost.','Is the PDU upstream? Is a PDU with no power “Reachability lost”?',2],['Form, relationship','Picks AC power, leaves 10 minutes.','Nothing. This step is clear.',0],['Form, root alarm','Leaves the switch on Upstream.','What the switch changes, since the box already says root alarm.',1],['Form, Downstream box','Adds Reachability lost again.','That the same event goes in both boxes, for two different devices.',1],['Form, expression','Skips it.','What the example, event.product == related_event.product, is for.',1],['Form, preview and name','Presses Preview, types a label, presses Create rule.','What to call it.',0],['The new rule','Finds that it’s off, and presses the switch.','Nothing, once they read the small line.',0],['Turn on dialog','Reads the same preview again, and presses Turn on.','Nothing.',0]].map(s=>`<li><b>${s[0]}</b>${s[1]}<br><span class="${s[3]?'g':''}">${s[3]?(s[3]>1?'2 guesses: ':'Guess: '):'Has to know: '}${esc(s[2])}</span></li>`).join('')+'<li><b>In the new form</b><span class="g">One guess is left: that a PDU with no power shows as Reachability lost.</span></li>';
+const start=d=>{go('pdu');if(d?.f){Object.assign(S,{f:d.f});$('show').value=d.show;draw()}view(location.hash==='#notes'?'notes':'form')};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({f:S.f,show:$('show').value}));hot?.ready?hot.ready(start):start(hot?.data);
+}
+</script></body></html>
