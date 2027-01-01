@@ -102,7 +102,10 @@ export const PROTOCOLS: { name: string; label: string }[] = [
   ...Object.entries(PROTOCOL_LABELS).map(([name, label]) => ({ name, label })),
   ...("host" in PROTOCOL_LABELS ? [] : [{ name: "host", label: "Host" }]),
 ];
-export const protocolWord = (p: string): string => PROTOCOLS.find((x) => x.name === p)?.label ?? p;
+export function protocolWord(p: string): string {
+  const known = PROTOCOLS.find((x) => x.name === p);
+  return known ? known.label : p;
+}
 
 export const EFFECTS = [
   { value: "", label: "Any" },

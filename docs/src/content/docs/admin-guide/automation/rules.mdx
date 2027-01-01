@@ -664,15 +664,38 @@ so the alarms are grouped and whoever can open the cause is told once
 ([a parent's outage explains its dependents' alarms](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
 One list serves the whole platform. Some rules ship
 ([what each one says](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)),
-and you can switch each off:
+and you can switch each off.
+
+**Catalog, under Actions: Correlation rules** (with `rule:read`) lists them. A row names its two events by
+the [event rules](#event-rules-and-severity) that raise them, with the value each one reads small under the
+name. **Where** says which side the cause is on:
+
+- **Upstream:** something it depends on.
+- **Downstream:** something that depends on it.
+
+**New correlation rule** asks for the same facts: the event, what caused it, the side, what the connection
+between the two components carries, and the longest time between the events. **Preview** shows what the
+rule would group before you save it. A new rule is saved off.
+
+**A switch shows what it would do first.** Turning a rule on or off, saving a change and deleting a rule
+each open a preview, and nothing changes until you confirm there. The change is for new alarms. Tick
+**Include the open alarms** to apply it to the ones already open.
+
+A shipped rule is read-only. **Copy** starts your own rule from it. When you turn the copy on, **Turn off
+... too** is ticked, so the original and the copy change in one step. Someone who can read rules but not
+write them sees the list and no controls.
+
+The same work from the CLI:
 
 ```bash
 omniglass correlation-rule list
 omniglass correlation-rule update builtin/upstream-power-lost --enabled=false
 ```
 
-A shipped rule takes no other change. To change what one says, switch it off and create your own copy with
-the change. To add a rule, name both events by the value they read, what the connection between the two components carries, and the longest time between the events:
+A shipped rule takes no other change. To change what one says, create your own copy with the change.
+`--copy-of upstream-power-lost` on the create records which rule it came from, and `--turn-off-original`
+on the update that switches your copy on switches the original off with it. To add a rule from the CLI,
+name both events by the value they read:
 
 ```bash
 omniglass correlation-rule create --name network-lost --label "Network lost" \
@@ -796,12 +819,14 @@ omniglass correlation-rule update battery-ran-out --enabled=false
 
 That is for new alarms. To let go of the alarms it has already grouped, include the open alarms too.
 
-To learn why an alarm was grouped, or why not, ask for its
-correlation: `omniglass component alarm correlation display-1 <alarm-id>`.
+To learn why an alarm was grouped, open it. **Caused by** names the alarm and the rule. An open alarm that
+stands alone has **Why not grouped**, which lists each rule about its event and the first thing that did not
+fit. From the CLI: `omniglass component alarm correlation display-1 <alarm-id>`.
+
+An event rule's page lists the correlation rules that name the value it reads.
 
 ## Limits today
 
-- **Correlation rules are written outside the console.** There is no page for them, so use the CLI or the API. Tracked in [#3759](https://github.com/hyperscaleav/omniglass/issues/3759).
 - **A correlation rule's preview lists component alarms only.** A system's own alarm follows the alarms of its members, so it can move too, and the preview does not list it. Tracked in [#4480](https://github.com/hyperscaleav/omniglass/issues/4480).
 - **A preview cannot see a host link that was removed.** Host links keep no history, so an alarm that cleared before the link went may read as standing alone. The preview says when a rule uses them. Tracked in [#3635](https://github.com/hyperscaleav/omniglass/issues/3635).
 - **Trend rules are written outside the console.** The console drawer does not edit a sample window, so a trend rule is written from the CLI or the API. Tracked in [#2315](https://github.com/hyperscaleav/omniglass/issues/2315).

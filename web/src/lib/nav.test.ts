@@ -395,6 +395,7 @@ describe("Catalog single entry", () => {
       "/severity-levels": ["severity_level", "read"],
       "/schedules": ["schedule", "read"],
       "/notifications": ["notification_type", "read"],
+      "/correlation-rules": ["rule", "read"],
       "/action-rules": ["rule", "read"],
       "/notification-targets": ["notification_target", "read"],
       "/templates": ["template", "read"],

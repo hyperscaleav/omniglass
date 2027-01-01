@@ -80,8 +80,6 @@ export const CORRELATION_HINTS = {
   copyOf: "The shipped rule this one was copied from. Switching this on offers to switch that one off.",
 } as const;
 
-const LIST_POLL_MS = 10_000;
-
 // Pending is a change waiting in the dialog.
 type Pending = {
   rule: CorrelationRule;
@@ -150,7 +148,7 @@ function RuleSwitch(p: { rule: CorrelationRule; hideLabel?: boolean }): JSX.Elem
 
 export default function CorrelationRules(): JSX.Element {
   const me = useMe();
-  const rules = useRead(correlationRulesQuery, undefined, { refetchInterval: LIST_POLL_MS });
+  const rules = useRead(correlationRulesQuery);
   const eventRules = useRead(eventRulesQuery);
   const choices = createMemo(() => eventChoices(eventRules.data ?? []));
   const rows = () => (rules.data ?? []).slice().sort((a, b) => a.name.localeCompare(b.name));

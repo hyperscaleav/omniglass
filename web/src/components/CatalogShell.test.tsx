@@ -38,6 +38,7 @@ const COUNTS: [string, string, number][] = [
   ["/event-types", "event_types", 15],
   ["/command-types", "command_types", 6],
   ["/notification-types", "notification_types", 2],
+  ["/correlation-rules", "correlation_rules", 2],
   ["/action-rules", "action_rules", 4],
   ["/notification-targets", "notification_targets", 3],
   ["/severity-levels", "severity_levels", 5],
@@ -123,7 +124,7 @@ describe("CatalogShell", () => {
     expect(hrefs()).toEqual([
       "/catalog",
       "/metrics", "/properties", "/event-types",
-      "/command-types", "/event-rules", "/calc-rules", "/severity-levels", "/notifications", "/action-rules", "/notification-targets",
+      "/command-types", "/event-rules", "/correlation-rules", "/calc-rules", "/severity-levels", "/notifications", "/action-rules", "/notification-targets",
       "/vendors", "/products", "/drivers", "/component-types",
       "/standards", "/system-types", "/templates",
       "/location-types",
@@ -191,7 +192,7 @@ describe("CatalogShell", () => {
 
   it("keeps every entry for a *:read floor viewer but Targets, the one slot off the read floor (#1346)", async () => {
     await mount(viewer);
-    expect(hrefs()).toHaveLength(20);
+    expect(hrefs()).toHaveLength(21);
     expect(hrefs()).toContain("/action-rules");
     // notification_target is a sensitive resource: *:read does not reach it.
     expect(hrefs()).not.toContain("/notification-targets");

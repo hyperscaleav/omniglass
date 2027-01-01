@@ -48,6 +48,7 @@ const beside: Table = {
   "/event-rules": { event_rules: [] },
   "/calc-rules": { calc_rules: [] },
   "/system-calc-rules": { calc_rules: [] },
+  "/correlation-rules": { correlation_rules: [] },
   "/action-rules": { action_rules: [] },
   "/system-event-rules": { system_event_rules: [] },
   "/severity-levels": { severity_levels: [] },

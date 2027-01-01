@@ -52,6 +52,7 @@ const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: 
 
 // Every catalog is empty: the form opens the same on an empty list.
 const catalogs = {
+  "/correlation-rules": { correlation_rules: [] },
   "/action-rules": { action_rules: [] },
   "/calc-rules": { calc_rules: [] },
   "/system-calc-rules": { calc_rules: [] },

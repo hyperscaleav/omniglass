@@ -91,6 +91,7 @@ const catalogs = (): Table => ({
   "/event-rules": { event_rules: [eventRule] },
   "/calc-rules": { calc_rules: [calcRule] },
   "/system-calc-rules": { calc_rules: [] },
+  "/correlation-rules": { correlation_rules: [] },
   "/action-rules": { action_rules: [actionRule] },
   "/standards": { standards: [] },
   "/severity-levels": { severity_levels: [] },
