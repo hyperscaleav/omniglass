@@ -37,8 +37,8 @@ func (r *endedRig) unset(owner string) {
 	r.settled()
 }
 
-// reports has a component report its power state.
-func (r *endedRig) reports(component, value string) {
+// reportsPower has a component report its power state.
+func (r *endedRig) reportsPower(component, value string) {
 	r.t.Helper()
 	r.soon()
 	r.must(r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component",
@@ -106,14 +106,14 @@ func TestAClearedValueRunsTheRulesOnWhatWasReported(t *testing.T) {
 			t.Parallel()
 			r := newEndedRig(t)
 			c.arrange(r)
-			r.reports(c.owner, "off")
+			r.reportsPower(c.owner, "off")
 			r.handAlarm("reported off", true)
 			r.set(c.owner, "on")
 			r.handAlarm("set on by hand over a reported off", false)
 			r.unset(c.owner)
 			r.handAlarm("cleared, and the reported off is there", true)
 			r.set(c.owner, "off")
-			r.reports(c.owner, "on")
+			r.reportsPower(c.owner, "on")
 			r.handAlarm("a reading of on while set off by hand", true)
 			r.unset(c.owner)
 			r.handAlarm("cleared, and the reported on is there", false)
@@ -132,7 +132,7 @@ func TestAReadingDoesNotTakeAHandSetValuesPlace(t *testing.T) {
 			r := newEndedRig(t)
 			c.arrange(r)
 			r.set(c.owner, "on")
-			r.reports(c.owner, "off")
+			r.reportsPower(c.owner, "off")
 			r.handAlarm("a reading of off while set on by hand", false)
 		})
 	}
@@ -161,9 +161,6 @@ func TestAChangedRuleReadsAValueAlreadySetByHand(t *testing.T) {
 func TestAnIntendedValueIsNotWhatAClearLeaves(t *testing.T) {
 	t.Parallel()
 	for _, c := range handReaders {
-		if c.owner == "room" {
-			continue
-		}
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			r := newEndedRig(t)
@@ -178,12 +175,18 @@ func TestAnIntendedValueIsNotWhatAClearLeaves(t *testing.T) {
 	}
 }
 
-// intends writes the row a command opens for the power state it was told.
-func (r *endedRig) intends(component, value string) {
+// intends writes the row a command opens for the power state a component, or
+// the room, was told.
+func (r *endedRig) intends(owner, value string) {
 	r.t.Helper()
-	_, err := r.conn.Exec(r.ctx, `insert into property (owner_kind, component_id, property_type_id, instance, provenance, value, source)
-		values ('component', $1, (select id from property_type_in_effect() where name = 'power-state'), '', 'intended', to_jsonb($2::text), 'command')`,
-		r.ids[component], value)
+	kind, col, id := "component", "component_id", r.ids[owner]
+	if owner == "room" {
+		kind, col = "system", "system_id"
+		r.must(r.conn.QueryRow(r.ctx, `select id::text from system where name = 'room'`).Scan(&id))
+	}
+	_, err := r.conn.Exec(r.ctx, `insert into property (owner_kind, `+col+`, property_type_id, instance, provenance, value, source)
+		values ($1, $2::uuid, (select id from property_type_in_effect() where name = 'power-state'), '', 'intended', to_jsonb($3::text), 'command')`,
+		kind, id, value)
 	r.must(err)
 }
 

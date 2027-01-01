@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -140,5 +141,46 @@ func TestQueryCostOfASystemRuleReadingAValueSetByHandManyTimes(t *testing.T) {
 	}
 	if !read {
 		t.Error("the evaluation did not read the values set by hand")
+	}
+}
+
+// So does a tick, evaluating a reading that arrives under the value set by hand.
+func TestQueryCostOfATickOverAValueSetByHandManyTimes(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name:         "evaluate a reading of a property set by hand many times",
+		LogEveryPlan: true,
+		// Items is the values tv has had of each kind.
+		Items: 2000,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := handSetRack(t, db, items)
+			var tv string
+			if err := db.Conn.QueryRow(ctx, `select id::text from component where name = 'tv'`).Scan(&tv); err != nil {
+				t.Fatal(err)
+			}
+			gw.SetWaker(&dropWaker{})
+			if err := gw.InsertPropertySamples(ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component",
+				OwnerID: tv, Key: "power-state", Value: "off", Source: "feed", TS: time.Now().UTC()}}); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(1100 * time.Millisecond)
+			return func() error { return gw.EventTick(ctx) }
+		},
+	})
+	read := false
+	for sql, large := range r.Large.Costs {
+		// The one statement that returns values set by hand.
+		if !strings.Contains(sql, "h.value #>>") {
+			continue
+		}
+		read = true
+		if small := r.Small.Costs[sql]; large.Read > 2*small.Read+100 {
+			t.Errorf("reads %d rows with %d values set by hand and %d with %d, want no growth: %s\n%s",
+				small.Read, r.Small.Items, large.Read, r.Large.Items, sql, large.Plan)
+		}
+	}
+	if !read {
+		t.Error("the tick did not read the values set by hand")
 	}
 }
