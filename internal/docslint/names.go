@@ -102,7 +102,8 @@ func scanNamesInFence(line string) []string {
 	for _, rx := range []*regexp.Regexp{yamlNameLiteral, jsonNameLiteral, cliNameLiteral} {
 		for _, m := range rx.FindAllStringSubmatch(line, -1) {
 			key, value := m[1], m[2]
-			if isNamePlaceholder(value) {
+			// A correlation rule's type is a fixed word (#4197), not a name.
+			if isNamePlaceholder(value) || key == "type" && value == storage.CorrelationCausedBy {
 				continue
 			}
 			if err := storage.ValidateEntityName(value); err != nil {

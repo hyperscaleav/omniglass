@@ -242,7 +242,7 @@ func TestAPortAmongSeveralIsExplainedInOneWay(t *testing.T) {
 // Switched off, the rule changes nothing: the port is a root as before.
 func TestWithTheRuleOffAPortIsARoot(t *testing.T) {
 	t.Parallel()
-	inEveryOrder(t, "the rule is off", shipped[:3], []correlate.Edge{fed("display", "strip", "1"), plugged("display", "switch", "ge1")},
+	inEveryOrder(t, "the rule is off", shipped[:len(shipped)-1], []correlate.Edge{fed("display", "strip", "1"), plugged("display", "switch", "ge1")},
 		[]correlate.Alarm{gone("strip", 0), gone("display", 1), linkDown("switch", "ge1", 2)}, map[string]string{"display": "strip"})
 }
 

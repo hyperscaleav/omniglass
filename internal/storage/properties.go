@@ -270,7 +270,10 @@ func (p *PG) DeletePropertyType(ctx context.Context, actorID, name string) error
 	if _, err := tx.Exec(ctx, `savepoint type_delete`); err != nil {
 		return fmt.Errorf("storage: savepoint: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `delete from property_type where id = (select id from `+refRows("property_type", name)+` property_type where `+catalogRefCol(name)+` = $1)`, name); err != nil {
+	if err := keepsWhens(ctx, tx, name, func() error {
+		_, err := tx.Exec(ctx, `delete from property_type where id = (select id from `+refRows("property_type", name)+` property_type where `+catalogRefCol(name)+` = $1)`, name)
+		return err
+	}); err != nil {
 		if _, rerr := tx.Exec(ctx, `rollback to savepoint type_delete`); rerr == nil {
 			if inUse := calcOutputInUse(ctx, tx, rules.LaneProperty, name, err); inUse != nil {
 				return inUse

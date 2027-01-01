@@ -572,6 +572,12 @@
       "labelled": false
     },
     {
+      "table": "past_correlation_rule",
+      "shape": "id only",
+      "reason": "a correlation rule as it was before a change, kept while an alarm that opened under it is open (#4197); it carries the rule's name for the log alone and nothing addresses it",
+      "labelled": false
+    },
+    {
       "table": "person",
       "shape": "human identifier, not a name",
       "reason": "a username: its own rule and its own uniqueness, not the entity name rule; a user route takes it beside the uuid (#163, #1133)",

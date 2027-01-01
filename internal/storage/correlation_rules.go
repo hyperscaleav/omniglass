@@ -12,6 +12,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/correlate"
+	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
@@ -62,14 +63,19 @@ type CorrelationRule struct {
 	Related      CorrelationRelated      `json:"related_event"`
 	Relationship CorrelationRelationship `json:"relationship"`
 	TimeLimit    time.Duration           `json:"time_limit"`
-	Cause        bool                    `json:"cause"`
-	Enabled      bool                    `json:"enabled"`
-	Official     bool                    `json:"official"`
-	CreatedAt    time.Time               `json:"created_at"`
-	UpdatedAt    time.Time               `json:"updated_at"`
+	// When narrows what the fields picked, "" for nothing more to ask (#4197).
+	When      string    `json:"when,omitempty"`
+	Type      string    `json:"type"`
+	Enabled   bool      `json:"enabled"`
+	Official  bool      `json:"official"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	// since is the version of the rules from which this form of the rule applies.
+	since int64
 }
 
-// CorrelationRuleSpec is the create input.
+// CorrelationRuleSpec is the create input. Enabled is the boot seed's: a rule
+// somebody writes starts off.
 type CorrelationRuleSpec struct {
 	Name         string
 	Label        string
@@ -78,7 +84,8 @@ type CorrelationRuleSpec struct {
 	Related      CorrelationRelated
 	Relationship CorrelationRelationship
 	TimeLimit    time.Duration
-	Cause        bool
+	When         string
+	Type         string
 	Enabled      bool
 }
 
@@ -90,7 +97,8 @@ type CorrelationRulePatch struct {
 	Related      *CorrelationRelated
 	Relationship *CorrelationRelationship
 	TimeLimit    *time.Duration
-	Cause        *bool
+	When         *string
+	Type         *string
 	Enabled      *bool
 }
 
@@ -103,6 +111,20 @@ var (
 	// ErrCorrelationRuleOfficial is changing or deleting a shipped rule: only
 	// its enabled switch is the operator's.
 	ErrCorrelationRuleOfficial = errors.New("storage: a shipped correlation rule is read-only but for its enabled switch")
+	// ErrCorrelationRuleWholeFleet is a change that takes in the open alarms asked
+	// for by someone who may not read every component.
+	ErrCorrelationRuleWholeFleet = errors.New("storage: a change to open alarms needs the right to read every component")
+	// ErrCorrelationRulePreview is such a change with no preview, or with one that
+	// no longer says what would happen.
+	ErrCorrelationRulePreview = errors.New("storage: the change to open alarms is not the one previewed")
+)
+
+// The types of rule: what a fit says of the two events. The type a rule may have is
+// that the related event caused the event, so the alarm is grouped under its cause.
+const (
+	CorrelationCausedBy = "caused_by"
+	// correlationRelatedTo only shows the two together. Nothing reads it yet (#4198).
+	correlationRelatedTo = "related_to"
 )
 
 // The time limits a rule may set. Below a minute two alarms of one outage are
@@ -114,13 +136,13 @@ const (
 
 const correlationRuleCols = `r.id::text, r.name, coalesce(r.label, ''), r.description, r.event_sample_key, r.event_event_type,
 	r.related_sample_key, r.related_event_type, r.related_alarm_effect, r.related_caused, r.side, r.protocols, r.same_port,
-	r.time_limit, r.cause, r.enabled, r.official, r.created_at, r.updated_at`
+	r.time_limit, r."when", r.type, r.enabled, r.official, r.created_at, r.updated_at, r.since`
 
 func scanCorrelationRule(row pgx.Row) (*CorrelationRule, error) {
 	var r CorrelationRule
 	if err := row.Scan(&r.ID, &r.Name, &r.Label, &r.Description, &r.Event.SampleKey, &r.Event.EventType,
 		&r.Related.SampleKey, &r.Related.EventType, &r.Related.AlarmEffect, &r.Related.Caused, &r.Relationship.Side, &r.Relationship.Protocols, &r.Relationship.SamePort,
-		&r.TimeLimit, &r.Cause, &r.Enabled, &r.Official, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		&r.TimeLimit, &r.When, &r.Type, &r.Enabled, &r.Official, &r.CreatedAt, &r.UpdatedAt, &r.since); err != nil {
 		return nil, err
 	}
 	return &r, nil
@@ -202,8 +224,9 @@ func protocolNames() []string {
 // field nothing reads yet, a value that is no registered property or metric, a
 // protocol the connection catalog does not hold. It drops a protocol named
 // twice. in is the namespace the values resolve in: builtin for a shipped rule,
-// "" for the search path.
-func checkCorrelationRule(ctx context.Context, q querier, r *CorrelationRule, in string) error {
+// "" for the search path. fleet is whether it may look at what every component
+// reports (severalValues).
+func checkCorrelationRule(ctx context.Context, q querier, r *CorrelationRule, in string, fleet bool) error {
 	switch {
 	case r.Event.EventType != "", r.Related.EventType != "":
 		return invalidCorrelation("event_type is not read yet: name a sample_key")
@@ -225,8 +248,12 @@ func checkCorrelationRule(ctx context.Context, q querier, r *CorrelationRule, in
 		return invalidCorrelation("relationship: side downstream needs same_port true")
 	case len(r.Relationship.Protocols) == 0:
 		return invalidCorrelation("relationship: name at least one protocol")
-	case !r.Cause:
-		return invalidCorrelation("cause: set it to true: a rule that only shows two alarms as related is not read yet")
+	case r.Type == "":
+		return invalidCorrelation("type: name one: %s", CorrelationCausedBy)
+	case r.Type == correlationRelatedTo:
+		return invalidCorrelation("type: %q is not read yet: a rule only groups an alarm under its cause, which is %s", r.Type, CorrelationCausedBy)
+	case r.Type != CorrelationCausedBy:
+		return invalidCorrelation("type: %q is not a type of rule: name %s", r.Type, CorrelationCausedBy)
 	case r.TimeLimit < MinCorrelationTimeLimit || r.TimeLimit > MaxCorrelationTimeLimit:
 		return invalidCorrelation("time_limit: name one from %s to %s", MinCorrelationTimeLimit, MaxCorrelationTimeLimit)
 	}
@@ -255,31 +282,38 @@ func checkCorrelationRule(ctx context.Context, q querier, r *CorrelationRule, in
 	if keys := portFactKeys(); r.Relationship.SamePort && !slices.Contains(keys, key) {
 		return invalidCorrelation("relationship: same_port needs %s about a port (%s)", about, strings.Join(keys, ", "))
 	}
-	return nil
+	r.When = strings.TrimSpace(r.When)
+	return checkCorrelationWhen(ctx, q, r.When, fleet)
 }
 
 func correlationRuleArgs(r *CorrelationRule) []any {
 	return []any{r.Name, labelOrNull(r.Label), r.Description, r.Event.SampleKey, r.Related.SampleKey, r.Related.AlarmEffect,
-		r.Related.Caused, r.Relationship.Side, r.Relationship.Protocols, r.Relationship.SamePort, r.TimeLimit, r.Cause}
+		r.Related.Caused, r.Relationship.Side, r.Relationship.Protocols, r.Relationship.SamePort, r.TimeLimit, r.Type, r.When}
 }
 
-// CreateCorrelationRule adds a rule, audited; an all-scope write.
-func (p *PG) CreateCorrelationRule(ctx context.Context, actorID string, spec CorrelationRuleSpec, create scope.Set) (*CorrelationRule, error) {
+// CreateCorrelationRule adds a rule, audited; an all-scope write. It starts off,
+// so it changes nothing until it is switched on. read is the components the writer
+// may open: what the others report is no reason to refuse it, since a refusal would
+// tell of them.
+func (p *PG) CreateCorrelationRule(ctx context.Context, actorID string, spec CorrelationRuleSpec, create, read scope.Set) (*CorrelationRule, error) {
 	if !create.All {
 		return nil, ErrCorrelationRuleForbidden
 	}
 	if err := ValidateName("correlation_rule", spec.Name); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrCorrelationRuleInvalid, err)
 	}
+	if spec.Enabled {
+		return nil, invalidCorrelation("enabled: a new rule starts off: preview it, then switch it on")
+	}
 	r := ruleOfSpec(spec)
 	return inRuleTx(ctx, p, "create", func(tx pgx.Tx) (*CorrelationRule, error) {
-		if err := checkCorrelationRule(ctx, tx, r, ""); err != nil {
+		if err := checkCorrelationRule(ctx, tx, r, "", read.All); err != nil {
 			return nil, err
 		}
 		var id string
 		err := tx.QueryRow(ctx, `insert into correlation_rule (name, label, description, event_sample_key, related_sample_key, related_alarm_effect,
-				related_caused, side, protocols, same_port, time_limit, cause, enabled)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id::text`, append(correlationRuleArgs(r), spec.Enabled)...).Scan(&id)
+				related_caused, side, protocols, same_port, time_limit, type, "when")
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id::text`, correlationRuleArgs(r)...).Scan(&id)
 		if isUniqueViolation(err) {
 			return nil, ErrCorrelationRuleExists
 		}
@@ -296,7 +330,7 @@ func (p *PG) CreateCorrelationRule(ctx context.Context, actorID string, spec Cor
 
 func ruleOfSpec(s CorrelationRuleSpec) *CorrelationRule {
 	return &CorrelationRule{Name: s.Name, Label: s.Label, Description: s.Description, Event: s.Event, Related: s.Related,
-		Relationship: s.Relationship, TimeLimit: s.TimeLimit, Cause: s.Cause, Enabled: s.Enabled}
+		Relationship: s.Relationship, TimeLimit: s.TimeLimit, When: s.When, Type: s.Type, Enabled: s.Enabled}
 }
 
 // inRuleTx runs one rule write in a transaction of its own.
@@ -316,80 +350,483 @@ func inRuleTx(ctx context.Context, p *PG, verb string, write func(pgx.Tx) (*Corr
 	return r, nil
 }
 
-// UpsertCorrelationRule installs a shipped rule from the boot seed, in the
-// builtin namespace: authoritative on everything but enabled, which it sets
-// once, on the first boot that brings the rule. A rule an operator switched off
-// so stays off across restarts and upgrades.
-func (p *PG) UpsertCorrelationRule(ctx context.Context, spec CorrelationRuleSpec) error {
-	if err := ValidateName("correlation_rule", spec.Name); err != nil {
-		return fmt.Errorf("%w: %w", ErrCorrelationRuleInvalid, err)
+// UpsertCorrelationRules installs the shipped rules from the boot seed, in the
+// builtin namespace: authoritative on everything but enabled, which it sets once,
+// on the first boot that brings the rule. A rule an operator switched off so stays
+// off across restarts and upgrades. A release that brings a rule, or changes one,
+// leaves the open alarms as they are, as any other change does; the very first
+// ones apply to all of them. A boot that changes nothing writes nothing.
+func (p *PG) UpsertCorrelationRules(ctx context.Context, specs []CorrelationRuleSpec) error {
+	var rules []*CorrelationRule
+	for _, spec := range specs {
+		if err := ValidateName("correlation_rule", spec.Name); err != nil {
+			return fmt.Errorf("%w: %w", ErrCorrelationRuleInvalid, err)
+		}
+		r := ruleOfSpec(spec)
+		r.Official = true
+		if err := checkCorrelationRule(ctx, p.pool, r, NamespaceBuiltin, true); err != nil {
+			return fmt.Errorf("storage: correlation rule %q: %w", spec.Name, err)
+		}
+		rules = append(rules, r)
 	}
-	r := ruleOfSpec(spec)
-	if err := checkCorrelationRule(ctx, p.pool, r, NamespaceBuiltin); err != nil {
-		return err
+	_, err := inRuleTx(ctx, p, "seed", func(tx pgx.Tx) (*CorrelationRule, error) {
+		there, err := shippedCorrelationRules(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(rules, func(r *CorrelationRule) bool { return !r.sameShipped(there[r.Name]) }) {
+			return nil, nil
+		}
+		version, err := nextCorrelationVersion(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		// Read again under the lock: another server may have written them meanwhile.
+		if there, err = shippedCorrelationRules(ctx, tx); err != nil {
+			return nil, err
+		}
+		for _, r := range rules {
+			was := there[r.Name]
+			switch {
+			case r.sameShipped(was):
+				continue
+			case was != nil:
+				r.ID, r.Enabled = was.ID, was.Enabled
+				if err := keepPastRule(ctx, tx, was, r, version, false); err != nil {
+					return nil, err
+				}
+			case len(there) > 0:
+				r.since = version
+			}
+			if _, err := tx.Exec(ctx, `insert into correlation_rule as r (namespace, name, label, description, event_sample_key, related_sample_key, related_alarm_effect,
+					related_caused, side, protocols, same_port, time_limit, type, "when", enabled, official, since)
+				values ('builtin', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, true, $15)
+				on conflict (namespace, name) do update set label = excluded.label, description = excluded.description,
+					event_sample_key = excluded.event_sample_key, event_event_type = '', related_sample_key = excluded.related_sample_key, related_event_type = '',
+					related_alarm_effect = excluded.related_alarm_effect, related_caused = excluded.related_caused, side = excluded.side, protocols = excluded.protocols,
+					same_port = excluded.same_port, time_limit = excluded.time_limit, type = excluded.type, "when" = excluded."when", official = true,
+					since = excluded.since, updated_at = now()`, append(correlationRuleArgs(r), r.Enabled, r.since)...); err != nil {
+				return nil, fmt.Errorf("storage: upsert correlation rule %q: %w", r.Name, err)
+			}
+		}
+		return nil, nil
+	})
+	return err
+}
+
+// shippedCorrelationRules is the shipped rules in the database, by name.
+func shippedCorrelationRules(ctx context.Context, q querier) (map[string]*CorrelationRule, error) {
+	all, err := listCorrelationRules(ctx, q)
+	if err != nil {
+		return nil, err
 	}
-	if _, err := p.pool.Exec(ctx, `insert into correlation_rule as r (namespace, name, label, description, event_sample_key, related_sample_key, related_alarm_effect,
-			related_caused, side, protocols, same_port, time_limit, cause, enabled, official)
-		values ('builtin', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, true)
-		on conflict (namespace, name) do update set label = excluded.label, description = excluded.description,
-			event_sample_key = excluded.event_sample_key, event_event_type = '', related_sample_key = excluded.related_sample_key, related_event_type = '',
-			related_alarm_effect = excluded.related_alarm_effect, related_caused = excluded.related_caused, side = excluded.side, protocols = excluded.protocols,
-			same_port = excluded.same_port, time_limit = excluded.time_limit, cause = excluded.cause, official = true,
-			updated_at = case when (r.label, r.description, r.event_sample_key, r.related_sample_key, r.related_alarm_effect, r.related_caused, r.side, r.protocols, r.same_port, r.time_limit, r.cause)
-				is distinct from (excluded.label, excluded.description, excluded.event_sample_key, excluded.related_sample_key, excluded.related_alarm_effect,
-					excluded.related_caused, excluded.side, excluded.protocols, excluded.same_port, excluded.time_limit, excluded.cause) then now() else r.updated_at end`,
-		append(correlationRuleArgs(r), spec.Enabled)...); err != nil {
-		return fmt.Errorf("storage: upsert correlation rule %q: %w", spec.Name, err)
+	out := map[string]*CorrelationRule{}
+	for i := range all {
+		if all[i].Official {
+			out[all[i].Name] = &all[i]
+		}
+	}
+	return out, nil
+}
+
+// sameShipped reports whether the shipped rule r is in the database as was already.
+func (r *CorrelationRule) sameShipped(was *CorrelationRule) bool {
+	return was != nil && r.Label == was.Label && r.Description == was.Description && r.sameForm(was)
+}
+
+// sameForm reports whether two rules pick the same alarms. The name and the words
+// about a rule are no part of it.
+func (r *CorrelationRule) sameForm(o *CorrelationRule) bool {
+	caused := func(b *bool) bool { return b != nil && *b }
+	return r.Event == o.Event && r.Related.CorrelationEvent == o.Related.CorrelationEvent && r.Related.AlarmEffect == o.Related.AlarmEffect &&
+		caused(r.Related.Caused) == caused(o.Related.Caused) && r.Relationship.Side == o.Relationship.Side && r.Relationship.SamePort == o.Relationship.SamePort &&
+		slices.Equal(r.Relationship.Protocols, o.Relationship.Protocols) && r.TimeLimit == o.TimeLimit && r.When == o.When && r.Type == o.Type
+}
+
+// nextCorrelationVersion begins a write to the rules: it takes the next version,
+// which every alarm opened before has less than, and holds off any other write
+// until this one commits.
+func nextCorrelationVersion(ctx context.Context, tx pgx.Tx) (int64, error) {
+	var v int64
+	if err := tx.QueryRow(ctx, `insert into correlation_rule_version as v (version) values (1)
+		on conflict (only_row) do update set version = v.version + 1 returning version`).Scan(&v); err != nil {
+		return 0, fmt.Errorf("storage: take the next version of the correlation rules: %w", err)
+	}
+	return v, nil
+}
+
+// keepPastRule settles which alarms each form of a rule is for as before becomes
+// after, nil for deleted, at version. The open alarms go on under the form they
+// opened under, which is kept for them, and after is for the alarms from version
+// on. With everyOpen, after is for every open alarm and no earlier form is kept, but
+// for a trace of what was on until now (askIncludedAgain).
+func keepPastRule(ctx context.Context, tx pgx.Tx, before, after *CorrelationRule, version int64, everyOpen bool) error {
+	on := after != nil && after.Enabled
+	if everyOpen {
+		if after != nil {
+			after.since = 0
+		}
+		if _, err := tx.Exec(ctx, `delete from past_correlation_rule where rule_id = $1::uuid and not included`, before.ID); err != nil {
+			return fmt.Errorf("storage: drop the earlier forms of correlation rule %q: %w", before.Name, err)
+		}
+		if !before.Enabled {
+			return nil
+		}
+		return insertPastRule(ctx, tx, before, version, true)
+	}
+	if after != nil {
+		after.since = before.since
+	}
+	if before.Enabled == on && (!on || before.sameForm(after)) {
+		return nil
+	}
+	if on {
+		after.since = version
+	}
+	if !before.Enabled {
+		return nil
+	}
+	return insertPastRule(ctx, tx, before, version, false)
+}
+
+// insertPastRule keeps r, as the database has it, as the form in force until version.
+func insertPastRule(ctx context.Context, tx pgx.Tx, r *CorrelationRule, version int64, included bool) error {
+	if _, err := tx.Exec(ctx, `insert into past_correlation_rule (rule_id, rule_name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side,
+			protocols, same_port, time_limit, "when", rule_official, since, until, included)
+		select id, name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side, protocols, same_port, time_limit, "when", official, since, $2, $3
+		from correlation_rule where id = $1::uuid`, r.ID, version, included); err != nil {
+		return fmt.Errorf("storage: keep correlation rule %q for the open alarms: %w", r.Name, err)
 	}
 	return nil
 }
 
+// tendPastCorrelationRules asks again what a change that took in the open alarms may
+// have missed, and removes the earlier forms of rules that no open alarm goes by.
+// One replaced a moment ago stays, and so does one that a transaction still open may
+// have read as a rule in force: an alarm may have opened under it and not have
+// committed. So a form goes only when the look before this one saw it, and every
+// transaction from before that look has ended (pastRulesSeen). It goes by the
+// database: this server may not have read the rules since.
+// The sweep calls it. It asks at every sweep, and looks for what may go only once in
+// pastRulesEvery, since that reads every open alarm.
+func (p *PG) tendPastCorrelationRules(ctx context.Context) error {
+	// The versions open alarms opened at are read once, however many forms are kept. A form
+	// is for the alarms about its own event alone.
+	const (
+		held = `with held as materialized (select distinct coalesce(a.correlation_version, 0) as version, r.sample_key as key from alarm a join component_event_rule r on r.id = a.raised_by_rule_id where a.cleared_at is null and a.component_id is not null) `
+		done = `p.replaced_at < now() - interval '10 minutes' and p.id = any($1::uuid[]) and ` + oldestRunningSQL + ` >= $2 and (p.included or not exists (select 1 from held where held.key = p.event_sample_key and held.version >= p.since and held.version < p.until))`
+	)
+	now := time.Now()
+	look := now.Sub(time.Unix(0, p.pastRulesLooked.Load())) >= pastRulesEvery
+	due, seen := `select exists (select 1 from past_correlation_rule p where `+askIncludedDue+`)`, []any(nil)
+	if look {
+		last := p.pastRulesSeen.Load()
+		if last == nil {
+			last = &pastRulesSeen{}
+		}
+		seen = []any{last.ids, last.before}
+		due = held + `select exists (select 1 from past_correlation_rule p where ` + askIncludedDue + ` or ` + done + `)`
+	}
+	var some bool
+	if err := p.pool.QueryRow(ctx, due, seen...).Scan(&some); err != nil {
+		return err
+	}
+	if !some {
+		if look {
+			return p.sawPastRules(ctx, now)
+		}
+		return nil
+	}
+	_, err := inRuleTx(ctx, p, "clean up after", func(tx pgx.Tx) (*CorrelationRule, error) {
+		// The version first, as every write to the rules takes it.
+		if _, err := nextCorrelationVersion(ctx, tx); err != nil {
+			return nil, err
+		}
+		if err := askIncludedAgain(ctx, tx); err != nil {
+			return nil, err
+		}
+		if !look {
+			return nil, nil
+		}
+		// What committed since the last ask by the clock is asked as the trace goes.
+		if _, err := tx.Exec(ctx, held+`, due as (delete from past_correlation_rule p where `+done+` returning p.included, p.until, p.replaced_at)
+			`+markLateSQL+` and due.included`, seen...); err != nil {
+			return nil, fmt.Errorf("storage: remove the earlier forms of correlation rules: %w", err)
+		}
+		return nil, nil
+	})
+	if err == nil && look {
+		return p.sawPastRules(ctx, now)
+	}
+	return err
+}
+
+// pastRulesSeen is the earlier forms of rules a look saw, and a transaction id taken
+// after it saw them. A transaction that read one of them as a rule in force had read
+// the rules by then, and one that writes an alarm has its id at that write, so it is
+// below before. Once the oldest transaction still running is at or past before, all of
+// those have ended.
+type pastRulesSeen struct {
+	ids    []string
+	before int64
+}
+
+// sawPastRules records a look at now, for the next one to go by. It takes no
+// transaction id while no form is kept.
+func (p *PG) sawPastRules(ctx context.Context, now time.Time) error {
+	seen := &pastRulesSeen{}
+	var err error
+	if seen.ids, err = collectStrings(ctx, p.pool, `select id::text from past_correlation_rule`); err != nil {
+		return fmt.Errorf("storage: read the earlier forms of the correlation rules: %w", err)
+	}
+	if len(seen.ids) > 0 {
+		own, err := p.passTransaction(ctx)
+		if err != nil {
+			return err
+		}
+		seen.before = int64(own)
+	}
+	p.pastRulesSeen.Store(seen)
+	p.pastRulesLooked.Store(now.UnixNano())
+	return nil
+}
+
+// whenReader is a correlation rule with a when, or an earlier form of one that is kept
+// for the alarms that opened under it: alarms says which, "" for a rule that is on.
+type whenReader struct{ rule, alarms string }
+
+// brokenWhens is the correlation rules whose when does not compile against the catalog
+// of values as it is: of those that are on, and of the earlier forms open alarms are
+// asked by.
+func brokenWhens(ctx context.Context, q querier) (map[whenReader]bool, error) {
+	rows, err := q.Query(ctx, `select name, '', "when" from correlation_rule where enabled and "when" <> ''
+		union
+		select rule_name, 'alarms about ' || event_sample_key || ' from before ' || to_char(max(replaced_at) over (partition by rule_name, event_sample_key) at time zone 'UTC', 'YYYY-MM-DD HH24:MI "UTC"'), "when" from past_correlation_rule where not included and "when" <> ''`)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read the correlation rules with a when: %w", err)
+	}
+	whens := map[whenReader][]string{}
+	var by whenReader
+	var when string
+	if _, err := pgx.ForEachRow(rows, []any{&by.rule, &by.alarms, &when}, func() error { whens[by] = append(whens[by], when); return nil }); err != nil {
+		return nil, fmt.Errorf("storage: read the correlation rules with a when: %w", err)
+	}
+	broken := map[whenReader]bool{}
+	if len(whens) == 0 {
+		return broken, nil
+	}
+	catalog, err := catalogEnvSpec(ctx, q, nil)
+	if err != nil {
+		return nil, err
+	}
+	for by, texts := range whens {
+		for _, text := range texts {
+			if _, _, err := rules.CheckCorrelation(rules.CorrelationEnvSpec{Property: catalog.Property, Metric: catalog.Metric}, text); err != nil {
+				broken[by] = true
+			}
+		}
+	}
+	return broken, nil
+}
+
+// keepsWhens runs remove, which takes key out of the catalog, and refuses it when a
+// correlation rule reads key: the rule would go on showing as on and link nothing, and
+// an open alarm would lose the rule it opened under. It holds the version of the rules,
+// as every write to them does, so none is written beside it.
+func keepsWhens(ctx context.Context, tx pgx.Tx, key string, remove func() error) error {
+	// A statement of its own: what is read next must see the write it waited for.
+	if _, err := tx.Exec(ctx, `select 1 from correlation_rule_version for update`); err != nil {
+		return fmt.Errorf("storage: hold the correlation rules: %w", err)
+	}
+	before, err := brokenWhens(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if err := remove(); err != nil {
+		return err
+	}
+	after, err := brokenWhens(ctx, tx)
+	if err != nil {
+		return err
+	}
+	held := &KeyReadByWhenError{Key: key}
+	for by := range after {
+		switch {
+		case before[by]:
+		case by.alarms != "":
+			held.Earlier = append(held.Earlier, by.rule+" ("+by.alarms+")")
+		default:
+			held.Rules = append(held.Rules, by.rule)
+		}
+	}
+	if len(held.Rules)+len(held.Earlier) == 0 {
+		return nil
+	}
+	slices.Sort(held.Rules)
+	slices.Sort(held.Earlier)
+	return held
+}
+
+// KeyReadByWhenError is a delete of a property or metric type that the when of a
+// correlation rule reads: Rules are on, and Earlier are rules as they were before a
+// change or a delete, each with the open alarms that still go by it.
+type KeyReadByWhenError struct {
+	Key            string
+	Rules, Earlier []string
+}
+
+func (e *KeyReadByWhenError) Error() string {
+	if len(e.Rules) == 0 {
+		return fmt.Sprintf("%s can't be deleted yet: open alarms may still be checked by an older version of a correlation rule that reads it: %s. Try again about twenty minutes after the rule was changed, or after the last of those alarms cleared, whichever is later", e.Key, strings.Join(e.Earlier, ", "))
+	}
+	return fmt.Sprintf("%s is read by the when of a correlation rule that is on: %s. Switch the rule off or change it first. If that change includes the open alarms, the key can be deleted at once. If not, wait about twenty minutes after the change, or after the last alarm from before it has cleared, whichever is later", e.Key, strings.Join(e.Rules, ", "))
+}
+
+// pastRulesEvery is how often a server looks for earlier forms that may go. It is the
+// age a form must have before it can.
+const pastRulesEvery = 10 * time.Minute
+
+// The alarms a change could not see are asked again four times: at the next sweep, then
+// 15 seconds, a minute and ten minutes after the change. A round waits 5 seconds for
+// what it reads (correlationWait), so the second finds all but the odd one.
+// One that commits later still is asked as the trace of the change goes, once every
+// transaction of its time has ended.
+const (
+	askIncludedTimes = `case when p.replaced_at > now() - interval '15 seconds' then 1 when p.replaced_at > now() - interval '1 minute' then 2
+		when p.replaced_at >= now() - interval '10 minutes' then 3 else 4 end`
+	askIncludedDue = `(p.included and p.asked < ` + askIncludedTimes + `)`
+	// Of the changes in due, the alarms to ask again.
+	markLateSQL = `insert into alarm_root_recheck_due (component_id)
+		select distinct a.component_id from due join alarm a on coalesce(a.correlation_version, 0) < due.until
+			and a.updated_at > due.replaced_at - interval '10 minutes' and a.updated_at <> due.replaced_at
+		where a.cleared_at is null and a.promoted_at is null and a.root_alarm_id is not null and a.component_id is not null`
+)
+
+// askIncludedAgain marks, for the sweep's root check, the alarms that were put under a
+// root by the rules of before a change that took in the open alarms, by a round that
+// had read the rules just before and committed just after. The change could not see
+// them. What the change itself wrote has its very moment, and is left alone.
+func askIncludedAgain(ctx context.Context, tx pgx.Tx) error {
+	if _, err := tx.Exec(ctx, `with due as (
+			update past_correlation_rule p set asked = `+askIncludedTimes+` where `+askIncludedDue+` returning p.until, p.replaced_at)
+		`+markLateSQL); err != nil {
+		return fmt.Errorf("storage: mark the alarms a changed correlation rule left: %w", err)
+	}
+	return nil
+}
+
+// CorrelationInclude is whether a change to a rule takes in the alarms already
+// open. It never does unless the person says so, with Preview, the mark of the
+// preview that showed them what would happen, and Read over every component: they
+// change alarms all over the fleet, so they must be able to see them all. Read is the
+// components they may open, set or not.
+type CorrelationInclude struct {
+	OpenAlarms bool
+	Preview    string
+	Read       scope.Set
+}
+
+func (inc CorrelationInclude) check() error {
+	switch {
+	case !inc.OpenAlarms:
+		return nil
+	case !inc.Read.All:
+		return ErrCorrelationRuleWholeFleet
+	case inc.Preview == "":
+		return fmt.Errorf("%w: preview it first, and send the preview's mark", ErrCorrelationRulePreview)
+	}
+	return nil
+}
+
+// patched is before with patch applied.
+func (patch CorrelationRulePatch) patched(before *CorrelationRule) (*CorrelationRule, bool) {
+	now := *before
+	setIf(&now.Label, patch.Label)
+	setIf(&now.Description, patch.Description)
+	setIf(&now.Event, patch.Event)
+	setIf(&now.Related, patch.Related)
+	setIf(&now.Relationship, patch.Relationship)
+	setIf(&now.TimeLimit, patch.TimeLimit)
+	setIf(&now.When, patch.When)
+	setIf(&now.Type, patch.Type)
+	setIf(&now.Enabled, patch.Enabled)
+	return &now, patch.Label != nil || patch.Description != nil || patch.Event != nil || patch.Related != nil ||
+		patch.Relationship != nil || patch.TimeLimit != nil || patch.When != nil || patch.Type != nil
+}
+
+// switchedOn is whether a change switches an operator's rule on, which checks what
+// it says once more: a value it names may be gone since it was saved. Switching one
+// off checks nothing, since that must always work.
+func switchedOn(before, now *CorrelationRule) bool {
+	return now.Enabled && !before.Enabled && !before.Official
+}
+
 // UpdateCorrelationRule patches a rule, audited; an all-scope write. A shipped
-// rule takes only its enabled switch. No open alarm is touched, by the
-// architect's ruling on #4174: a rule is previewed before it changes any open
-// alarm, and the preview is #4197. One already grouped keeps its cause until it
-// is next asked, and is then evaluated by the rules of that moment.
-func (p *PG) UpdateCorrelationRule(ctx context.Context, actorID, ref string, patch CorrelationRulePatch, action scope.Set) (*CorrelationRule, error) {
+// rule takes only its enabled switch. The alarms already open stay as they are,
+// also when they are asked again, unless include says to take them in (#4197).
+func (p *PG) UpdateCorrelationRule(ctx context.Context, actorID, ref string, patch CorrelationRulePatch, include CorrelationInclude, action scope.Set) (*CorrelationRule, error) {
 	if !action.All {
 		return nil, ErrCorrelationRuleForbidden
 	}
+	if err := include.check(); err != nil {
+		return nil, err
+	}
 	return inRuleTx(ctx, p, "update", func(tx pgx.Tx) (*CorrelationRule, error) {
+		version, err := nextCorrelationVersion(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
 		before, err := getCorrelationRule(ctx, tx, ref, true)
 		if err != nil {
 			return nil, err
 		}
-		says := patch.Label != nil || patch.Description != nil || patch.Event != nil || patch.Related != nil ||
-			patch.Relationship != nil || patch.TimeLimit != nil || patch.Cause != nil
+		now, says := patch.patched(before)
 		if before.Official && says {
 			return nil, ErrCorrelationRuleOfficial
 		}
-		now := *before
-		setIf(&now.Label, patch.Label)
-		setIf(&now.Description, patch.Description)
-		setIf(&now.Event, patch.Event)
-		setIf(&now.Related, patch.Related)
-		setIf(&now.Relationship, patch.Relationship)
-		setIf(&now.TimeLimit, patch.TimeLimit)
-		setIf(&now.Cause, patch.Cause)
-		setIf(&now.Enabled, patch.Enabled)
-		// A switch is not held to what the rule says: turning one off must work
-		// even when a value it names is gone.
-		if says {
-			if err := checkCorrelationRule(ctx, tx, &now, ""); err != nil {
+		if says || switchedOn(before, now) {
+			if err := checkCorrelationRule(ctx, tx, now, "", include.Read.All); err != nil {
 				return nil, err
 			}
 		}
+		finish, err := p.includeOpenAlarms(ctx, tx, before, now, include)
+		if err != nil {
+			return nil, err
+		}
+		if err := keepPastRule(ctx, tx, before, now, version, include.OpenAlarms); err != nil {
+			return nil, err
+		}
 		if _, err := tx.Exec(ctx, `update correlation_rule set label = $1, description = $2, event_sample_key = $3, related_sample_key = $4,
-				related_alarm_effect = $5, related_caused = $6, side = $7, protocols = $8, same_port = $9, time_limit = $10, cause = $11, enabled = $12, updated_at = now()
-			where id = $13::uuid`, append(correlationRuleArgs(&now)[1:], now.Enabled, before.ID)...); err != nil {
+				related_alarm_effect = $5, related_caused = $6, side = $7, protocols = $8, same_port = $9, time_limit = $10, type = $11, "when" = $12,
+				enabled = $13, since = $14, updated_at = now()
+			where id = $15::uuid`, append(correlationRuleArgs(now)[1:], now.Enabled, now.since, before.ID)...); err != nil {
 			return nil, fmt.Errorf("storage: update correlation rule %q: %w", ref, err)
+		}
+		included, err := finish()
+		if err != nil {
+			return nil, err
 		}
 		after, err := getCorrelationRule(ctx, tx, before.ID, false)
 		if err != nil {
 			return nil, err
 		}
-		return after, writeAuditRes(ctx, tx, actorID, "update", "correlation_rule", before.ID, before, after)
+		return after, writeAuditRes(ctx, tx, actorID, "update", "correlation_rule", before.ID, before, auditedChange(after, included))
 	})
+}
+
+// auditedChange is what the audit keeps of a rule after a write: the rule, nil for
+// deleted, and what the write did to the open alarms when it took them in.
+func auditedChange(after *CorrelationRule, included *openAlarmsIncluded) any {
+	switch {
+	case included != nil:
+		return struct {
+			*CorrelationRule
+			OpenAlarms *openAlarmsIncluded `json:"open_alarms_included"`
+		}{after, included}
+	case after != nil:
+		return after
+	}
+	return nil
 }
 
 func setIf[T any](to *T, from *T) {
@@ -399,13 +836,21 @@ func setIf[T any](to *T, from *T) {
 }
 
 // DeleteCorrelationRule removes a rule, audited. An alarm it linked keeps its
-// cause and root, and names no rule. A shipped rule is refused: the next boot
-// would only bring it back.
-func (p *PG) DeleteCorrelationRule(ctx context.Context, actorID, ref string, action scope.Set) error {
+// cause and root and goes on under the rule as it was, unless include says to take
+// the open alarms in. A shipped rule is refused: the next boot would only bring it
+// back.
+func (p *PG) DeleteCorrelationRule(ctx context.Context, actorID, ref string, include CorrelationInclude, action scope.Set) error {
 	if !action.All {
 		return ErrCorrelationRuleForbidden
 	}
+	if err := include.check(); err != nil {
+		return err
+	}
 	_, err := inRuleTx(ctx, p, "delete", func(tx pgx.Tx) (*CorrelationRule, error) {
+		version, err := nextCorrelationVersion(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
 		before, err := getCorrelationRule(ctx, tx, ref, true)
 		if err != nil {
 			return nil, err
@@ -413,10 +858,21 @@ func (p *PG) DeleteCorrelationRule(ctx context.Context, actorID, ref string, act
 		if before.Official {
 			return nil, ErrCorrelationRuleOfficial
 		}
+		finish, err := p.includeOpenAlarms(ctx, tx, before, nil, include)
+		if err != nil {
+			return nil, err
+		}
+		if err := keepPastRule(ctx, tx, before, nil, version, include.OpenAlarms); err != nil {
+			return nil, err
+		}
 		if _, err := tx.Exec(ctx, `delete from correlation_rule where id = $1::uuid`, before.ID); err != nil {
 			return nil, fmt.Errorf("storage: delete correlation rule %q: %w", ref, err)
 		}
-		return nil, writeAuditRes(ctx, tx, actorID, "delete", "correlation_rule", before.ID, before, nil)
+		included, err := finish()
+		if err != nil {
+			return nil, err
+		}
+		return nil, writeAuditRes(ctx, tx, actorID, "delete", "correlation_rule", before.ID, before, auditedChange(nil, included))
 	})
 	return err
 }

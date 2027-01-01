@@ -1569,14 +1569,21 @@ const systemRootLostSQL = `(a.root_alarm_id is null and a.root_gone)`
 // (failingMemberRoots). dueStandardSystems reads it, so a due alarm's system
 // is evaluated and correlateSystemAlarmsMany, which tests each again, acts on
 // it; a waiting alarm brings no system back.
-var dueSystemCausedSQL = `select a.system_id::text from alarm a
-		left join alarm r on r.id = a.root_alarm_id
-		join system_event_rule sr on sr.id = a.system_event_rule_id
-		where a.system_id is not null and a.cleared_at is null and a.promoted_at is null
-		  and (` + systemRootLostSQL + ` or (` + systemSustainRunSQL("$2") + `)) and not ` + systemClearPendingSQL + `
-		  and not exists (select 1 from alarm m join severity_level l on l.name = m.severity and l.health_effect <> 'none'
-			join alarm_slot x on x.alarm_id = a.id and (x.component_id = m.component_id or x.child_system_id = m.system_id)
-			where m.root_alarm_id = a.root_alarm_id and m.cleared_at is null and m.promoted_at is null)`
+//
+// offset 0 is a fence: Postgres tests the root first, and looks for a failing
+// member only for the alarms whose root is over. Without it, it may read every
+// open alarm under the root for each system alarm that waits, on every tick of an
+// outage.
+var dueSystemCausedSQL = `select d.system_id::text from (
+			select a.id, a.system_id, a.root_alarm_id from alarm a
+			left join alarm r on r.id = a.root_alarm_id
+			join system_event_rule sr on sr.id = a.system_event_rule_id
+			where a.system_id is not null and a.cleared_at is null and a.promoted_at is null
+			  and (` + systemRootLostSQL + ` or (` + systemSustainRunSQL("$2") + `)) and not ` + systemClearPendingSQL + `
+			offset 0) d
+		where not exists (select 1 from alarm m join severity_level l on l.name = m.severity and l.health_effect <> 'none'
+			join alarm_slot x on x.alarm_id = d.id and (x.component_id = m.component_id or x.child_system_id = m.system_id)
+			where m.root_alarm_id = d.root_alarm_id and m.cleared_at is null and m.promoted_at is null)`
 
 // correlateSystemAlarmsMany is correlateSystemAlarms for a batch of systems:
 // the alarms to correlate are read in one statement, the chains lifted in one

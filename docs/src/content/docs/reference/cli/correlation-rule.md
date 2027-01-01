@@ -19,13 +19,12 @@ Create a correlation rule
 omniglass correlation-rule create [flags]
 ```
 
-Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and whoever can open the root is told about it alone. It is off until enabled. An unknown value or protocol, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install.
+Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and whoever can open the root is told about it alone. It starts off: preview it, then switch it on. An unknown value or protocol, a when that does not compile or that reads a value reported by several parts without naming one, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--cause` | bool | `false` | That the related event caused the event. Must be true |
 | `--description` | string | (none) | What it says happened, and why |
-| `--enabled` | bool | `false` | Whether the rule is on (default false) |
+| `--enabled` | bool | `false` | Leave it out: a new rule starts off, and true is a 422. Preview it, then switch it on with an update |
 | `--event` | string | (none) | The event being explained |
 | `--label` | string | (none) | A human label |
 | `--name` | string | (none) | The rule's name (lowercase kebab) |
@@ -33,11 +32,13 @@ Adds a rule that says one event caused another, on a component joined to its own
 | `--related-event` | string | (none) | The event that explains it |
 | `--relationship` | string | (none) | What joins the two events' components |
 | `--time-limit` | string | (none) | The longest time allowed between the two events, from 1m to 168h, such as 10m. An event may also be noticed up to five minutes before its cause, and never more than this |
+| `--type` | string | (none) | What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is |
+| `--when` | string | (none) | An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value["battery-charge"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits |
 
 Example:
 
 ```sh
-omniglass correlation-rule create --cause <bool> --event <json> --name name --related-event <json> --relationship <json> --time-limit time_limit
+omniglass correlation-rule create --event <json> --name name --related-event <json> --relationship <json> --time-limit time_limit --type type
 ```
 
 ### `omniglass correlation-rule delete`
@@ -45,10 +46,15 @@ omniglass correlation-rule create --cause <bool> --event <json> --name name --re
 Delete a correlation rule
 
 ```
-omniglass correlation-rule delete <name>
+omniglass correlation-rule delete <name> [flags]
 ```
 
-Removes a rule. An alarm it linked keeps its cause and no longer names the rule. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete on an all-scope grant. rule:delete counts only from a grant over the whole install. Hard delete: the row is removed.
+Removes a rule. An alarm it linked keeps its cause and root, also when it is evaluated again, and no longer names the rule. With include_open_alarms and the preview field of a preview of this delete, the open alarms are evaluated without the rule, exactly as previewed or not at all (a 409 when they have changed since); that needs component:read on every component (a 403). A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete on an all-scope grant. rule:delete counts only from a grant over the whole install. Hard delete: the row is removed.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--include-open-alarms` | bool | `false` | Apply the delete to the alarms already open too, as the preview listed. Left out, those the rule grouped stay grouped. It needs preview, and the right to read every component |
+| `--preview` | string | (none) | With include_open_alarms, the preview field of the answer to :preview for this delete |
 
 Example:
 
@@ -88,6 +94,36 @@ Example:
 omniglass correlation-rule list
 ```
 
+### `omniglass correlation-rule preview`
+
+Preview a change to a correlation rule
+
+```
+omniglass correlation-rule preview [flags]
+```
+
+Shows what a change to a correlation rule would do, writing nothing: a saved rule (name) with the fields the body gives standing in for its own (enabled to switch it on or off), or deleted (delete), or a new one, as switched on. For the alarms open now it says which would be grouped, come apart or move, under which root, and who their raise goes to while they stand alone: what an update or delete with include_open_alarms and this answer's preview field then does, or refuses to. For those that cleared in the last seven days it says what would have happened, by the connections there were then. A rule's when reads the values saved as each alarm opened, never those of now. Everything the caller may not read is left out before the rule is asked, so no name and no count tells of it. A change that a write would refuse is refused the same way. Gated by rule:read, and by alarm:read since it lists alarms (a 403).
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--delete` | bool | `false` | Preview deleting the saved rule |
+| `--description` | string | (none) | What it says happened, and why |
+| `--enabled` | bool | `false` | Whether the rule is on |
+| `--event` | string | (none) | The event being explained (replaces it) |
+| `--label` | string | (none) | A human label (empty clears it) |
+| `--name` | string | (none) | The saved rule to preview a change to, by name or uuid: its own fields stand in for any the body leaves out, enabled among them. Absent for a new rule, which is previewed as switched on |
+| `--related-event` | string | (none) | The event that explains it (replaces it) |
+| `--relationship` | string | (none) | What joins the two events' components (replaces it) |
+| `--time-limit` | string | (none) | The longest time allowed between the two events, from 1m to 168h, such as 10m |
+| `--type` | string | (none) | What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is |
+| `--when` | string | (none) | The expression that narrows what the other fields picked (empty clears it) |
+
+Example:
+
+```sh
+omniglass correlation-rule preview
+```
+
 ### `omniglass correlation-rule update`
 
 Update a correlation rule
@@ -96,18 +132,21 @@ Update a correlation rule
 omniglass correlation-rule update <name> [flags]
 ```
 
-Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). It moves no open alarm at once: each is evaluated by the rules there are when it is next evaluated. A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant. rule:update counts only from a grant over the whole install.
+Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). Every change is for the alarms that open after it: those already open stay as they are, also when they are evaluated again. With include_open_alarms and the preview field of a preview of the same change, it is applied to them too, exactly as previewed or not at all (a 409 when they have changed since); that needs component:read on every component (a 403). A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant. rule:update counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--cause` | bool | `false` | That the related event caused the event. Must be true |
 | `--description` | string | (none) | What it says happened, and why |
-| `--enabled` | bool | `false` | Whether the rule is on. Switching it changes no open alarm at once |
+| `--enabled` | bool | `false` | Whether the rule is on |
 | `--event` | string | (none) | The event being explained (replaces it) |
+| `--include-open-alarms` | bool | `false` | Apply the change to the alarms already open too, as the preview listed. Left out, they stay exactly as they are, also when they are evaluated again. It needs preview, and the right to read every component |
 | `--label` | string | (none) | A human label (empty clears it) |
+| `--preview` | string | (none) | With include_open_alarms, the preview field of the answer to :preview for this very change. When the open alarms have changed since, the change is refused with a 409: preview it again |
 | `--related-event` | string | (none) | The event that explains it (replaces it) |
 | `--relationship` | string | (none) | What joins the two events' components (replaces it) |
 | `--time-limit` | string | (none) | The longest time allowed between the two events, from 1m to 168h, such as 10m |
+| `--type` | string | (none) | What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is |
+| `--when` | string | (none) | The expression that narrows what the other fields picked (empty clears it) |
 
 Example:
 

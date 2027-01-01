@@ -73,6 +73,9 @@ var referenceFields = map[string]string{
 	"rule_id": "rule",
 	// An inherited grant's source group (#1135), by name beside its uuid.
 	"group_id": "group",
+	// Who a correlation rule's preview says is told (#4197), by username beside the
+	// uuid, and neither when the reader may not see who.
+	"recipient_id": "recipient",
 }
 
 // catalogNameRefs is the reverse direction: a response that names a renameable

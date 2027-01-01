@@ -38,7 +38,8 @@ type correlationRuleDoc struct {
 		SamePort  bool     `yaml:"same_port" json:"same_port"`
 	} `yaml:"relationship" json:"relationship"`
 	TimeLimit string `yaml:"time_limit" json:"time_limit"`
-	Cause     bool   `yaml:"cause" json:"cause"`
+	When      string `yaml:"when" json:"when,omitempty"`
+	Type      string `yaml:"type" json:"type"`
 }
 
 // parseCorrelationRules reads the rules strictly: a field nothing reads is an
@@ -71,7 +72,7 @@ func CorrelationRules() ([]storage.CorrelationRuleSpec, error) {
 			Event:        storage.CorrelationEvent{SampleKey: r.Event.SampleKey},
 			Related:      storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: r.Related.SampleKey}, AlarmEffect: r.Related.AlarmEffect, Caused: r.Related.Caused},
 			Relationship: storage.CorrelationRelationship{Side: r.Relationship.Side, Protocols: r.Relationship.Protocols, SamePort: r.Relationship.SamePort},
-			TimeLimit:    limit, Cause: r.Cause, Enabled: true}
+			TimeLimit:    limit, When: r.When, Type: r.Type, Enabled: true}
 	}
 	return out, nil
 }
@@ -100,10 +101,8 @@ func seedCorrelationRules(ctx context.Context, gw storage.Gateway) error {
 	if err != nil {
 		return err
 	}
-	for _, s := range specs {
-		if err := gw.UpsertCorrelationRule(ctx, s); err != nil {
-			return fmt.Errorf("seed: correlation_rule %s: %w", s.Name, err)
-		}
+	if err := gw.UpsertCorrelationRules(ctx, specs); err != nil {
+		return fmt.Errorf("seed: correlation rules: %w", err)
 	}
 	return nil
 }

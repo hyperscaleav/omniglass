@@ -9,13 +9,14 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-14 tools.
+15 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
 | [`list-alarms`](#list-alarms) | List the fleet's alarms | `component:read` | read-only, idempotent |
 | [`list-audit-log`](#list-audit-log) | List audit-trail events | `audit:read:admin` | read-only, idempotent |
 | [`list-component-types`](#list-component-types) | List component types | `component_type:read` | read-only, idempotent |
+| [`preview-correlation-rule`](#preview-correlation-rule) | Preview a change to a correlation rule | `rule:read` | read-only, idempotent |
 | [`list-event-type`](#list-event-type) | List event types | `event_type:read` | read-only, idempotent |
 | [`validate-expression`](#validate-expression) | Validate an expression | `rule:read` | read-only, idempotent |
 | [`preview-notification-type`](#preview-notification-type) | Preview a notification type against an alarm | `notification_type:read` | read-only, idempotent |
@@ -85,6 +86,31 @@ Lists the component_type catalog (the taxonomy a product is classified under: mi
 - Agent class: read
 - Arguments: none
 
+## `preview-correlation-rule`
+
+Preview a change to a correlation rule
+
+Shows what a change to a correlation rule would do, writing nothing: a saved rule (name) with the fields the body gives standing in for its own (enabled to switch it on or off), or deleted (delete), or a new one, as switched on. For the alarms open now it says which would be grouped, come apart or move, under which root, and who their raise goes to while they stand alone: what an update or delete with include_open_alarms and this answer's preview field then does, or refuses to. For those that cleared in the last seven days it says what would have happened, by the connections there were then. A rule's when reads the values saved as each alarm opened, never those of now. Everything the caller may not read is left out before the rule is asked, so no name and no count tells of it. A change that a write would refuse is refused the same way. Gated by rule:read, and by alarm:read since it lists alarms (a 403).
+
+- Route: `POST /api/v1/correlation-rules:preview`
+- Gate: `rule:read`
+- Assume: read-only, idempotent
+- Agent class: read
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `delete` | boolean | no | Preview deleting the saved rule |
+| `description` | string | no | What it says happened, and why |
+| `enabled` | boolean | no | Whether the rule is on |
+| `event` | object | no |  |
+| `label` | string | no | A human label (empty clears it) |
+| `name` | string | no | The saved rule to preview a change to, by name or uuid: its own fields stand in for any the body leaves out, enabled among them. Absent for a new rule, which is previewed as switched on |
+| `related_event` | object | no |  |
+| `relationship` | object | no |  |
+| `time_limit` | string | no | The longest time allowed between the two events, from 1m to 168h, such as 10m |
+| `type` | string | no | What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is |
+| `when` | string | no | The expression that narrows what the other fields picked (empty clears it) |
+
 ## `list-event-type`
 
 List event types
@@ -101,7 +127,7 @@ Lists every registered event type (official and custom). The catalog is fleet-wi
 
 Validate an expression
 
-Compiles an expression against a registered site's environment and answers whether it compiles, with positioned diagnostics, and the site's bindings, admitted builtins and run budget, all generated from the site's declaration. For criteria a sample key is required, and types the value (a metric is a number; a property is text, or a bool for a bool property). For calc the key is the rule's output key, typing the result, and the rule's inputs (and its tier, component by default) give the bindings, each input's alias bound to the list of its key's type (a system also binds members, one record per member); an input that is unknown, or an alias that is not an identifier, is reserved or repeats, is a 422; a name the expression uses that no alias binds is a diagnostic carrying that name (unbound); the answer's value_type so reveals a key's lane and data type to a rule:read holder, as the rule list already does. Compiles without the engine's program cache and stores and runs nothing. An unknown site, a missing or unknown key is a 422. Gated by rule:read.
+Compiles an expression against a registered site's environment and answers whether it compiles, with positioned diagnostics, and the site's bindings, admitted builtins and run budget, all generated from the site's declaration. For criteria a sample key is required, and types the value (a metric is a number; a property is text, or a bool for a bool property). A correlation rule's when is checked against the catalog the keys it reads come from, and the bindings then list those keys too. For calc the key is the rule's output key, typing the result, and the rule's inputs (and its tier, component by default) give the bindings, each input's alias bound to the list of its key's type (a system also binds members, one record per member); an input that is unknown, or an alias that is not an identifier, is reserved or repeats, is a 422; a name the expression uses that no alias binds is a diagnostic carrying that name (unbound); the answer's value_type so reveals a key's lane and data type to a rule:read holder, as the rule list already does. Compiles without the engine's program cache and stores and runs nothing. An unknown site, a missing or unknown key is a 422. Gated by rule:read.
 
 - Route: `POST /api/v1/expressions:validate`
 - Gate: `rule:read`
@@ -111,9 +137,9 @@ Compiles an expression against a registered site's environment and answers wheth
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `inputs` | array | no | For calc (required there), the rule's inputs: each bound by its alias, typed by its key (by name or uuid) |
-| `key` | string | no | The sample key that types the expression (required at both sites). For criteria, the key the rule reads: its lane and data type type the value (a metric is a number; a property is text, or a bool for a bool property). For calc, the rule's output key: its type is the result the reduce must yield |
+| `key` | string | no | The sample key that types the expression (required for criteria and calc). For criteria, the key the rule reads: its lane and data type type the value (a metric is a number; a property is text, or a bool for a bool property). For calc, the rule's output key: its type is the result the reduce must yield |
 | `owner_kind` | string | no | Deprecated: the older name of tier, read when tier is absent; a body giving both, differently, is a 422 |
-| `site` | string | yes | Where the expression is written: action, an action rule's when; calc, a calc rule's reduce; criteria, an event rule's fire_criteria or clear_criteria |
+| `site` | string | yes | Where the expression is written: action, an action rule's when; calc, a calc rule's reduce; correlation, a correlation rule's when; criteria, an event rule's fire_criteria or clear_criteria |
 | `source` | string | yes | The expression |
 | `tier` | string | no | For calc, the rule's tier, named as the routes name it (/calc-rules for component, /system-calc-rules for system): each input binds by its alias as the list of its current values (one per instance on a component, every member's on a system); a system also binds members, one record per slot-bound member with value.<alias> and has.<alias> per input; defaults to component |
 
