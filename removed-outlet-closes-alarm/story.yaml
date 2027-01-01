@@ -1,0 +1,40 @@
+title: Removing an outlet closes the alarm that counted it
+description: A calculated value counts a power unit's outlets that are off. Removing the one outlet that is off closes its alarm.
+setup:
+  - post: /metric-types
+    body: { name: outlets-off, label: Outlets off, data_type: int }
+  - post: /calc-rules
+    body:
+      name: outlets-off
+      component: hq-divisible-conference-1-power-1
+      inputs: [{ alias: outlet, key: outlet-state }]
+      reduce: { expr: "count(outlet, # == 'off')" }
+      output_key: outlets-off
+  - post: /event-rules
+    body:
+      name: outlet-is-off
+      component: hq-divisible-conference-1-power-1
+      sample_key: outlets-off
+      fire_criteria: { op: gt, value: 0 }
+      fire_event_type: rule-fired
+      severity: high
+      message: An outlet is off
+  - until: { get: /components/hq-divisible-conference-1-power-1/alarms, contains: An outlet is off, timeout: 180000 }
+  # Unplugged, the unit lists no outlet again, so the removed one stays removed.
+  - put: /components/hq-divisible-conference-1-power-1/impairment
+    body: { unplugged: true }
+  - until: { get: /components/hq-divisible-conference-1-power-1/alarms, contains: Reachability lost, timeout: 180000 }
+steps:
+  - goto: /components/hq-divisible-conference-1-power-1
+    caption: Outlet 4 is off, so a calculated count of outlets that are off raised an alarm.
+    hold: 1500
+  - cli: { run: 'omniglass component instance delete hq-divisible-conference-1-power-1 4; echo exit code $?', shows: exit code 0 }
+    caption: Remove outlet 4. The unit is unplugged, so it will not list it again.
+  - goto: /components/hq-divisible-conference-1-power-1
+    caption: The outlet alarm is gone. The other alarms are only about the unit being unplugged.
+    hold: 2500
+    poster: true
+  - goto: /alarms?state=cleared
+    caption: It is kept as a cleared alarm.
+  - wait: { text: An outlet is off, timeout: 20000 }
+    caption: No outlet that is left is off, so the alarm closed on its own.
