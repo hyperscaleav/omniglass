@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/correlate"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -460,14 +461,14 @@ func takenRowsSQL(rules []correlate.Rule) string {
 
 // read reads a round's inputs as the chooser takes them, and the version of the
 // rules in the database at that moment.
-func (s *ruleSet) read(ctx context.Context, q querier, raised []string, adopt bool) (correlate.Round, int64, error) {
+func (s *ruleSet) read(ctx context.Context, q querier, raised []string, adopt bool) (correlate.Round, *whenRun, int64, error) {
 	round, taken, version, err := scanRound(ctx, q, s.round, raised, adopt)
 	if err != nil {
-		return round, 0, err
+		return round, nil, 0, err
 	}
 	round.Raised, round.Adopting = raised, adopt
-	s.rulesFor(&round, taken)
-	return round, version, nil
+	run := s.rulesFor(&round, taken)
+	return round, run, version, nil
 }
 
 // scanRound runs a statement of a round's rows: its edges and alarms, the shipped
@@ -558,10 +559,16 @@ const correlationStampWait = 500 * time.Millisecond
 // alarm. wait, when not zero, is the longest the read may take. A set older
 // than the database's is read again and the round with it.
 func (p *PG) readRound(ctx context.Context, tx pgx.Tx, raised []string, adopt bool, wait time.Duration) (correlate.Round, *ruleSet, error) {
+	return p.readRoundAs(ctx, tx, raised, adopt, wait, scope.Set{All: true})
+}
+
+// readRoundAs is readRound with the lists a rule reads taken from the components
+// read admits alone, for an answer given to one reader.
+func (p *PG) readRoundAs(ctx context.Context, tx pgx.Tx, raised []string, adopt bool, wait time.Duration, read scope.Set) (correlate.Round, *ruleSet, error) {
 	var round correlate.Round
 	var set *ruleSet
 	err := p.inCorrelationSavepoint(ctx, tx, wait, func() (err error) {
-		if round, set, err = p.readRoundIn(ctx, tx, raised, adopt); err != nil {
+		if round, set, err = p.readRoundIn(ctx, tx, raised, adopt, read); err != nil {
 			return fmt.Errorf("the root inputs of %d alarms: %w", len(raised), err)
 		}
 		return nil
@@ -651,7 +658,7 @@ func (p *PG) stampUnasked(ctx context.Context, tx pgx.Tx, alarms []string) error
 	return err
 }
 
-func (p *PG) readRoundIn(ctx context.Context, tx pgx.Tx, raised []string, adopt bool) (correlate.Round, *ruleSet, error) {
+func (p *PG) readRoundIn(ctx context.Context, tx pgx.Tx, raised []string, adopt bool, read scope.Set) (correlate.Round, *ruleSet, error) {
 	set := p.correlation.Load()
 	for range 4 {
 		if set == nil {
@@ -664,11 +671,14 @@ func (p *PG) readRoundIn(ctx context.Context, tx pgx.Tx, raised []string, adopt 
 			}
 			p.correlation.Store(set)
 		}
-		round, version, err := set.read(ctx, tx, raised, adopt)
+		round, run, version, err := set.read(ctx, tx, raised, adopt)
 		if err != nil {
 			return correlate.Round{}, nil, err
 		}
 		if version == set.version {
+			if err := set.loadLists(ctx, tx, round, run, read); err != nil {
+				return correlate.Round{}, nil, err
+			}
 			return round, set, nil
 		}
 		set = nil
@@ -1005,6 +1015,7 @@ const CausedSuppressed = "caused by an upstream outage: its root alarm notifies 
 const (
 	CausedCleared  = "cleared while caused by an upstream outage"
 	CausedPromoted = "its root cleared and it is still failing: now a root of its own, told as raised"
+	CausedApart    = "no longer shown to be caused by another alarm: now a root of its own, told as raised"
 )
 
 const causedRootSQL = `case when promoted_at is null then coalesce(root_alarm_id::text, '') else '' end`
@@ -1109,6 +1120,10 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 		}
 		return tx.Commit(ctx)
 	}
+	why := CausedPromoted
+	if root == "" {
+		why = CausedApart
+	}
 	var promoted time.Time
 	if err := tx.QueryRow(ctx, `update alarm set promoted_at = now(), updated_at = now()
 		where id = $1::uuid and cleared_at is null and promoted_at is null returning promoted_at`, alarmID).Scan(&promoted); errors.Is(err, pgx.ErrNoRows) {
@@ -1117,7 +1132,7 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 		return fmt.Errorf("storage: promote alarm %s: %w", alarmID, err)
 	}
 	if err := writeAlarmAudit(ctx, tx, "", "promote", alarmID, map[string]any{"promoted_at": nil, "root_alarm_id": root},
-		map[string]any{"component": compName, "dedup_key": dedup, "promoted_at": promoted, "root_alarm_id": root, "Message": CausedPromoted}); err != nil {
+		map[string]any{"component": compName, "dedup_key": dedup, "promoted_at": promoted, "root_alarm_id": root, "Message": why}); err != nil {
 		return err
 	}
 	if err := p.RecomputeHealth(ctx, tx, compID); err != nil {

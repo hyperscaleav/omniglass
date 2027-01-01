@@ -153,6 +153,7 @@ type whenRun struct {
 	// when reads was not saved when the event happened.
 	unsaved map[string]map[string]bool
 	failed  map[string]error // the first failure of each rule that is its own, by name
+	lists   *listWorld       // what the whens that read a list are answered from (#4578)
 }
 
 func newWhenRun() *whenRun {
@@ -164,6 +165,9 @@ var errWhensTookTooLong = errors.New("the rules' whens took too long together")
 // bind gives r its when, to be asked in this run.
 func (run *whenRun) bind(r *correlate.Rule, w *rules.CorrelationWhen) {
 	name, id, downstream := r.Name, r.ID, r.Downstream
+	if w != nil {
+		r.Checks = w.Checks()
+	}
 	r.When = func(event, related correlate.Alarm, e correlate.Edge) bool {
 		if w == nil {
 			return false
@@ -176,6 +180,11 @@ func (run *whenRun) bind(r *correlate.Rule, w *rules.CorrelationWhen) {
 		if downstream {
 			p.EventPort, p.RelatedPort = e.Port, e.DependentPort
 		}
+		at, from := e.Dependent, e.Upstream
+		if downstream {
+			at, from = e.Upstream, e.Dependent
+		}
+		p.Lists = [2]*rules.CorrelationLists{run.lists.of(at, related.Since), run.lists.of(from, related.Since)}
 		p.Event, _ = event.Facts.(*rules.CorrelationFacts)
 		p.Related, _ = related.Facts.(*rules.CorrelationFacts)
 		began := time.Now()

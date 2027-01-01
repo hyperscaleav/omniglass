@@ -176,6 +176,11 @@ func (w *CorrelationWhen) Checks() int {
 	return n
 }
 
+// ListsRead reports which sides' lists the when reads.
+func (w *CorrelationWhen) ListsRead() (event, related bool) {
+	return w.lists[pairEvent] != [2]bool{}, w.lists[pairRelated] != [2]bool{}
+}
+
 // ReadsLists reports whether the when reads a list of either side, which is read
 // as the rule is asked and not saved with the alarm.
 func (w *CorrelationWhen) ReadsLists() bool { return w.lists != [2][2]bool{} }

@@ -25,6 +25,36 @@ type Reading struct {
 // knows, and nothing is proven by it.
 type Member struct{ Down, Answers bool }
 
+// FoldReadings is a component's reading from those of its instances: it answers
+// while any does, and does not when none does.
+func FoldReadings(in []Reading) Reading {
+	var up, down Reading
+	for _, r := range in {
+		switch {
+		case r.Up:
+			if !up.Up || r.Changed.Before(up.Changed) {
+				up.Up, up.Changed = true, r.Changed
+			}
+			up.Read = later(up.Read, r.Read)
+		case r.Down:
+			down.Down, down.Read, down.Changed = true, later(down.Read, r.Read), later(down.Changed, r.Changed)
+		default:
+			return Reading{}
+		}
+	}
+	if up.Up {
+		return up
+	}
+	return down
+}
+
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
 // member reads r against an outage that began at since.
 func member(r Reading, since time.Time) Member {
 	checked := r.Read.After(since)

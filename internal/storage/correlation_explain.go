@@ -62,7 +62,7 @@ func (p *PG) ExplainAlarm(ctx context.Context, componentID, alarmID string, read
 
 // explainAloneTx is ExplainAlarm's rules for an open alarm nothing causes.
 func (p *PG) explainAloneTx(ctx context.Context, tx pgx.Tx, alarmID string, read scope.Set) ([]CorrelationVerdict, error) {
-	round, _, err := p.readRound(ctx, tx, []string{alarmID}, false, correlationWait)
+	round, _, err := p.readRoundAs(ctx, tx, []string{alarmID}, false, correlationWait, read)
 	if err != nil {
 		return nil, err
 	}
