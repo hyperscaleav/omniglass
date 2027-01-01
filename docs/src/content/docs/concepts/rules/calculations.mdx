@@ -238,7 +238,8 @@ A rule runs where samples are written, on a durable pending set and a server tic
   with the reason `link_ended`. The next value the rule works out counts again. While another input is
   missing for any other reason, nothing is written, as above. That holds for an input that lost only some of its
   values to a relationship, such as one outlet of three, and still had others: if those go missing later,
-  the old relationship is not the reason.
+  the old relationship is not the reason. A table row that [ends](/concepts/health-and-alarms/alarms-actions/),
+  such as a port or an outlet, is treated the same way.
 - **Losing its components.** A system's value also ends when the components that gave an input its value are
   taken out of their slots or deleted, and no component left in a slot ever had that input. It ends the same
   way: it stays in the history, and an alarm on it clears with the reason `link_ended`. A component that only
@@ -298,6 +299,8 @@ peak, and `count(rtt, .value > 50)` how many samples crossed 50.
 - **An ended relationship.** What a service reported before its relationship ended is part of the
   component's history. It stays in the window until it ages out, so an alarm on a one-hour window can stay
   open for up to an hour after. A fold keeps it for as long as its window reaches back.
+- **An ended table row.** What a row said before it ended stays in the window until it ages out, and a fold
+  keeps it for as long as its window reaches back.
 - **Preview** weighs a windowed input as a range read, so a windowed candidate previews fewer owners.
 
 A windowed rule is written from the CLI or the API: the console has no window field. A window is set by hand, with no cap derived from the key's declared cadence, and a windowed rule has no backtest. A sample's outcome (a lost probe) and `rate` are not `window_seconds` inputs (a fold over a standard window has `rate`, below), and a system rule takes no `window_seconds` input: it folds over a standard window instead ([windows and folds](#windows-and-folds)).

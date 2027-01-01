@@ -90,6 +90,10 @@ const systemFeedersFile = "20270101184020_system_calc_input_feeders.sql"
 // refuse a delete (#4550), metric_series's among them.
 const typeDeleteFile, typeDeleteValidateFile = "20270101153656_type_delete_keeps_history.sql", "20270101153659_type_delete_keeps_history_validate.sql"
 
+// endedRowsFile notes what ended table rows took (#4548), which it reads from
+// metric_series too.
+const endedRowsFile = "20270101194044_ended_rows_look_again.sql"
+
 // belowNarrowMetric stands a fixture's database just below the narrow metric
 // lane (#1275): the backfill is frozen at the wide metric table it ran
 // against, so it runs there, as it did on every install.
@@ -139,7 +143,7 @@ func belowNarrowMetric(t *testing.T, dsn string) {
 			e.Name() == metricBlockLineageFile || e.Name() == metricTrendDirtyRawOnlyFile || e.Name() == rekeyEmptyInstanceMigration ||
 			e.Name() == metricTrendFirstLastFile || e.Name() == metricSeriesRecordFile || e.Name() == metricSeriesDoubtFile ||
 			e.Name() == endedLinksFile || e.Name() == typeDeleteFile || e.Name() == typeDeleteValidateFile ||
-			e.Name() == systemFeedersFile {
+			e.Name() == systemFeedersFile || e.Name() == endedRowsFile {
 			continue
 		}
 		// The migrate:up line goes with any options on it, such as transaction:false.
