@@ -205,6 +205,30 @@ func TestAPersonsOwnRuleReadsWhatOtherComponentsShow(t *testing.T) {
 	}
 }
 
+// A server that has just started has read no rules yet, and still checks the
+// reasons of the alarms that are open.
+func TestAServerJustStartedChecksReasonsAgain(t *testing.T) {
+	t.Parallel()
+	r := newRack(t)
+	r.stops(t, "pdu-1", 30*time.Second)
+	tv := r.stops(t, "tv-1", 30*time.Second)
+	r.stops(t, "cam-1", 30*time.Second)
+	r.answered(t, "tv-1", "down", time.Now())
+	r.answered(t, "cam-1", "down", time.Now())
+	r.answered(t, "peer-1", "up", time.Now())
+	fresh, err := storage.NewPG(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(fresh.Close)
+	if err := fresh.SweepEventRules(r.ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.reason(t, tv); got != "pdu-1 upstream-power-lost" {
+		t.Errorf("after the new server's sweep: %q, want pdu-1 upstream-power-lost", got)
+	}
+}
+
 // Past the rule's time limit the reason stays as it is.
 func TestAReasonStopsChangingAfterTheTimeLimit(t *testing.T) {
 	t.Parallel()

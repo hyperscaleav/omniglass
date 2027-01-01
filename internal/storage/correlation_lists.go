@@ -241,6 +241,17 @@ const sharpenDueSQL = `select distinct a.id::text from unnest($1::uuid[], $2::in
 // With no such rule, or no such alarm, it is one small read or none.
 func (p *PG) sharpenReasons(ctx context.Context, now time.Time) error {
 	set := p.correlation.Load()
+	if set == nil {
+		// Just started: no alarm has had the rules read yet.
+		var err error
+		if set, err = readRuleSet(ctx, p.pool); err != nil {
+			return err
+		}
+		if set.version == 0 {
+			return nil
+		}
+		p.correlation.CompareAndSwap(nil, set)
+	}
 	ids, limits := set.sharpenRules()
 	if len(ids) == 0 {
 		return nil

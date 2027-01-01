@@ -49,16 +49,16 @@ func BenchmarkASwitchGoesDown(b *testing.B) {
 	run(`insert into component (name, product_id) select n, (select id from product where name = 'generic-device') from (
 		select 'core' as n union all select 'pdu-' || i from generate_series(0, $1::int - 1) i
 		union all select 'item-' || i from generate_series(0, $2::int - $1::int - 1) i) x`, pdus, components)
-	join := func(kind, protocol, from, to string) {
+	join := func(kind, medium, protocol, from, to string) {
 		run(`with made as (
 				insert into connection_relationship (from_component_id, to_component_id, kind, medium, reached_through, by)
-				select s.id, c.id, '` + kind + `', '` + kind + `', false, 'hand' from component c join component s on ` + from + ` where ` + to + ` returning id, from_component_id, to_component_id
+				select s.id, c.id, '` + kind + `', '` + medium + `', false, 'hand' from component c join component s on ` + from + ` where ` + to + ` returning id, from_component_id, to_component_id
 			), carried as (insert into connection_relationship_protocol (connection_id, protocol, direction, provider) select id, '` + protocol + `', 'forward', 'from' from made)
 			insert into connection_edge (connection_id, protocol, provider_component_id, dependent_component_id, reached_through)
 			select id, '` + protocol + `', from_component_id, to_component_id, false from made`)
 	}
-	join("network-link", "network", `s.name = 'core'`, `c.name <> 'core'`)
-	join("power-cord", "ac_power", `s.name = 'pdu-' || (split_part(c.name, '-', 2)::int / `+strconv.Itoa(powered)+`)`,
+	join("network-link", "cat6", "network", `s.name = 'core'`, `c.name <> 'core'`)
+	join("power-cord", "power-cord", "ac_power", `s.name = 'pdu-' || (split_part(c.name, '-', 2)::int / `+strconv.Itoa(powered)+`)`,
 		`c.name like 'item-%' and split_part(c.name, '-', 2)::int < `+strconv.Itoa(pdus*powered))
 	rows, err := conn.Query(ctx, `select id::text from component where name = 'core' or name like 'pdu-%' or name like 'item-%' order by name`)
 	if err != nil {
