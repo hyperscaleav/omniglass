@@ -15,7 +15,7 @@ refs: [4464, 10, 1498, 2687, 3873, 4076, 4446]
      and all they own.
   2. **On a system**, it does the same to the system and the components in it, wherever they are placed. It is one
      step: not those components' other systems. It reaches the systems inside that one, as it did before, but not
-     the components of those.
+     the components of those. (**Amended by #4588:** it no longer reaches the systems inside.)
   3. **A component in more than one system** is deleted or moved only by someone who may do that on all of them.
      This holds when it moves along with a system or a location too. Any one of them is enough to edit it, command
      it, or take it out of your own system. The refusal names no system.
