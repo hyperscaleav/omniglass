@@ -78,7 +78,17 @@ func (p *PG) ListRelated(ctx context.Context, alarmIDs []string, eventIDs []int6
 	args := append([]any{uuidRoots(alarmIDs), eventIDs}, components.Args...)
 	args = append(args, systems.Args...)
 	seen := relatedSeen(components, systems)
-	rows, err := p.pool.Query(ctx, joinReadFilters(components, systems)+`
+	// A list of thousands is planned dear enough for Postgres to compile it,
+	// which costs more than the read.
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return out, fmt.Errorf("storage: begin read related events: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := noJIT(ctx, tx); err != nil {
+		return out, err
+	}
+	rows, err := tx.Query(ctx, joinReadFilters(components, systems)+`
 		select h.alarm, h.event, h.rule_id::text, h.rule_name, o.id, et.name, o.received_at, o.message,
 			coalesce(a.id::text, ''), coalesce(a.severity, ''),
 			coalesce(c.id::text, ''), coalesce(c.name, ''), coalesce(c.label, ''),
