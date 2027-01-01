@@ -270,14 +270,14 @@ func holdInserts(t *testing.T, r *endedRig, table, kind string) {
 // waitBlocked waits until n sessions of this database wait on a lock.
 func (r *endedRig) waitBlocked(n int) {
 	r.t.Helper()
-	for end := time.Now().Add(4 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 		var got int
 		r.must(r.conn.QueryRow(r.ctx, `select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`).Scan(&got))
 		if got >= n {
 			return
 		}
 	}
-	r.t.Logf("fewer than %d sessions waiting", n)
+	r.t.Fatalf("fewer than %d sessions waiting on a lock", n)
 }
 
 // A property type that names unlinked records is not deleted: the delete would

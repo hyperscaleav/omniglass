@@ -10,8 +10,9 @@ refs: [4550, 4411]
 - **Decision:** a custom metric or property type with stored values cannot be deleted (architect, 2026-12-31).
   A value counts in any form it is kept in: a reading, a rolled-up hour, a calculated or intended value,
   or a record a service reported that the type names or describes. A type whose values have all aged out
-  can be deleted: for a metric that includes its hourly rollups, while a property series keeps its newest
-  value, so a property type that was used rarely ages out. It is also kept while an alarm is open from a rule that reads it, since an alarm can
+  can be deleted, and for a metric that includes its hourly rollups. A command's intended value never ages
+  out, so a metric type that has one stays while its component does. A property always keeps its newest
+  value, so a property type that has been used does not become deletable just by waiting. It is also kept while an alarm is open from a rule that reads it, since an alarm can
   outlive the values that opened it. The refusal names the type and nothing else.
 - **Context:** the delete took each metric series with it, so the stored samples could no longer be read,
   and it deleted property values outright. History is always kept. The foreign keys from stored values to

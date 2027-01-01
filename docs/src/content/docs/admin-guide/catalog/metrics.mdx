@@ -76,7 +76,7 @@ the console, the CLI and the API:
 - **It has stored values.** History is always kept. This covers values of components that have since left
   their system or lost their endpoint, and values a calculated rule wrote. Once every stored value has
   aged out under [retention](/concepts/telemetry/properties/), hourly rollups included
-  (`retention.trend_days`, two years by default), the type can be deleted. Deleting a component removes that component's own values, so they no longer count.
+  (`retention.trend_days`, two years by default), the type can be deleted. A command's intended value never ages out, so a metric type that has one stays while its component does. Deleting a component removes that component's own values, so they no longer count.
 - **An alarm is still open** from a rule that reads it. Delete the type once the alarm clears.
 - A calculated rule or a correlation rule uses it, as the API refusal names.
 
