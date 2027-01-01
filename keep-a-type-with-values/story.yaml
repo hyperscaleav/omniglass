@@ -1,0 +1,29 @@
+title: A metric type with stored values stays
+description: Deleting a metric type that has readings is refused, and the readings are still there.
+setup:
+  - post: /locations
+    body: { name: pump-room, label: Pump room, location_type: campus }
+  - post: /components
+    body: { name: pump-1, label: Pump 1, product: generic-device, location: pump-room }
+  - post: /metric-types
+    body: { name: pump-speed, label: Pump speed, data_type: float, unit: rpm }
+  - post: /telemetry:push
+    body: { owner: { kind: component, ref: pump-1 }, metrics: [{ name: pump-speed, value: 1450 }] }
+steps:
+  - goto: /metrics
+    caption: Pump speed is a custom metric. Pump 1 has reported it.
+  - click: 'text=pump-speed >> nth=0'
+    caption: Open it.
+  - click: { role: button, name: Edit, exact: true }
+    caption: Try to delete it.
+  - click: { role: button, name: Delete, exact: true }
+    caption: Delete.
+  - click: '[role=alertdialog] footer >> role=button[name="Delete metric"]'
+    caption: Confirm.
+  - wait: { text: it has stored values }
+    caption: Refused, and it says why.
+    hold: 2000
+  - cli: { run: omniglass metric-type delete pump-speed, shows: it has stored values, exits: 1 }
+    caption: The CLI says the same.
+  - cli: { run: omniglass component metric sample list pump-1 pump-speed, shows: "1450", lines: 20 }
+    caption: The reading is still there.
