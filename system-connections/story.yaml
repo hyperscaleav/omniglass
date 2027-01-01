@@ -1,0 +1,52 @@
+title: Wire one system differently from its standard
+description: A system changes a port, drops a connection, and goes back to its standard.
+setup:
+  - post: /standards/local/divisible-conference/connections
+    body: { kind: power-cord, from_slot: power, from_port: "1", to_slot: codec }
+  - post: /standards/local/divisible-conference/connections
+    body: { kind: power-cord, from_slot: power, from_port: "2", to_slot: main-display }
+  - post: /systems
+    body: { name: east-conference, label: East Conference, standard_id: divisible-conference, location: hq-tower-12-01 }
+  - post: /components
+    body: { name: east-pdu, label: East PDU, product: ferrite-pdu-4c, location: hq-tower-12-01 }
+  - post: /components
+    body: { name: east-codec, label: East Codec, product: kestrel-relay-c1, location: hq-tower-12-01 }
+  - post: /components
+    body: { name: east-display, label: East Display, product: boreal-edge-86, location: hq-tower-12-01 }
+  - put: /systems/east-conference/slots/power/assignments/east-pdu
+    body: {}
+  - put: /systems/east-conference/slots/codec/assignments/east-codec
+    body: {}
+  - put: /systems/east-conference/slots/main-display/assignments/east-display
+    body: {}
+steps:
+  - goto: /systems/east-conference?tab=relationships
+    caption: This system got two power cords from its standard
+  - wait: { selector: '[data-testid="system-connections"]' }
+    caption: Both read From the standard
+  - click: { role: button, name: Change ports into East Display }
+    caption: Here the display is on another outlet
+  - click: 'input[aria-label="From port"]'
+    caption: The standard says outlet 2
+  - press: Backspace
+    caption: Clear it
+  - type: { target: 'input[aria-label="From port"]', text: "3" }
+    caption: Type the outlet it really uses
+  - click: { role: button, name: Save ports }
+    caption: The cord moves to outlet 3
+  - wait: { text: Changed here }
+    caption: It reads Changed here, with what the standard says
+    hold: 1500
+  - click: { role: button, name: "Not wired here: into East Codec" }
+    caption: And the codec has no cord from this PDU
+  - click: { role: button, name: Not wired here, exact: true }
+    caption: Confirm it
+  - wait: { selector: '[data-state="not_wired"]' }
+    caption: The line stays listed as Not wired here
+    hold: 1500
+  - click: { role: button, name: Use the standard into East Codec }
+    caption: Changed our mind, so use the standard
+  - wait: { selector: '[data-state="connected"][data-source="from_standard"]' }
+    caption: The cord is back, from the standard
+    poster: true
+    hold: 2000
