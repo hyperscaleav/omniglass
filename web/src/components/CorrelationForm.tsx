@@ -197,8 +197,8 @@ export default function CorrelationForm(p: {
               <code class="font-data text-base-content">related_event</code> is the {boxName(d(), d().sameSystem ? "upper" : d().root)} box,{" "}
               <code class="font-data text-base-content">event</code> the {boxName(d(), d().sameSystem || d().root === "upper" ? "lower" : "upper")} box.
             </span>
-            <FieldRow label="Expression" help={EXPRESSION_HELP}>
-              <ExpressionField offer site="correlation" keyless sampleKey="" label="Expression" placeholder="event.product == related_event.product" value={d().when} onInput={(when) => change((was) => ({ ...was, when }))} onCheck={setWhenOk} />
+            <FieldRow label="Expression" help={EXPRESSION_HELP} hint={d().when ? undefined : "The example checks that the battery was nearly empty."}>
+              <ExpressionField offer site="correlation" keyless sampleKey="" label="Expression" placeholder={'event.value["battery-charge"] < 0.1'} value={d().when} onInput={(when) => change((was) => ({ ...was, when }))} onCheck={setWhenOk} />
             </FieldRow>
           </div>
 

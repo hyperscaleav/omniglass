@@ -261,7 +261,10 @@ const editorTheme = EditorView.theme({
     color: "var(--color-primary-content)",
   },
   ".cm-completionDetail": { opacity: "0.6", marginLeft: "0.75em", fontStyle: "normal" },
-  ".cm-completionInfo": { maxWidth: "20rem", padding: "0.375rem 0.5rem", fontSize: "12px" },
+  // The box beside the list says what the selected word is. It starts at that
+  // row's top, so its first line is set to sit level with the row's word. The
+  // two classes outrank the library's own rule for it.
+  ".cm-tooltip.cm-completionInfo": { maxWidth: "20rem", padding: "0 0.5rem 2px", lineHeight: "16px", fontSize: "12px" },
   ".cm-diagnostic-error": { borderLeftColor: "var(--color-error)" },
   ".cm-diagnostic-warning": { borderLeftColor: "var(--color-warning)" },
   ".cm-diagnostic-hint, .cm-diagnostic-info": { borderLeftColor: "var(--color-info)" },

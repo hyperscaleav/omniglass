@@ -302,6 +302,12 @@ describe("the new rule form", () => {
     expect(PICTURE_HINTS.relationship).toContain("A connection is one kind of relationship.");
   });
 
+  it("gives an example a person can read, and says what it checks while the field is empty", async () => {
+    const { form } = await open();
+    await waitFor(() => expect(form.querySelector(".cm-placeholder")?.textContent).toBe('event.value["battery-charge"] < 0.1'));
+    expect(form.textContent).toContain("The example checks that the battery was nearly empty.");
+  });
+
   it("shows nothing of Caused by on a Related to rule", async () => {
     const { form, add } = await open({}, "Related to");
     await add("upstream", "Power off");

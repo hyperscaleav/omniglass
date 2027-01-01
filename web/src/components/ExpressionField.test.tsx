@@ -24,7 +24,15 @@ function answer(source: string) {
   const bad = source.includes("humidity");
   const sum = source.startsWith("sum(");
   const decimal = source.includes("== 1.5");
-  const diagnostics = bad
+  // An expression that compiles to something other than true or false.
+  const other = /^"|^1 \+ 2$/.test(source) ? (source.startsWith('"') ? "string" : "int") : "";
+  // Two refusals whose compiler words say nothing to a reader.
+  const raw = source.endsWith("<") ? "unexpected token EOF" : source === "event.nope" ? 'type struct { Type string "expr:\\"type\\"" } has no field nope' : "";
+  const diagnostics = raw
+    ? [{ line: 1, column: 1, phase: "type", severity: "error", message: raw }]
+    : other
+    ? [{ line: 1, column: 1, phase: "type", severity: "error", message: `expected bool, but got ${other}` }]
+    : bad
     ? [{ line: 2, column: 3, phase: "type", severity: "error", message: "unknown name humidity", unbound: "humidity" }]
     : sum
       ? [{ line: 1, column: 1, phase: "type", severity: "error", code: "sum-of-bools", message: "sum adds numbers; to count matches use count(...)",
@@ -33,7 +41,7 @@ function answer(source: string) {
         ? [{ line: 1, column: 7, phase: "lint", severity: "warning", code: "float-equality", message: "a measured number seldom equals 1.5 exactly" }]
         : [];
   return {
-    ok: !bad && !sum, site: "criteria", value_type: "number", result_type: "bool", diagnostics,
+    ok: !bad && !sum && !other && !raw, site: "criteria", value_type: "number", result_type: "bool", diagnostics,
     bindings, builtins: ["abs", "len"], budget: { iterations: 10000, memory: 10000, deadline: "5ms" },
   };
 }
@@ -402,6 +410,36 @@ describe("ExpressionField's verdict", () => {
       fireEvent.click(ed);
       await new Promise((r) => setTimeout(r, 150));
       expect(offered(ed)).toEqual([]);
+    });
+  });
+
+  describe("the two checks of a condition", () => {
+    const said = async () => (await screen.findByRole("list", { name: "Checks" })).textContent;
+    const checked = (source: string) => mount(source, "temperature-c", false, { offer: true });
+
+    it("passes both", async () => {
+      checked("value > 40");
+      await waitFor(async () => expect(await said()).toBe("It compilesIt returns true or false"));
+      expect(screen.queryByText(/yields/)).toBeNull();
+    });
+
+    it("fails the first, says what to fix, and does not judge the second", async () => {
+      checked("humidity > 1");
+      await waitFor(async () => expect(await said()).toBe("It does not compile–It returns true or false, not checked yet"));
+      expect(screen.getByTestId("expression-diagnostic").textContent).toContain("unknown name humidity");
+    });
+
+    it.each([["value <", "Something is missing at the end."], ["event.nope", "There is no field called nope."]])("says %s in plain words", async (source, words) => {
+      checked(source);
+      await waitFor(() => expect(screen.getByTestId("expression-diagnostic").textContent).toContain(words));
+      expect(screen.getByTestId("expression-diagnostic").textContent).not.toMatch(/EOF|struct/);
+    });
+
+    it.each([['"a"', "text"], ["1 + 2", "a number"]])("fails the second for %s, and says what to fix", async (source, kind) => {
+      checked(source);
+      await waitFor(async () => expect(await said()).toBe(`It compilesIt does not return true or false. It returns ${kind}: compare it with something, using == or >.`));
+      // The compiler's own words would say it twice.
+      expect(screen.queryByTestId("expression-diagnostic")).toBeNull();
     });
   });
 });

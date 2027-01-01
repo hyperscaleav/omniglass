@@ -75,6 +75,12 @@ test.describe("correlation rules @simulator", () => {
       await page.keyboard.press("Escape");
       await expect(page.getByRole("listbox")).toBeHidden();
       await expect(form).toBeVisible();
+      // The example the empty field shows passes both checks.
+      const expression = form.getByRole("textbox", { name: "Expression" });
+      await expression.fill('event.value["battery-charge"] < 0.1');
+      await expect(form.getByRole("list", { name: "Checks" })).toHaveText("It compilesIt returns true or false");
+      await expression.fill("");
+      await expression.blur();
       await add("upstream");
       await add("upstream", "Lamp out");
       await add("downstream");

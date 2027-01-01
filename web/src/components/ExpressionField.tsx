@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createSignal, createUniqueId, onCleanup, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import InfoTip from "./InfoTip";
+import { Check, X } from "./icons";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import { caretOf, validateExpression, type ExpressionBinding, type ExpressionCheck, type ValidateExpression } from "../lib/expressions";
@@ -166,10 +167,13 @@ export default function ExpressionField(p: {
     vocabSeq++;
   });
 
-  const diagnostics = () => check()?.diagnostics ?? [];
+  // A condition that compiles and answers with something else: the server
+  // refuses it in the compiler's words, which the second check says instead.
+  const returns = () => (p.offer ? (check()?.diagnostics ?? []).map((d) => NOT_BOOL.exec(d.message)?.[1]).find(Boolean) : undefined);
+  const diagnostics = () => (check()?.diagnostics ?? []).filter((d) => !(returns() && NOT_BOOL.test(d.message)));
   // Only an error refuses the source; a warning or a hint rides along with
   // one that compiles, so it never marks the field invalid.
-  const refused = () => diagnostics().some((d) => d.severity === "error");
+  const refused = () => (check()?.diagnostics ?? []).some((d) => d.severity === "error");
 
   const host = (
     <div
@@ -262,6 +266,16 @@ export default function ExpressionField(p: {
           <span class="text-[11px] text-faint">{p.needsKey ?? "Choose what the rule reads to check this expression."}</span>
         </Show>
         <Show when={failed()}>{(m) => <span class="text-[11px] text-error">{m()}</span>}</Show>
+        <Show when={p.offer && check()}>
+          <ul aria-label="Checks" class="flex flex-col gap-0.5 text-[12px]" data-testid={check()!.ok ? "expression-ok" : "expression-checks"}>
+            <Condition state={check()!.ok || returns() ? "passed" : "failed"}>{check()!.ok || returns() ? "It compiles" : "It does not compile"}</Condition>
+            <Condition state={check()!.ok ? "passed" : returns() ? "failed" : "waiting"}>
+              <Show when={returns()} fallback={check()!.ok ? "It returns true or false" : "It returns true or false, not checked yet"}>
+                It does not return true or false. It returns {kindWord(returns()!)}: compare it with something, using == or {">"}.
+              </Show>
+            </Condition>
+          </ul>
+        </Show>
         <For each={diagnostics()}>
           {(d) => {
             const at = caretOf(checked, d.line, d.column);
@@ -286,7 +300,7 @@ export default function ExpressionField(p: {
                       <span class="font-semibold">{SEVERITY_WORD[d.severity]}: </span>
                     </Show>
                     {d.line > 0 ? `Line ${d.line}, column ${d.column}: ` : ""}
-                    {d.message}
+                    {p.offer ? plainly(d.message) : d.message}
                   </span>
                   <Show when={d.code}>
                     <Tooltip as="a" class="link font-data text-[11px] text-muted" href={diagnosticHref(d.code!)} target="_blank" rel="noreferrer"
@@ -312,7 +326,7 @@ export default function ExpressionField(p: {
             );
           }}
         </For>
-        <Show when={check()?.ok}>
+        <Show when={!p.offer && check()?.ok}>
           <span class="text-[11px] text-success" data-testid="expression-ok">Compiles; yields {check()!.result_type}.</span>
         </Show>
       </div>
@@ -344,6 +358,34 @@ export default function ExpressionField(p: {
         )}
       </Show>
     </>
+  );
+}
+
+const NOT_BOOL = /^expected bool, but got (\S+)$/;
+const kindWord = (got: string) => (got === "string" ? "text" : /^(u?int|float)/.test(got) ? "a number" : got);
+
+// The compiler's words for the two mistakes a person makes most, which name
+// its own tokens and types, said as what is wrong.
+const plainly = (message: string) => {
+  if (message === "unexpected token EOF") return "Something is missing at the end.";
+  const field = / has no field (\S+)$/.exec(message);
+  return field && message.startsWith("type ") ? `There is no field called ${field[1]}.` : message;
+};
+
+// One condition an expression has to meet, marked by shape and words as much
+// as by colour.
+function Condition(p: { state: "passed" | "failed" | "waiting"; children: JSX.Element }): JSX.Element {
+  return (
+    <li class={["flex items-start gap-1.5", { "text-success": p.state === "passed", "text-error": p.state === "failed", "text-faint": p.state === "waiting" }]}>
+      <span aria-hidden="true" class="mt-0.5 flex h-3.5 w-3.5 flex-none items-center justify-center">
+        <Show when={p.state !== "waiting"} fallback="–">
+          <Show when={p.state === "passed"} fallback={<X size={13} />}>
+            <Check size={13} />
+          </Show>
+        </Show>
+      </span>
+      <span>{p.children}</span>
+    </li>
   );
 }
 
