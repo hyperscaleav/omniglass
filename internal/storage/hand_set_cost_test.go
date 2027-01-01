@@ -94,3 +94,51 @@ func TestQueryCostOfSettingAPropertyByHand(t *testing.T) {
 		})
 	}
 }
+
+// A system rule that reads a member's value asks for the one set by hand with
+// one probe, however often the value has been set.
+func TestQueryCostOfASystemRuleReadingAValueSetByHandManyTimes(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name:         "evaluate a system whose member was set by hand many times",
+		LogEveryPlan: true,
+		// Items is the values tv has had of each kind.
+		Items: 2000,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := handSetRack(t, db, items)
+			if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "room"}, all, all, all); err != nil {
+				t.Fatal(err)
+			}
+			if err := gw.AddMember(ctx, "", "room", "tv", all, all, all, all); err != nil {
+				t.Fatal(err)
+			}
+			fire := `any(members, #["power-state"] == "off")`
+			if _, err := gw.CreateSystemEventRule(ctx, "", storage.SystemEventRuleSpec{Name: "room-off", FireCriteria: &fire,
+				Severity: ptrStr("high"), FireEventType: ptrStr("rule-fired"), Message: ptrStr("Off"), BindSystem: "room",
+				ComponentRead: all, SystemRead: all, SystemUpdate: all, VariableRead: all}, all); err != nil {
+				t.Fatal(err)
+			}
+			var room string
+			if err := gw.ExportSystemIDByName(ctx, "room", &room); err != nil {
+				t.Fatal(err)
+			}
+			return func() error { return gw.ExportEvaluateSystem(ctx, room) }
+		},
+	})
+	read := false
+	for sql, large := range r.Large.Costs {
+		// The one statement that returns values set by hand.
+		if !strings.Contains(sql, "h.value #>>") {
+			continue
+		}
+		read = true
+		if small := r.Small.Costs[sql]; large.Read > 2*small.Read+100 {
+			t.Errorf("reads %d rows with %d values set by hand and %d with %d, want no growth: %s\n%s",
+				small.Read, r.Small.Items, large.Read, r.Large.Items, sql, large.Plan)
+		}
+	}
+	if !read {
+		t.Error("the evaluation did not read the values set by hand")
+	}
+}

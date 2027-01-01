@@ -65,15 +65,15 @@ type handValue struct {
 }
 
 // handValues reads the values set by hand on components of the keys given, by
-// component and key. A nil components reads every component's.
+// component and key, one probe a component and key (handSetSQL), however often
+// each was set. A nil components reads every component's.
 func handValues(ctx context.Context, q txQuerier, components, keys []string) (map[string]map[string]handValue, error) {
-	rows, err := q.Query(ctx, `select h.component_id::text, h.name, h.value #>> '{}', h.ts from (
-			select distinct on (p.component_id, t.name) p.component_id, t.name, p.value, p.ts
-			from property p join property_type_in_effect() t on t.id = p.property_type_id
-			where p.provenance = 'declared' and p.instance = '' and p.component_id is not null
-				and ($1::uuid[] is null or p.component_id = any($1::uuid[])) and t.name = any($2::text[])
-			order by p.component_id, t.name, p.id desc) h
-		where h.value <> 'null'::jsonb order by 1, 2`, components, keys)
+	rows, err := q.Query(ctx, `select c.id::text, t.name, h.value #>> '{}', h.ts
+		from (select distinct u.id from unnest(coalesce($1::uuid[], array(select id from component))) u(id)) c
+		cross join property_type_in_effect() t
+		cross join lateral (`+handSetSQL("component_id", "c.id", "t.id")+`) h
+		where t.name = any($2::text[])
+		order by 1, 2`, components, keys)
 	if err != nil {
 		return nil, fmt.Errorf("storage: values set by hand: %w", err)
 	}
