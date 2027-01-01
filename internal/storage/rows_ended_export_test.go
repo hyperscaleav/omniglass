@@ -19,3 +19,7 @@ func ExportLockWaiters(ctx context.Context, p *PG) (n int, err error) {
 	err = p.pool.QueryRow(ctx, `select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`).Scan(&n)
 	return n, err
 }
+
+// ExportEndedRerunBatch is how many components one transaction of the sweep
+// takes.
+const ExportEndedRerunBatch = endedRerunBatch

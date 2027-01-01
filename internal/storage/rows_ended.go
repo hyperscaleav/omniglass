@@ -114,18 +114,36 @@ func (p *PG) noteRowsLost(ctx context.Context, tx pgx.Tx, ended []endedRow) erro
 	return nil
 }
 
+// endedRerunBatch is how many waiting components one transaction takes.
+const endedRerunBatch = 100
+
 // rerunEndedRows sets when the rows' values were lost and has the rules that
 // read them evaluate, for one component or, with "", for every component whose
 // loss has no time yet and no record's look waiting to give it one. It runs
 // after the end has committed, and again from the sweep if a server stopped.
+// After an upgrade a whole fleet can be waiting, so each transaction takes
+// endedRerunBatch components, and what it did stays done.
 func (p *PG) rerunEndedRows(ctx context.Context, component string) error {
-	return p.sampleWrite(ctx, "run the rules of ended table rows", func(ctx context.Context, tx pgx.Tx) error {
+	for {
+		more, err := p.rerunEndedBatch(ctx, component)
+		if err != nil || !more {
+			return err
+		}
+	}
+}
+
+// rerunEndedBatch is one transaction of rerunEndedRows. more is whether it took
+// a whole batch.
+func (p *PG) rerunEndedBatch(ctx context.Context, component string) (more bool, err error) {
+	err = p.sampleWrite(ctx, "run the rules of ended table rows", func(ctx context.Context, tx pgx.Tx) error {
 		var comps []string
-		if err := tx.QueryRow(ctx, `select coalesce(array_agg(distinct v.component_id::text), '{}')
-			from value_lost v where v.lost_at = 'infinity' and v.component_id is not null
-				and ($1::uuid is null or v.component_id = $1::uuid) and not `+waitsSQL("v.component_id"), nullIfEmpty(component)).Scan(&comps); err != nil {
+		if err := tx.QueryRow(ctx, `select coalesce(array_agg(w.component_id::text), '{}') from (
+				select distinct v.component_id from value_lost v where v.lost_at = 'infinity' and v.component_id is not null
+					and ($1::uuid is null or v.component_id = $1::uuid) and not `+waitsSQL("v.component_id")+`
+				order by v.component_id limit $2) w`, nullIfEmpty(component), endedRerunBatch).Scan(&comps); err != nil {
 			return fmt.Errorf("storage: read what ended rows lost: %w", err)
 		}
+		more = len(comps) == endedRerunBatch
 		if len(comps) == 0 {
 			return nil
 		}
@@ -143,6 +161,7 @@ func (p *PG) rerunEndedRows(ctx context.Context, component string) error {
 		}
 		return p.rerunRules(ctx, tx, dataChange{kind: changedRows, components: comps, types: types})
 	})
+	return more && err == nil, err
 }
 
 // rowsBackSQL strikes what was lost of the rows a complete read lists again,
