@@ -252,6 +252,16 @@ func TestTheUpgradeGivesAnInnerSystemItsOwnValues(t *testing.T) {
 	}
 	// Who reads and who is told, while the inner systems still have no location.
 	access := f.resolved(t, ctx)
+	// Rules read a variable that the inner systems' new location sets.
+	mustExec(t, f.conn, `with r as (
+			insert into system_calc_rule (name, reduce, output_lane, output_metric_type_id)
+			select 'walls', '{}'::jsonb, 'metric', id from metric_type limit 1 returning id
+		), b as (
+			insert into system_calc_rule_binding (rule_id, system_id) select r.id, s.id from r, system s where s.name in ('mid', 'deep')
+		)
+		insert into system_calc_rule_variable_read (rule_id, variable_name) select id, 'wall' from r`)
+	mustExec(t, f.conn, `delete from system_event_rule_due`)
+	mustExec(t, f.conn, `delete from system_calc_rule_pending`)
 	if err := migrate.RollbackBelow(f.dsn, innerSystemsVersion); err != nil {
 		t.Fatalf("roll back below the upgrade: %v", err)
 	}
@@ -317,6 +327,15 @@ func TestTheUpgradeGivesAnInnerSystemItsOwnValues(t *testing.T) {
 	}
 	if access["read by a role on outer"] != "away deep mid outer" {
 		t.Errorf("a role on outer reads %q before the upgrade", access["read by a role on outer"])
+	}
+
+	// The rules of the systems given a location are marked to run again.
+	for _, table := range []string{"system_event_rule_due", "system_calc_rule_pending"} {
+		marked := scalar(t, f.conn, `select coalesce(string_agg(distinct s.name, ' ' order by s.name), '')
+			from `+table+` d join system s on s.id = d.system_id where s.name = any('{outer,mid,deep,away,lost,lost-inner}')`)
+		if marked != "deep mid" {
+			t.Errorf("%s marks %q after the upgrade, want the two systems it placed", table, marked)
+		}
 	}
 
 	// Every write is in the audit log: the system, what, and where from.

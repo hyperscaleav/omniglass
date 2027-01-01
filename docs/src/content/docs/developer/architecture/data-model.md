@@ -522,6 +522,9 @@ telemetry: {
     location_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
   }
+  location_health_recount_due: {
+    shape: sql_table
+  }
   log_line: {
     shape: sql_table
     id: bigint {constraint: primary_key}

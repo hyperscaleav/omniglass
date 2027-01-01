@@ -68,6 +68,19 @@ SELECT 'update', 'system', k.system_id::text, jsonb_build_object('upgrade', 'inn
   'what', 'service_hours', 'value', sc.name, 'from', k.above_id, 'from_name', s.name)
 FROM taken k JOIN public.system s ON s.id = k.above_id JOIN public.schedule sc ON sc.id = k.schedule_id;
 
+-- A location used to count a system inside another even with the outer one
+-- there (#4061). The rollup is the server's to run, so the locations that may
+-- have recorded it are listed here, and the next boot works them out again.
+CREATE TABLE IF NOT EXISTS public.location_health_recount_due (
+    location_id uuid NOT NULL
+);
+
+INSERT INTO public.location_health_recount_due (location_id)
+SELECT DISTINCT s.location_id FROM public.system s
+WHERE s.location_id IS NOT NULL
+  AND (s.parent_id IS NOT NULL OR EXISTS (SELECT 1 FROM public.membership_relationship m
+    WHERE m.upstream_system_id = s.id AND m.ended_at IS NULL));
+
 -- The location it is shown at today: that of the nearest system around it that
 -- has one. A system with none above it stays without.
 DROP TABLE IF EXISTS inner_placed;
@@ -133,7 +146,27 @@ FROM gained_variables g
 LEFT JOIN public.variable p ON p.owner_kind = 'platform' AND p.name = g.name
 WHERE p.value IS DISTINCT FROM g.value;
 
+-- A system placed here may now read another value of a variable, from its
+-- location. Its rules that read one are marked to run again, as a move marks
+-- them.
+INSERT INTO public.system_event_rule_due (system_id, by_change)
+SELECT s.id, true FROM inner_placed p JOIN public.system s ON s.id = p.system_id
+WHERE EXISTS (SELECT 1 FROM public.system_event_rule_binding b
+    WHERE b.platform OR b.system_id = s.id OR b.standard_id = s.standard_id)
+  OR EXISTS (SELECT 1 FROM public.system_event_rule_firing f WHERE f.system_id = s.id);
+
+INSERT INTO public.system_calc_rule_pending (rule_id, system_id)
+SELECT r.id, s.id FROM inner_placed p
+JOIN public.system s ON s.id = p.system_id
+JOIN public.system_calc_rule r ON r.enabled
+WHERE EXISTS (SELECT 1 FROM public.system_calc_rule_variable_read v WHERE v.rule_id = r.id)
+  AND EXISTS (SELECT 1 FROM public.system_calc_rule_binding b
+    WHERE b.rule_id = r.id AND (b.system_id = s.id OR b.standard_id = s.standard_id))
+ON CONFLICT ON CONSTRAINT system_calc_rule_pending_key DO NOTHING;
+
 -- migrate:down
+
+DROP TABLE IF EXISTS public.location_health_recount_due;
 
 -- What the upgrade wrote stays: each value is the system's own, and the audit
 -- log says where it came from.

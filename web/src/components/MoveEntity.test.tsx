@@ -171,4 +171,21 @@ describe("MoveEntity", () => {
     fireEvent.click(screen.getByRole("button", { name: "Move" }));
     await waitFor(() => expect(moveSystem.mock.calls).toEqual([[uuidFor("hall"), { location: "room-b" }], [uuidFor("booth"), { location: "room-b" }]]));
   });
+
+  it("leaves the systems inside where they are when not asked (#4569)", async () => {
+    moveSystem.mockResolvedValue({});
+    const systems = [
+      { id: uuidFor("hall"), name: "hall", label: "Hall", actions: ["update"] },
+      { id: uuidFor("booth"), name: "booth", label: "Booth", parent_id: uuidFor("hall"), actions: ["update"] },
+    ];
+    render(() => <MoveEntity kind="system" id={uuidFor("hall")} places={places} parents={[]} onMoved={vi.fn()} onPartial={vi.fn()} />);
+    serve({ "/systems": { systems }, "/systems/{name}/member-systems": { members: [] } });
+    openPanel();
+    await screen.findByRole("checkbox", { name: "Move them too" });
+    await pickInPicker(destination(), "Boardroom B");
+    fireEvent.click(screen.getByRole("button", { name: "Move" }));
+    await waitFor(() => expect(moveSystem).toHaveBeenCalled());
+    await new Promise((done) => setTimeout(done, 0));
+    expect(moveSystem.mock.calls).toEqual([[uuidFor("hall"), { location: "room-b" }]]);
+  });
 });

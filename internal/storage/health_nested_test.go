@@ -258,8 +258,10 @@ func TestTheBootPutsRightALocationThatCountedAnInnerSystem(t *testing.T) {
 	if got != "outage" {
 		t.Fatalf("hall = %q, want outage", got)
 	}
-	// As the old rule left it: nested, and nothing worked out again.
+	// As the old rule left it: nested, and nothing worked out again. The
+	// upgrade lists the location for the boot to recount.
 	mustExec(t, f.conn, `update system set parent_id = $1 where id = $2`, ids["auditorium"], ids["recording"])
+	runMigrationUp(t, f.conn, innerSystemsVersion)
 	if n, err := f.gw.HealNestedSystemHealth(ctx); err != nil || n != 1 {
 		t.Fatalf("heal = %d, %v, want the one location", n, err)
 	}
@@ -268,6 +270,9 @@ func TestTheBootPutsRightALocationThatCountedAnInnerSystem(t *testing.T) {
 	}
 	if n, err := f.gw.HealNestedSystemHealth(ctx); err != nil || n != 0 {
 		t.Errorf("second heal = %d, %v, want none", n, err)
+	}
+	if n := scalar(t, f.conn, `select count(*)::text from location_health_recount_due`); n != "0" {
+		t.Errorf("%s locations are still listed after the boot, want the list spent", n)
 	}
 }
 

@@ -2,7 +2,7 @@
 title: "Explore shows where a thing is, with every place above it"
 date: 2026-12-24
 status: Accepted
-summary: "Whatever you can open in Explore sits at its real spot in the tree, under every location above it up to the top. A location you may not open is its name as plain text: no id, link, health, count, tag or type, and nothing about what else is in it. A system inside another, with none of its own, sits where the nearest system above it with a location is, and so does a component inside another; a thing with no location sits under Not placed. The group \"Placed nowhere you can see\" is gone. Every other page that says where a thing is names the same locations (#4029). Extends the rule of ADR-3869 from the one location to all the ones above it."
+summary: "Whatever you can open in Explore sits at its real spot in the tree, under every location above it up to the top. A location you may not open is its name as plain text: no id, link, health, count, tag or type, and nothing about what else is in it. A component inside another, with none of its own, sits where the nearest component above it with a location is; a system inside another has only its own location (amended by #4569); a thing with no location sits under Not placed. The group \"Placed nowhere you can see\" is gone. Every other page that says where a thing is names the same locations (#4029). Extends the rule of ADR-3869 from the one location to all the ones above it."
 refs: [3888, 4029, 3869, 3886, 861]
 ---
 

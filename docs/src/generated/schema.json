@@ -9239,6 +9239,15 @@
      }
     ]
    },
+   "location_health_recount_due": {
+    "columns": [
+     {
+      "name": "location_id",
+      "type": "uuid",
+      "nullable": false
+     }
+    ]
+   },
    "log_line": {
     "columns": [
      {
