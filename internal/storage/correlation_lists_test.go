@@ -202,7 +202,7 @@ func TestARelatedRuleReadsEveryEntry(t *testing.T) {
 	}
 }
 
-const listsVersion = "20270101060000"
+const listsVersion = "20270101194402"
 
 // Saved rules, their earlier forms, the alarms they grouped and their audit
 // history are carried into the lists.
