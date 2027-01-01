@@ -1,0 +1,37 @@
+title: Delete an endpoint and its system alarm closes
+description: A system alarm that stood on an endpoint's values closes when the endpoint is deleted.
+setup:
+  - post: /systems
+    body: { name: story-system, label: Story system, location: hq-tower-12-01, standard_id: huddle-room }
+  - post: /components
+    body: { name: lobby-story-display, label: Lobby story display, product: boreal-edge-55, location: hq-tower-12-01 }
+  - post: /components
+    body: { name: lobby-story-bar, label: Lobby story bar, product: kestrel-vroom, location: hq-tower-12-01 }
+  - put: /systems/story-system/slots/conf-bar/assignments/lobby-story-bar
+    body: {}
+  - put: /systems/story-system/slots/main-display/assignments/lobby-story-display
+    body: {}
+  - post: /system-event-rules
+    body: { name: story-screen-up, label: Screen was up, system: story-system, severity: high, message: The screen reports an uptime, fire_criteria: { expr: 'any(members, #["uptime"] >= 0)' }, fire_event_type: rule-fired }
+  - post: /endpoints
+    body: { driver: snmp-generic, component: lobby-story-display, outpost: edge-hq, inputs: { host: 127.60.9.11, community: sim-community } }
+  - until: { get: /systems/story-system/alarms, contains: story-screen-up, timeout: 90000 }
+steps:
+  - goto: /systems/story-system
+    caption: This system has a High alarm. It stands only on the screen's uptime.
+  - wait: { text: The screen reports an uptime }
+    caption: The uptime comes from one endpoint, on the display.
+  - goto: /components/lobby-story-display?tab=configure
+    caption: Open the display.
+  - click: 'button[aria-label^="Manage "]'
+    caption: Open its SNMP endpoint.
+  - click: { role: button, name: Delete }
+    caption: Delete the endpoint. Nothing reads that uptime any more.
+  - click: { role: button, name: Delete endpoint }
+    caption: Confirm.
+  - goto: /alarms?state=cleared
+    caption: The alarm has closed by itself.
+  - wait: { selector: '[data-alarm]:has-text("The screen reports an uptime")' }
+    caption: It is kept in history, with when it cleared and how long it lasted.
+    poster: true
+    hold: 2500
