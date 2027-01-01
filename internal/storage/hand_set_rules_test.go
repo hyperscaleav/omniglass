@@ -7,6 +7,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
 // A value set by hand counts as data for every kind of rule (#4549, ADR-4549):
@@ -166,6 +167,28 @@ func TestAPlanOfHandSetValuesRunsTheRules(t *testing.T) {
 	}
 }
 
+// A value that exists only by hand is still a series a link change evaluates.
+func TestACableRunsAPortRuleOnAValueSetByHand(t *testing.T) {
+	t.Parallel()
+	r := &busyRig{connRig: newConnRig(t, "sw", "tv")}
+	r.sc = storagetest.LinkScopes(r.all)
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "unplugged", SampleKey: "power-state",
+		Fire: exprCriteria(`value == "off" && len(component.connection_ports.network.source) == 0`), Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "unplugged", "sw")
+	if _, err := r.gw.SetProperty(r.ctx, "", "component", "sw", "power-state", "", []byte(`"off"`), all, all); err != nil {
+		t.Fatal(err)
+	}
+	openBy(t, r, "unplugged", "set off with no cable", 1)
+	id := r.connect(t)
+	openBy(t, r, "unplugged", "cabled", 0)
+	if err := r.gw.EndRelationship(r.ctx, r.actor, id, r.sc); err != nil {
+		t.Fatal(err)
+	}
+	openBy(t, r, "unplugged", "uncabled", 1)
+}
+
 // handAlarms is the open alarms of the rules under test: not the one the seeded
 // component-outage rule opens on the room for a member's alarm.
 func (r *endedRig) handAlarms() int {
@@ -181,5 +204,45 @@ func (r *endedRig) handAlarm(when string, open bool) {
 	}
 	if got := r.handAlarms(); got != want {
 		r.t.Errorf("%s: %d open alarms, want %d", when, got, want)
+	}
+}
+
+func openBy(t *testing.T, r *busyRig, rule, when string, want int) {
+	t.Helper()
+	var n int
+	if err := r.conn.QueryRow(r.ctx, `select count(*) from alarm a join component_event_rule e on e.id = a.raised_by_rule_id
+		where e.name = $1 and a.cleared_at is null`, rule).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != want {
+		t.Errorf("%s: %d open, want %d", when, n, want)
+	}
+}
+
+// A reading whose evaluation fails does not leave a retry that forgets the
+// value set by hand: the streak the hand-set value started stays. Not
+// parallel: the fault it injects is every evaluation of instance "".
+func TestAFailedEvaluationKeepsTheHandSetValuesStreak(t *testing.T) {
+	r := newEndedRig(t)
+	hour := time.Hour
+	_, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "off", SampleKey: "power-state",
+		Fire: exprCriteria(`value == "off"`), FireSustain: hour, Severity: "high", FireEventType: "rule-fired"}, all)
+	r.must(err)
+	bindComponents(t, r.gw, "off", "codec-2")
+	r.set("codec-2", "off")
+	const pending = `select count(*) from component_event_rule_state where pending = 'fire'`
+	if n := r.count(pending); n != 1 {
+		t.Fatalf("%d fire streaks after the set, want 1", n)
+	}
+	release := storage.ExportFailEvaluation("")
+	defer release()
+	r.soon()
+	r.must(r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component",
+		OwnerID: r.ids["codec-2"], Key: "power-state", Value: "on", Source: "feed", TS: time.Now().UTC()}}))
+	if failed, _ := r.gw.RuleEvaluationFailures(); failed == 0 {
+		t.Fatal("setup: the reading's evaluation was meant to fail")
+	}
+	if n := r.count(pending); n != 1 {
+		t.Errorf("%d fire streaks after a reading whose evaluation failed, want 1", n)
 	}
 }

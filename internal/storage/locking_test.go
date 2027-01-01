@@ -150,6 +150,11 @@ func TestEveryWriterTakesItsLocksInOrder(t *testing.T) {
 			return r.approve(r.only("d2 moves to codec-2").ID, "").Err
 		})},
 		{"outpost delete", []int{3, 4, 5, 7}, func() error { return gw.DeleteOutpost(r.ctx, "", "edge-x", all, all, allEdits, allSecrets) }},
+		{"property set by hand", []int{8, 12}, func() error {
+			_, err := gw.SetProperty(r.ctx, "", "component", "codec-1", "power-state", "", []byte(`"off"`), all, all)
+			return err
+		}},
+		{"property cleared by hand", []int{7, 8, 12}, func() error { return gw.ClearProperty(r.ctx, "", "component", "codec-1", "power-state", "", all, all) }},
 		{"link end", []int{4, 5, 6, 7, 8, 12}, func() error { return gw.EndRelationship(r.ctx, "", d1, allRelScopes()) }},
 		{"link purge", []int{4, 5, 6, 7}, func() error { return gw.PurgeRelationship(r.ctx, "", d1, allRelScopes()) }},
 		{"link create", []int{4, 6, 7, 9, 11}, func() error {

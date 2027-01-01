@@ -231,10 +231,15 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 			sql = `select k.c::text, t.name, k.inst, k.src, s.ts, s.value #>> '{}', coalesce(s.upstream_component_id::text, '')
 				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) as k(c, key, inst, src)
 				join property_type_in_effect() t on t.name = k.key
-				cross join lateral (select p.ts, p.value, p.upstream_component_id from property p
+				cross join lateral ((select p.ts, p.value, p.upstream_component_id from property p
 					where p.component_id = k.c and p.property_type_id = t.id and p.instance = k.inst and p.source = k.src
 						and p.provenance in ('observed', 'calculated') and ` + rowStandsSQL("p", rules.OwnerComponent) + `
-					order by p.ts desc, p.id desc limit 1) s`
+					order by p.ts desc, p.id desc limit 1)
+					union all
+					-- A series that exists only by hand (handSeriesSQL).
+					(select h.ts, h.value, h.upstream_component_id from (` + handSetSQL("component_id", "k.c", "t.id") + `) h
+					where k.inst = '' and h.source = k.src)
+					limit 1) s`
 		}
 		rows, err := tx.Query(ctx, sql, comps, keys, insts, srcs)
 		if err != nil {

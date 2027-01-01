@@ -383,6 +383,17 @@ func (e *ruleEvaluator) mark(ctx context.Context, tx pgx.Tx, ownerID, key, insta
 		if !on {
 			continue
 		}
+		// What the retry will read is the value set by hand, when one stands.
+		read, from := value, source
+		if r.SampleLane == rules.LaneProperty && instance == "" {
+			v, set, err := e.handSet(ctx, tx, r.ID, ownerID, key)
+			if err != nil {
+				return err
+			}
+			if set {
+				read, from = v.value, ""
+			}
+		}
 		history, err := e.p.ruleHistory(ctx, tx, r, o, instance)
 		if err != nil {
 			return err
@@ -390,7 +401,7 @@ func (e *ruleEvaluator) mark(ctx context.Context, tx pgx.Tx, ownerID, key, insta
 		if history.waits {
 			continue
 		}
-		action, ok := e.p.decide(r, o, instance, source, value, history)
+		action, ok := e.p.decide(r, o, instance, from, read, history)
 		if !ok || action == rules.Hold {
 			continue
 		}

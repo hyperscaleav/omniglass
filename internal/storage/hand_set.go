@@ -48,6 +48,16 @@ func handFirstSQL(kind, newest string) string {
 		limit 1) n`
 }
 
+// handSeriesSQL is wakeComponents' read of the values set by hand on the
+// components $1: a series nothing reports is still one a rule reads, so a link
+// change evaluates it again. read is whether a rule reads the series at s.
+func handSeriesSQL(read string) string {
+	return `select c.id::text, 'property', t.name, s.instance, h.source, h.ts, 0, coalesce(h.value #>> '{}', '')
+		from unnest($1::uuid[]) c(id) cross join property_type_in_effect() t cross join (select ''::text as instance) s
+		cross join lateral (` + handSetSQL("component_id", "c.id", "t.id") + `) h
+		where ` + read
+}
+
 // handValue is one value set by hand, as text, and when it was set.
 type handValue struct {
 	value string
@@ -157,24 +167,33 @@ func rerunHandEvents(p *PG, ctx context.Context, tx pgx.Tx, c dataChange) error 
 	ctx, done := beginEval(ctx, EvalComponentEvent)
 	defer done()
 	for _, comp := range c.components {
+		o, err := m.ownerFacts(ctx, tx, comp)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		var bound []EventRule
+		var locks []string
 		for _, rule := range byKey[c.property] {
 			if rule.SampleLane != rules.LaneProperty {
 				continue
 			}
-			o, err := m.ownerFacts(ctx, tx, comp)
-			if errors.Is(err, pgx.ErrNoRows) {
-				break
+			if r, on := m.bound(rule, o, ""); on {
+				bound = append(bound, r)
+				locks = append(locks, ruleSeriesLockKey(r.ID, comp, ""))
 			}
-			if err != nil {
-				return err
-			}
-			r, on := m.bound(rule, o, "")
-			if !on {
-				continue
-			}
-			if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, comp, "")); err != nil {
-				return err
-			}
+		}
+		if len(bound) == 0 {
+			continue
+		}
+		// All the series locks first: judging one takes health locks, which
+		// come after them (locking.go).
+		if err := lockSeriesKeys(ctx, tx, locks); err != nil {
+			return err
+		}
+		for _, r := range bound {
 			evalRuleCountedOn(ctx, r.ID, c.property)
 			if _, err := p.judgeSeriesTx(ctx, tx, "", r, o, "", true, clearCause{}); err != nil {
 				return err

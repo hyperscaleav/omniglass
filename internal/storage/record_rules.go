@@ -206,7 +206,7 @@ func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps, ports, lost [
 			and `+seriesStandsSQL("s", "n.ts")+` and `+liveSampleSQL(transports, native))
 	}
 	if slices.Contains(lanes, string(rules.LaneProperty)) {
-		reads = append(reads, properties)
+		reads = append(reads, properties, handSeriesSQL(read("s", "property")))
 	}
 	if len(reads) == 0 {
 		return nil
