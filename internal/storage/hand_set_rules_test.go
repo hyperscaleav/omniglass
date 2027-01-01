@@ -220,9 +220,10 @@ func openBy(t *testing.T, r *busyRig, rule, when string, want int) {
 }
 
 // A reading whose evaluation fails does not leave a retry that forgets the
-// value set by hand: the streak the hand-set value started stays. Not
-// parallel: the fault it injects is every evaluation of instance "".
+// value set by hand: the streak the hand-set value started stays.
 func TestAFailedEvaluationKeepsTheHandSetValuesStreak(t *testing.T) {
+	// Serial: the fault it injects is every evaluation of instance "", in the
+	// whole process.
 	r := newEndedRig(t)
 	hour := time.Hour
 	_, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "off", SampleKey: "power-state",
