@@ -151,6 +151,9 @@ export type CorrelationDraft = {
   effect: string;
   side: Side;
   protocols: string[];
+  // Whether the cause must have a cause of its own. A caused_by rule's
+  // downstream needs it; otherwise it is kept as the rule was written.
+  caused?: boolean;
   samePort: boolean;
   timeLimit: string;
   when: string;
@@ -176,6 +179,7 @@ export function correlationDraftFrom(r: CorrelationRule): CorrelationDraft {
     side: sideOf(r.relationship.side).side,
     protocols: [...(r.relationship.protocols ?? [])],
     samePort: r.relationship.same_port ?? false,
+    ...(r.related_event.caused ? { caused: true } : {}),
     timeLimit: withinWords(r.time_limit),
     when: r.when ?? "",
     copyOf: r.copy_of ?? "",
@@ -211,10 +215,11 @@ export function correlationDraftErrors(d: CorrelationDraft, editing = false): Co
 // Same system joins nothing, so it names no protocol.
 function parts(d: CorrelationDraft) {
   const cause = d.type === "caused_by" && d.side === "downstream";
+  const caused = cause ? true : d.caused;
   const side = (key: string, type: string) => (type ? { event_type: type } : { sample_key: key });
   return {
     event: side(d.eventKey, d.eventType),
-    related_event: { ...side(d.relatedKey, d.relatedType), ...(d.effect && !d.relatedType ? { alarm_effect: d.effect } : {}), ...(cause ? { caused: true } : {}) },
+    related_event: { ...side(d.relatedKey, d.relatedType), ...(d.effect && !d.relatedType ? { alarm_effect: d.effect } : {}), ...(caused ? { caused: true } : {}) },
     relationship: d.side === "same_system" ? { side: d.side } : { side: d.side, protocols: d.protocols, ...(cause || d.samePort ? { same_port: true } : {}) },
   };
 }

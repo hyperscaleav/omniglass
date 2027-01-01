@@ -26,3 +26,17 @@ export const PROTOCOL_LABELS: Record<string, string> = {
   rs232_control: "RS-232 control",
   video: "Video",
 };
+
+// What is at each end of a protocol, and for one a port reports on, the key it
+// reports under and how the port an end is plugged into reads.
+export type ProtocolEnds = { source: string; reaches: string; factKey?: string; pluggedInto?: string };
+
+export const PROTOCOL_ENDS: Record<string, ProtocolEnds> = {
+  ac_power: { source: "a power source", reaches: "a device it powers", factKey: "outlet-state", pluggedInto: "the outlet it is plugged into" },
+  audio: { source: "an audio source", reaches: "a device it sends audio to" },
+  host: { source: "a host", reaches: "a device running on it" },
+  network: { source: "a network device", reaches: "a device on its network", factKey: "link-state", pluggedInto: "the switch port it is plugged into" },
+  poe: { source: "a PoE switch", reaches: "a device it powers over PoE", factKey: "port-poe-power", pluggedInto: "the switch port that powers it" },
+  rs232_control: { source: "a controller", reaches: "a device it controls over RS-232" },
+  video: { source: "a video source", reaches: "a device it sends video to" },
+};

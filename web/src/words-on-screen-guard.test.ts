@@ -225,6 +225,10 @@ describe("table cells are values, not sentences", () => {
   });
 });
 
+// A form that asks in questions, worded so on its ticket (#3759). Exactly these,
+// in this file: any other question still fails.
+const ASKED = new Set(["What happens first?", "Then what happens?", "What should people hear?"].map((q) => `components/CorrelationForm.tsx ${q}`));
+
 describe("card and section headings name their content", () => {
   it("finds a heading by the component that draws it", () => {
     const src = [
@@ -245,7 +249,7 @@ describe("card and section headings name their content", () => {
       for (const h of headingTexts(readFileSync(file, "utf8"))) {
         seen++;
         const why = badHeading(h.text);
-        if (why) hits.push(`${relative(SRC, file)}:${h.line} "${h.text}" ${why}`);
+        if (why && !ASKED.has(`${relative(SRC, file)} ${h.text}`)) hits.push(`${relative(SRC, file)}:${h.line} "${h.text}" ${why}`);
       }
     }
     expect(seen).toBeGreaterThan(100); // the finder still sees the headings

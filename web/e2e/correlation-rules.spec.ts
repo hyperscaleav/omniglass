@@ -60,13 +60,21 @@ test.describe("correlation rules @simulator", () => {
       await off.getByRole("button", { name: "Turn off" }).click();
       await expect(off).toBeHidden();
 
+      // The three questions: what happens first, then what happens and where,
+      // and what people should hear.
+      const ask = async (question: string) => {
+        await form.getByRole("combobox", { name: question }).fill("Reachability lost");
+        await page.getByRole("option", { name: /^Reachability lost/ }).click();
+      };
+      const form = page.getByRole("dialog").filter({ hasText: "What happens first?" });
       await page.getByRole("button", { name: "New correlation rule" }).click();
-      const form = page.getByRole("dialog").filter({ hasText: "Caused by" });
+      await ask("What happens first?");
+      await ask("Then what happens?");
+      await form.getByRole("checkbox", { name: "a device it powers", exact: true }).check();
+      await form.getByRole("radio", { name: /^One message about the cause/ }).check();
+      await expect(form.getByTestId("correlation-sentence")).toContainText("on a device it powers, within 10 minutes. The first caused the second.");
       await form.getByLabel("Label", { exact: true }).fill(LABEL);
       await form.getByLabel("Name", { exact: true }).fill(NAME);
-      await form.getByLabel("Event", { exact: true }).selectOption("endpoint-reachable");
-      await form.getByLabel("Caused by", { exact: true }).selectOption("endpoint-reachable");
-      await form.getByRole("checkbox", { name: "AC power" }).check();
       await form.getByRole("button", { name: "Preview", exact: true }).click();
       await expect(form.getByTestId("correlation-preview")).toBeVisible();
       await form.getByRole("button", { name: "Create rule" }).click();
@@ -84,12 +92,12 @@ test.describe("correlation rules @simulator", () => {
       // A Related to rule for the same two alarms: it links them and groups nothing.
       await gotoSettled(page, "/web/correlation-rules");
       await page.getByRole("button", { name: "New correlation rule" }).click();
-      await form.getByRole("radio", { name: /^Related to/ }).check();
+      await ask("What happens first?");
+      await ask("Then what happens?");
+      await form.getByRole("checkbox", { name: "one in the same system" }).check();
+      await form.getByRole("radio", { name: /^Both shown together/ }).check();
       await form.getByLabel("Label", { exact: true }).fill(LINK_LABEL);
       await form.getByLabel("Name", { exact: true }).fill(LINK_NAME);
-      await form.getByLabel("Event", { exact: true }).selectOption("endpoint-reachable");
-      await form.getByLabel("Related to", { exact: true }).selectOption("endpoint-reachable");
-      await expect(form.getByRole("radio", { name: /^Same system/ })).toBeChecked();
       await form.getByRole("button", { name: "Create rule" }).click();
       const linkOn = page.locator("aside[data-blade]").getByRole("switch", { name: `${LINK_LABEL} on` });
       await knob(linkOn).click();

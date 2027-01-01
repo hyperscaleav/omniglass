@@ -22,6 +22,10 @@
 #             link (is the link up) or power (is power flowing). A protocol no
 #             port reports on has neither this nor fact_key
 #   fact_key  the key a port reports that fact under (link-state[ge2])
+#   source    what the end that provides it is called ("a power source")
+#   reaches   what the end that depends on it is called ("a device it powers")
+#   plugged_into  how the port an end is plugged into reads, for a protocol a
+#             port reports on; none otherwise
 #   takes_down  what happens to the end that provides it that takes the other
 #             end down too: power (the port it comes from loses power) or reboot
 #             (the component restarts). None when neither does. An outpost is
@@ -52,15 +56,15 @@ port_types:
   - { name: sfp, label: SFP, protocols: [network] }
 
 protocols:
-  - { name: ac_power, label: AC power, fact: power, fact_key: outlet-state, takes_down: power }
-  - { name: audio, label: Audio }
+  - { name: ac_power, label: AC power, fact: power, fact_key: outlet-state, takes_down: power, source: a power source, reaches: a device it powers, plugged_into: the outlet it is plugged into }
+  - { name: audio, label: Audio, source: an audio source, reaches: a device it sends audio to }
   # A component that runs on another. No cable carries it: a host link is
   # copied into the derived table under this name until #3635 moves it.
-  - { name: host, label: Host, takes_down: reboot }
-  - { name: network, label: Network, fact: link, fact_key: link-state }
-  - { name: poe, label: PoE, fact: power, fact_key: port-poe-power }
-  - { name: rs232_control, label: RS-232 control }
-  - { name: video, label: Video }
+  - { name: host, label: Host, takes_down: reboot, source: a host, reaches: a device running on it }
+  - { name: network, label: Network, fact: link, fact_key: link-state, source: a network device, reaches: a device on its network, plugged_into: the switch port it is plugged into }
+  - { name: poe, label: PoE, fact: power, fact_key: port-poe-power, source: a PoE switch, reaches: a device it powers over PoE, plugged_into: the switch port that powers it }
+  - { name: rs232_control, label: RS-232 control, source: a controller, reaches: a device it controls over RS-232 }
+  - { name: video, label: Video, source: a video source, reaches: a device it sends video to }
 
 media:
   - { name: cat6, label: Cat6 }

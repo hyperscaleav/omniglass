@@ -1,65 +1,45 @@
-import { For, Show, createContext, createEffect, createMemo, createSignal, useContext } from "solid-js";
+import { Show, createContext, createEffect, createMemo, createSignal, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Drawer from "../components/Drawer";
 import BladeTitle from "../components/BladeTitle";
-import FieldRow from "../components/FieldRow";
 import KVStacked from "../components/KVStacked";
 import Eyebrow from "../components/Eyebrow";
 import InfoTip from "../components/InfoTip";
-import ExpressionField from "../components/ExpressionField";
-import Button from "../components/Button";
 import CatalogKey from "../components/CatalogKey";
 import { KeyRef } from "../components/CatalogRef";
 import Switch from "../components/ui/Switch";
 import Truncate from "../components/ui/Truncate";
 import { identityColumn } from "../components/IdentityCell";
-import CorrelationChangeDialog, { PreviewResult, type Applied } from "../components/CorrelationChange";
-import { Copy, Pencil, Plus, Save, Trash } from "../components/icons";
-import { createIdentity, entityLabel } from "../lib/entities";
-import { useFormActions } from "../lib/formactions";
-import { bindSelectValue } from "../lib/selectvalue";
+import CorrelationChangeDialog, { type Applied } from "../components/CorrelationChange";
+import CorrelationForm, { CORRELATION_HINTS } from "../components/CorrelationForm";
+import { Copy, Pencil, Trash } from "../components/icons";
+import { entityLabel } from "../lib/entities";
 import { can, canFleet, useMe } from "../lib/auth";
-import { describeError } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
 import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
 import { eventRulesQuery } from "../lib/event_rules";
 import { PILL_NEUTRAL } from "../lib/subscriptions";
 import { whenGone } from "../lib/leave_guard";
 import {
-  EFFECTS,
   EFFECT_WORDS,
-  PROTOCOLS,
-  SIDES,
   TYPES,
   copyDraft,
-  correlationDraftErrors,
-  correlationDraftFrom,
   correlationRulesQuery,
-  createCorrelationBody,
-  createCorrelationRule,
   deleteCorrelationRule,
-  emptyCorrelationDraft,
   eventChoices,
   eventWords,
   originalOf,
-  previewCorrelationRule,
-  previewNewBody,
   protocolWord,
   sideOf,
   typeOf,
-  updateCorrelationBody,
   updateCorrelationRule,
   withinWords,
   type CorrelationChange,
-  type CorrelationDraft,
-  type CorrelationPreview,
   type CorrelationRule,
-  type CorrelationType,
   type EventChoice,
 } from "../lib/correlation_rules";
-import { eventTypesQuery } from "../lib/event_types";
 
 // Correlation rules (Catalog > Actions > Correlation rules, #3759): which alarm
 // can cause which, and which events are only related. Each row has its switch. Every change, switching on or off,
@@ -68,22 +48,6 @@ import { eventTypesQuery } from "../lib/event_types";
 // one's own from it. A rule rides rule:* like an event rule: any rule:read
 // lists them, and every write takes a grant over the whole install. A preview
 // lists alarms, so changing one needs alarm:read too.
-
-export const CORRELATION_HINTS = {
-  page:
-    "A correlation rule says one event caused another, so the alarms group and whoever can open the cause is told once, or that two events are related, so each shows the other. An advanced feature for admins: one rule covers every alarm, there are no caps, and a wide one can hide a real fault.",
-  event: "The alarm being explained. An event is named by the event rule that raises it; the rule matches on the value it reads. A Related to rule can name any event type.",
-  cause: "The other event. For Caused by, the alarm that explains the first.",
-  effect: "What the cause's alarm does to its component, as its severity level says.",
-  side: "Where the cause sits from the event: upstream is something it depends on, downstream something that depends on it. Downstream explains a port's alarm by what is plugged into it, once that has a cause of its own.",
-  joined: "What the connection between the two components carries. Any one of the ticked will do.",
-  samePort: "The cause is about the very port the connection comes from.",
-  within: "The longest time between the two events, from 1m to 168h.",
-  when: "Narrows what the other fields picked: the rule fits only where this is true. It reads the values saved as each alarm opened.",
-  type: "Caused by groups the alarm under its cause, and whoever can open the cause is told about the cause alone. Related to only shows the two on each other: nothing is grouped or held back.",
-  enabled: "On or off. A change is for new alarms; you see what it would do first.",
-  copyOf: "The shipped rule this one was copied from. Switching this on offers to switch that one off.",
-} as const;
 
 // Pending is a change waiting in the dialog.
 type Pending = {
@@ -243,7 +207,7 @@ export default function CorrelationRules(): JSX.Element {
               ? {
                   label: "New correlation rule",
                   can: canCreate,
-                  body: (ctx) => <CorrelationForm choices={choices} names={() => (rules.data ?? []).map((r) => r.name)} onSaved={ctx.select} />,
+                  body: (ctx) => <CorrelationForm shipped={() => (rules.data ?? []).filter((r) => r.official)} names={() => (rules.data ?? []).map((r) => r.name)} onSaved={ctx.select} />,
                 }
               : undefined,
           }}
@@ -261,7 +225,6 @@ export default function CorrelationRules(): JSX.Element {
             <Drawer open={true} onClose={back} title={<span>Edit {entityLabel(r())}</span>}>
               <CorrelationForm
                 rule={r()}
-                choices={choices}
                 names={() => []}
                 // Saving a change goes through the preview, as every change does.
                 onChange={(change, rule) =>
@@ -288,7 +251,6 @@ export default function CorrelationRules(): JSX.Element {
           <Drawer open={true} onClose={() => setCopying(null)} title={`Copy ${entityLabel(from)}`}>
             <CorrelationForm
               start={copyDraft(from, (rules.data ?? []).map((r) => r.name))}
-              choices={choices}
               names={() => (rules.data ?? []).map((r) => r.name)}
               onSaved={async (made) => {
                 await revalidated(correlationRulesQuery.key);
@@ -415,267 +377,5 @@ function BladeEvent(p: { choices: EventChoice[]; event: CorrelationRule["event"]
         <Show when={p.event.sample_key} fallback="event type">{(key) => <KeyRef name={key()} />}</Show>
       </span>
     </span>
-  );
-}
-
-// ---- the form ----------------------------------------------------------------
-
-// CorrelationForm writes a rule: a new one, a copy (start), or a change to a
-// saved one (rule). A new rule is saved switched off, and can be previewed
-// first. A change is handed to onChange, which previews it before it is made.
-export function CorrelationForm(p: {
-  rule?: CorrelationRule;
-  start?: CorrelationDraft;
-  choices: () => EventChoice[];
-  names: () => string[];
-  onChange?: (change: CorrelationChange, rule: CorrelationRule) => void;
-  onSaved: (r: CorrelationRule) => void;
-}): JSX.Element {
-  const opened = p.rule;
-  const editing = !!opened;
-  const start = opened ? correlationDraftFrom(opened) : (p.start ?? emptyCorrelationDraft());
-  const ident = createIdentity({ display: start.label, name: start.name || undefined });
-  const [description, setDescription] = createSignal(start.description);
-  const [type, setType] = createSignal(start.type);
-  const [eventKey, setEventKey] = createSignal(start.eventKey);
-  const [eventType, setEventType] = createSignal(start.eventType);
-  const [relatedKey, setRelatedKey] = createSignal(start.relatedKey);
-  const [relatedType, setRelatedType] = createSignal(start.relatedType);
-  const eventTypes = useRead(eventTypesQuery, () => type() === "related_to" && ([] as const), { retry: false });
-  const [effect, setEffect] = createSignal(start.effect);
-  const [side, setSide] = createSignal(start.side);
-  const [protocols, setProtocols] = createSignal(start.protocols);
-  const [samePort, setSamePort] = createSignal(start.samePort);
-  const [timeLimit, setTimeLimit] = createSignal(start.timeLimit);
-  const [when, setWhen] = createSignal(start.when);
-  const [whenOk, setWhenOk] = createSignal<boolean | undefined>(undefined);
-  const [touched, setTouched] = createSignal(false);
-  const [busy, setBusy] = createSignal(false);
-  const [formErr, setFormErr] = createSignal<string | null>(null);
-  const [preview, setPreview] = createSignal<CorrelationPreview | null>(null);
-  const [previewing, setPreviewing] = createSignal(false);
-
-  const draft = (): CorrelationDraft => ({
-    name: ident.name(), label: ident.display(), description: description(), type: type(), eventKey: eventKey(), eventType: eventType(), relatedKey: relatedKey(), relatedType: relatedType(), effect: effect(),
-    side: side(), protocols: protocols(), samePort: samePort(), timeLimit: timeLimit(), when: when(), copyOf: start.copyOf,
-  });
-  const errors = createMemo(() => {
-    const e = correlationDraftErrors(draft(), editing);
-    if (!editing && !e.name && p.names().includes(ident.name().trim())) e.name = "A rule already has this name.";
-    return e;
-  });
-  const whenReady = () => !when().trim() || whenOk() === true;
-  const valid = () => Object.keys(errors()).length === 0 && whenReady();
-  const shown = (k: keyof ReturnType<typeof errors>) => (
-    <Show when={touched() && errors()[k]}>{(m) => <span class="text-[11px] text-error">{m()}</span>}</Show>
-  );
-
-  // A preview answers for the draft it was asked about, and goes as that changes.
-  createEffect(
-    () => JSON.stringify(previewNewBody(draft())),
-    () => {
-      setPreview(null);
-    },
-  );
-
-  useFormActions().bind({
-    submitLabel: editing ? "Preview and save" : "Create rule",
-    submitIcon: editing ? Save : Plus,
-    submit: () => void submit(),
-    busy,
-  });
-
-  async function ask() {
-    setTouched(true);
-    if (!valid()) return;
-    setPreviewing(true);
-    setFormErr(null);
-    const asked = JSON.stringify(previewNewBody(draft()));
-    try {
-      const answer = await previewCorrelationRule(previewNewBody(draft()));
-      if (asked === JSON.stringify(previewNewBody(draft()))) setPreview(() => answer);
-    } catch (e) {
-      setFormErr(describeError(e));
-    }
-    setPreviewing(false);
-  }
-
-  async function submit() {
-    setTouched(true);
-    if (!valid()) return;
-    setFormErr(null);
-    if (opened) {
-      const change = updateCorrelationBody(draft(), opened);
-      if (Object.keys(change).length === 0) p.onSaved(opened);
-      else p.onChange?.(change, opened);
-      return;
-    }
-    setBusy(true);
-    try {
-      const made = await createCorrelationRule(createCorrelationBody(draft()));
-      await revalidated(correlationRulesQuery.key);
-      p.onSaved(made);
-    } catch (e) {
-      setFormErr(describeError(e));
-    }
-    setBusy(false);
-  }
-
-  const toggle = (name: string, on: boolean) => setProtocols((cur) => (on ? [...cur, name] : cur.filter((x) => x !== name)));
-  // A value the draft holds that no event rule reads is still offered, as itself.
-  const options = (chosen: string) =>
-    chosen && !p.choices().some((c) => c.key === chosen) ? [...p.choices(), { key: chosen, name: chosen }] : p.choices();
-
-  // A type changes what each side may say. Related to starts on the same system
-  // and on any effect, as the API does; Caused by takes neither same system nor
-  // an event type.
-  function retype(next: CorrelationType) {
-    setType(next);
-    if (next === "related_to") {
-      setSide("same_system");
-      setEffect("");
-      return;
-    }
-    if (side() === "same_system") setSide("upstream");
-    setEventType("");
-    setRelatedType("");
-    setEffect("outage");
-  }
-
-  // One side's select: an event rule's alarm by the value it reads, or, for a
-  // Related to rule, an event type, which the option's value marks.
-  const TYPED = "type:";
-  const typeNames = (chosen: string) => {
-    const names = (eventTypes.data ?? []).map((t) => t.name);
-    return chosen && !names.includes(chosen) ? [...names, chosen] : names;
-  };
-  const eventSelect = (label: () => string, hint: string, key: () => string, typed: () => string, set: (key: string, type: string) => void, err: "eventKey" | "relatedKey") => {
-    const value = () => (typed() ? TYPED + typed() : key());
-    const pick = (v: string) => (v.startsWith(TYPED) ? set("", v.slice(TYPED.length)) : set(v, ""));
-    const alarms = () => <For each={options(key())} keyed={(c) => c.key}>{(c) => <option value={c().key}>{c().name}</option>}</For>;
-    return (
-      <div class="flex min-w-0 flex-col gap-1">
-        <FieldRow label={label()} info={hint}>
-          <select ref={bindSelectValue(value, () => [type(), options(key()), typeNames(typed())])} class="select select-bordered w-full" onChange={(e) => pick(e.currentTarget.value)}>
-            <option value="">Pick an event</option>
-            <Show when={type() === "related_to"} fallback={alarms()}>
-              <optgroup label="Alarms">{alarms()}</optgroup>
-              <optgroup label="Event types">
-                <For each={typeNames(typed())}>{(t) => <option value={TYPED + t}>{t}</option>}</For>
-              </optgroup>
-            </Show>
-          </select>
-        </FieldRow>
-        <Show when={key()}><span class="font-data text-[11px] text-faint">{key()}</span></Show>
-        <Show when={typed()}><span class="text-[11px] text-faint">event type</span></Show>
-        {shown(err)}
-      </div>
-    );
-  };
-
-  return (
-    <form class="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <Show when={formErr()}>
-        <div role="alert" class="alert alert-error alert-soft text-sm" data-testid="correlation-form-error"><span>{formErr()}</span></div>
-      </Show>
-      <div class="grid gap-3 sm:grid-cols-2">
-        <FieldRow bind="label" info="A friendly name for this rule; optional.">
-          <input class="input input-bordered w-full" value={ident.display()} onInput={(e) => ident.setDisplay(e.currentTarget.value)} />
-        </FieldRow>
-        <Show when={!editing} fallback={<KVStacked bind="name" mono value={opened!.name} hint="How the API and CLI address this rule; it cannot be changed." />}>
-          <div class="flex flex-col gap-1">
-            <FieldRow bind="name" info="How the API and CLI address this rule: lowercase letters, digits and hyphens.">
-              <input class="input input-bordered w-full font-data" value={ident.name()} onInput={(e) => ident.setName(e.currentTarget.value)} aria-required="true" />
-            </FieldRow>
-            {shown("name")}
-          </div>
-        </Show>
-      </div>
-      <FieldRow label="Description">
-        <input class="input input-bordered w-full" value={description()} onInput={(e) => setDescription(e.currentTarget.value)} />
-      </FieldRow>
-
-      <fieldset class="flex flex-col gap-1.5">
-        <legend class="mb-1.5"><Eyebrow label="Type" hint={CORRELATION_HINTS.type} /></legend>
-        <For each={TYPES}>
-          {(t) => (
-            <label class="flex items-start gap-2 text-sm">
-              <input type="radio" class="radio radio-sm mt-0.5" name="correlation-type" checked={type() === t.type} onChange={() => retype(t.type)} />
-              <span><span class="font-medium">{t.label}</span>: <span class="text-muted">{t.means}</span></span>
-            </label>
-          )}
-        </For>
-      </fieldset>
-
-      <div class="grid gap-3 sm:grid-cols-2">
-        {eventSelect(() => "Event", CORRELATION_HINTS.event, eventKey, eventType, (k, t) => { setEventKey(k); setEventType(t); }, "eventKey")}
-        {eventSelect(() => typeOf(type()).label, CORRELATION_HINTS.cause, relatedKey, relatedType, (k, t) => { setRelatedKey(k); setRelatedType(t); }, "relatedKey")}
-      </div>
-
-      <fieldset class="flex flex-col gap-1.5">
-        <legend class="mb-1.5"><Eyebrow label="Where" hint={CORRELATION_HINTS.side} /></legend>
-        <For each={SIDES.filter((s) => type() === "related_to" || s.side !== "same_system")}>
-          {(s) => (
-            <label class="flex items-start gap-2 text-sm">
-              <input type="radio" class="radio radio-sm mt-0.5" name="correlation-side" checked={side() === s.side} onChange={() => setSide(s.side)} />
-              <span><span class="font-medium">{s.label}</span>: <span class="text-muted">{s.means}</span></span>
-            </label>
-          )}
-        </For>
-      </fieldset>
-
-      <Show when={side() !== "same_system"}>
-      <fieldset class="flex flex-col gap-1.5">
-        <legend class="mb-1.5"><Eyebrow label="Joined by" hint={CORRELATION_HINTS.joined} /></legend>
-        <div class="flex flex-wrap gap-x-4 gap-y-2">
-          <For each={PROTOCOLS}>
-            {(x) => (
-              <label class="flex items-center gap-2 text-sm">
-                <input type="checkbox" class="checkbox checkbox-sm" checked={protocols().includes(x.name)} onChange={(e) => toggle(x.name, e.currentTarget.checked)} />
-                <span>{x.label}</span>
-              </label>
-            )}
-          </For>
-        </div>
-        {shown("protocols")}
-        <Show when={side() === "upstream" || type() === "related_to"}>
-          <label class="flex items-center gap-2 text-sm">
-            <input type="checkbox" class="checkbox checkbox-sm" checked={samePort()} onChange={(e) => setSamePort(e.currentTarget.checked)} />
-            <span>Same port</span>
-            <InfoTip label="same port" text={CORRELATION_HINTS.samePort} />
-          </label>
-        </Show>
-      </fieldset>
-      </Show>
-
-      <div class="grid gap-3 sm:grid-cols-2">
-        {/* An effect is an alarm's, so an event type has none. */}
-        <Show when={!relatedType()}>
-        <FieldRow label={type() === "related_to" ? "Other alarm's effect" : "Cause's effect"} info={CORRELATION_HINTS.effect}>
-          <select ref={bindSelectValue(effect, () => EFFECTS)} class="select select-bordered w-full" onChange={(e) => setEffect(e.currentTarget.value)}>
-            <For each={EFFECTS}>{(x) => <option value={x.value}>{x.label}</option>}</For>
-          </select>
-        </FieldRow>
-        </Show>
-        <div class="flex flex-col gap-1">
-          <FieldRow label="Within" info={CORRELATION_HINTS.within}>
-            <input class="input input-bordered w-full font-data" value={timeLimit()} onInput={(e) => setTimeLimit(e.currentTarget.value)} />
-          </FieldRow>
-          {shown("timeLimit")}
-        </div>
-      </div>
-
-      <FieldRow label="When" info={CORRELATION_HINTS.when}>
-        <ExpressionField site="correlation" keyless sampleKey="" label="When" placeholder={'event.value["battery-charge"] < 0.1'} value={when()} onInput={setWhen} onCheck={setWhenOk} />
-      </FieldRow>
-
-      {/* A new Related to rule has no preview: its links are not previewed (#4579). */}
-      <Show when={!editing && type() === "caused_by"}>
-        <div class="flex flex-col gap-3">
-          <div><Button reads intent="quiet" loading={previewing()} onClick={() => void ask()}>Preview</Button></div>
-          <Show when={preview()}>{(x) => <PreviewResult preview={x()} />}</Show>
-        </div>
-      </Show>
-    </form>
   );
 }
