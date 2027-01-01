@@ -580,6 +580,7 @@ terms:
     collection: correlation-rules
     schema: CorrelationRuleBody
     permission: rule
+    nav: /correlation-rules
   - word: root alarm
     plural: root alarms
     definition: An alarm that caused others; people are told about it alone.
