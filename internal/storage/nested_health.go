@@ -10,19 +10,12 @@ import (
 )
 
 // countedAtItsPlace is the test that a location counts the system the alias s
-// names, which is placed there (#4061): no system around it, its parent or one
-// it is a live member of, is at that same location. One that is counts for
-// both. An outer system with no location of its own is where system_place puts
-// it.
+// names, which is placed there (#4061): no system it is a live member of is at
+// that same location. One that is counts for both.
 const countedAtItsPlace = `not exists (
-	select 1 from (
-		select s.parent_id as id
-		union all
-		select m.downstream_system_id from membership_relationship m
-		where m.upstream_system_id = s.id and m.ended_at is null
-	) around
-	join system o on o.id = around.id
-	where coalesce(o.location_id, system_place(o.id)) = s.location_id)`
+	select 1 from membership_relationship m
+	join system o on o.id = m.downstream_system_id
+	where m.upstream_system_id = s.id and m.ended_at is null and o.location_id = s.location_id)`
 
 // recountBatch is how many listed locations one boot transaction recounts, so
 // a location above several of them is worked out once for all of them.

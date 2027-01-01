@@ -169,8 +169,6 @@ func movesWith(ctx context.Context, tx pgx.Tx, table scopeTable, ids []string) (
 			select l.id from location l join loc on l.parent_id = loc.id
 		), sys(id) as (
 			(select unnest($2::uuid[]) union select s.id from system s join loc on s.location_id = loc.id)
-			union
-			select s.id from system s join sys on s.parent_id = sys.id
 		), comp(id) as (
 			(select unnest($3::uuid[])
 			 union

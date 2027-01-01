@@ -144,13 +144,10 @@ func placedWithinCTEs(arg string) string {
 			union all
 			select u.of, c.parent_id, c.location_id, u.n + 1 from comp_up u join component c on c.id = u.parent_id
 			where u.location_id is null and u.n < 64
-		), sys_up(of, parent_id, location_id, n) as (
-			select m.upstream_component_id, s.parent_id, s.location_id, 1
+		), sys_up(of, location_id) as (
+			select m.upstream_component_id, s.location_id
 			from membership_relationship m join system s on s.id = m.downstream_system_id
 			where m.is_primary and m.upstream_component_id in (select of from comp_up group by of having count(location_id) = 0)
-			union all
-			select u.of, s.parent_id, s.location_id, u.n + 1 from sys_up u join system s on s.id = u.parent_id
-			where u.location_id is null and u.n < 64
 		), placed_within(id) as (
 			select of from comp_up where location_id = any(` + arg + `::uuid[])
 			union all
