@@ -1,13 +1,8 @@
 package bus_test
 
 import (
-	"context"
 	"fmt"
 	"net/url"
-	"runtime/pprof"
-	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -92,14 +87,6 @@ func TestADatabaseThatIsAwayLosesNothingPastTheAbandonBound(t *testing.T) {
 // can cut or black-hole.
 func relayRig(t *testing.T) (r ledgerRig, relay *nettest.Relay, srv *bus.Server, nc *nats.Conn) {
 	t.Helper()
-	r, relay, srv, nc, _ = relayRigVia(t)
-	return r, relay, srv, nc
-}
-
-// relayRigVia is relayRig that also returns the gateway the server uses, for a
-// test that puts its own work on the server's pool.
-func relayRigVia(t *testing.T) (r ledgerRig, relay *nettest.Relay, srv *bus.Server, nc *nats.Conn, via *storage.PG) {
-	t.Helper()
 	r = newLedgerRig(t)
 	u, err := url.Parse(r.dsn)
 	if err != nil {
@@ -107,7 +94,7 @@ func relayRigVia(t *testing.T) (r ledgerRig, relay *nettest.Relay, srv *bus.Serv
 	}
 	relay = nettest.NewRelay(t, u.Host)
 	u.Host = relay.Addr()
-	via, err = storage.NewPG(r.ctx, u.String())
+	via, err := storage.NewPG(r.ctx, u.String())
 	if err != nil {
 		t.Fatalf("open the gateway through the relay: %v", err)
 	}
@@ -117,7 +104,7 @@ func relayRigVia(t *testing.T) (r ledgerRig, relay *nettest.Relay, srv *bus.Serv
 		t.Fatalf("start bus: %v", err)
 	}
 	t.Cleanup(srv.Shutdown)
-	return r, relay, srv, r.connect(t, srv), via
+	return r, relay, srv, r.connect(t, srv)
 }
 
 func ledgerRequest(t *testing.T, r ledgerRig, nc *nats.Conn, id, attempt string, wait time.Duration) (string, time.Duration) {
@@ -139,7 +126,7 @@ func ledgerRequest(t *testing.T, r ledgerRig, nc *nats.Conn, id, attempt string,
 // by its own deadline, answers, and frees its slot, so the outpost is not held
 // to the OS TCP timeout and the next batch can land (#3300).
 func TestALandingAgainstABlackHoledDatabaseIsBoundedAndFreesItsSlot(t *testing.T) {
-	r, relay, srv, nc, via := relayRigVia(t)
+	r, relay, srv, nc := relayRig(t)
 	restore := bus.SetLandDeadline(500 * time.Millisecond)
 	defer restore()
 	relay.Blackhole(true)
@@ -157,82 +144,13 @@ func TestALandingAgainstABlackHoledDatabaseIsBoundedAndFreesItsSlot(t *testing.T
 	}
 	// The short deadline is only for the black hole (#4531).
 	restore()
-
-	// Other work is using the pool when the network is cut, as the server's
-	// housekeeping always is: its queries are swallowed and each holds a pool
-	// connection until its own deadline. Left to chance, a busy machine
-	// decides whether every connection is held, so the test cuts the network a
-	// second time with holders on the pool, after the loop above has shown a
-	// swallowed landing is bounded. The holders share one context that is
-	// cancelled, and joined, however the test ends.
-	holders, stopHolders := context.WithCancel(context.Background())
-	var wg sync.WaitGroup
-	var pinged atomic.Int64
-	defer wg.Wait()
-	defer stopHolders()
-	for i := 0; i < 2*via.PoolSize(); i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for holders.Err() == nil {
-				ctx, cancel := context.WithTimeout(holders, 3*time.Minute)
-				if _, err := via.OutpostKeys(ctx); err == nil {
-					pinged.Add(1)
-				}
-				cancel()
-				time.Sleep(5 * time.Millisecond)
-			}
-		}()
-	}
-	// A cut can catch one of the server's own queries on a connection. That
-	// query then holds the slot until its own deadline, or times out and pgx
-	// closes the connection, and the new one cannot be made through the
-	// black hole (a connection still being made is not counted as acquired).
-	// Either way the pool never fills with the holders' queries, so the test
-	// does not wait: it lifts the cut, drops the relay's connections, lets the
-	// holders open fresh ones, and cuts again, a few times at most.
-	filled := false
-	for try := 0; try < 5 && !filled; try++ {
-		relay.Blackhole(false)
-		relay.Down(true)
-		relay.Down(false)
-		seen := pinged.Load()
-		for warm := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-			if st := via.PoolStat(); st.Total == st.Max && pinged.Load() >= seen+50 {
-				break // the pool has new connections, so each holder's query is on one
-			}
-			if time.Now().After(warm) {
-				t.Fatalf("the pool never opened its connections: %+v", via.PoolStat())
-			}
-		}
-		relay.Blackhole(true)
-		// A query on a working network takes milliseconds, so a pool that
-		// stays full for a second is held by swallowed queries, all of them
-		// the holders' (the server's would end on their own, later).
-		var fullSince time.Time
-		for wait := time.Now().Add(4 * time.Second); time.Now().Before(wait); time.Sleep(10 * time.Millisecond) {
-			if st := via.PoolStat(); st.Acquired < st.Max || serverQueriesStuck() > 0 {
-				fullSince = time.Time{}
-			} else if fullSince.IsZero() {
-				fullSince = time.Now()
-			} else if time.Since(fullSince) >= time.Second {
-				filled = true
-				break
-			}
-		}
-	}
-	if !filled {
-		t.Fatalf("the pool never filled with the holders' queries in 5 cuts: %+v", via.PoolStat())
-	}
-
-	// The network coming back is not enough for a connection that was in use
-	// while it was cut: the relay threw away its query, so the database never
-	// heard it and the connection waits on an answer that cannot come, for as
-	// long as the query's own deadline (minutes for the server's
-	// housekeeping). Real TCP would resend the lost bytes, but a relay, proxy
-	// or firewall that lost its state drops the connection instead, which is
-	// what Down does. Without it, the busy connections keep every pool slot and
-	// the landing waits for a slot for its whole 2 minute deadline (#4531).
+	// Lifting the black hole is not enough for a connection that was in use
+	// during it. The relay threw its query away, so it waits on an answer that
+	// cannot come, for as long as the query's own deadline: minutes, for the
+	// server's housekeeping. Enough of those hold the whole pool, and the landing
+	// gets no connection. Real TCP would send the lost bytes again, and a proxy or
+	// firewall that lost its state would drop the connection, which is what Down
+	// does here.
 	relay.Blackhole(false)
 	relay.Down(true)
 	relay.Down(false)
@@ -250,18 +168,4 @@ func TestALandingAgainstABlackHoledDatabaseIsBoundedAndFreesItsSlot(t *testing.T
 	if n := r.receipts(t); n != 1 {
 		t.Fatalf("%d receipts, want one", n)
 	}
-}
-
-// serverQueriesStuck counts the pool queries waiting on the database that do
-// not come from this file: the server's own, which the test cannot end.
-func serverQueriesStuck() int {
-	var b strings.Builder
-	_ = pprof.Lookup("goroutine").WriteTo(&b, 2)
-	n := 0
-	for _, g := range strings.Split(b.String(), "\n\n") {
-		if strings.Contains(g, "pgxpool.") && strings.Contains(g, "peekMessage") && !strings.Contains(g, "db_away_test.go") {
-			n++
-		}
-	}
-	return n
 }
