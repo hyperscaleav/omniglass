@@ -383,3 +383,34 @@ func TestTurningOnACopyTurnsOffItsOriginal(t *testing.T) {
 	body["turn_off_original"], body["time_limit"] = true, "1h"
 	f.c.do(f.owner, http.MethodPost, rules+":preview", body, http.StatusOK)
 }
+
+// A rule that is not saved yet gets the newest id once it is, so it loses a tie to
+// every saved rule. Its preview must say the same, or it promises a change that
+// saving the rule and turning it on does not make.
+func TestAnUnsavedRulesPreviewMatchesTheSavedRules(t *testing.T) {
+	t.Parallel()
+	f := newDependencyE2E(t)
+	f.c.do(f.owner, http.MethodPost, "/relationships", connectBody("power-cord", "pdu-1", "3", "codec-1"), http.StatusCreated)
+	f.stopAnswering("pdu-1", "pdu unreachable")
+	f.stopAnswering("codec-1", "codec unreachable")
+	// Off for new alarms only: the open codec alarm still goes by the shipped rule.
+	f.c.do(f.owner, http.MethodPatch, "/correlation-rules/builtin/upstream-power-lost", map[string]any{"enabled": false}, http.StatusOK)
+
+	body := map[string]any{"event": map[string]any{"sample_key": "endpoint-reachable"}, "related_event": map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"},
+		"relationship": map[string]any{"side": "upstream", "protocols": []string{"ac_power"}}, "time_limit": "10m", "type": "caused_by"}
+	preview := func(body map[string]any) previewWire {
+		t.Helper()
+		var w previewWire
+		if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/correlation-rules:preview", body, http.StatusOK), &w); err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	draft := preview(body)
+	body["name"] = "a-feed"
+	f.c.do(f.owner, http.MethodPost, "/correlation-rules", body, http.StatusCreated)
+	saved := preview(map[string]any{"name": "a-feed", "enabled": true})
+	if d, s := draft.OpenAlarms.Relinked, saved.OpenAlarms.Relinked; d != s {
+		t.Errorf("the draft previewed %d alarms relinked and the saved rule %d", d, s)
+	}
+}
