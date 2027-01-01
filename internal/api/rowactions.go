@@ -38,6 +38,19 @@ func (a *authenticator) rowActions(ctx context.Context, gw storage.Gateway, reso
 			}
 		}
 	}
+	// A system's row also says move, its own permission: the console offers to
+	// move the systems inside one only where the route would take it (#4569).
+	if resource == "system" {
+		movable, err := gw.InScopeIDs(ctx, resource, ids, a.scopeFor(ctx, resource, "move"))
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			if movable[id] {
+				perID[id] = append(perID[id], "move")
+			}
+		}
+	}
 	if resource != "component" {
 		return perID, nil
 	}

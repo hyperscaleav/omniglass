@@ -275,15 +275,6 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway, ad
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list systems")
 		}
-		// A move is its own permission (system:move), and the console offers to
-		// move the systems inside one only where the route would take it (#4569).
-		movable, err := gw.InScopeIDs(ctx, "system", ids, a.scopeFor(ctx, "system", "move"))
-		if err != nil {
-			return nil, huma.Error500InternalServerError("list systems")
-		}
-		for id := range movable {
-			acts[id] = append(acts[id], "move")
-		}
 		rows := make([]*storage.System, len(systems))
 		for i := range systems {
 			rows[i] = &systems[i]
