@@ -366,7 +366,7 @@ func (p *PG) deleteVariableOnce(ctx context.Context, actorID, ref string, read, 
 
 // ResolveVariables returns the effective variables for a component: every variable
 // that resolves onto it down the structural cascade (platform -> location tree ->
-// system tree -> component tree, deepest and most-specific winning), with the
+// its primary system -> component tree, deepest and most-specific winning), with the
 // shadowed candidates included so the surface can teach the override. The
 // component must be within the read scope; an out-of-scope component is the
 // non-disclosing ErrComponentNotFound.
@@ -405,12 +405,12 @@ func (p *PG) ResolveVariables(ctx context.Context, componentID string, read scop
 	return out, rows.Err()
 }
 
-// variableCascadeCTE walks the three owner trees up from an owner, a
-// component ($1) or a system ($2), the other null, and tags each owner with
-// its cascade band and depth (owners). A component seeds the system tree from
-// its PRIMARY membership and the location tree from its own location; a system
-// seeds the system tree from itself and the location tree from its location,
-// and has no component tree. Both null leaves the platform alone. The CYCLE
+// variableCascadeCTE collects the owners an owner resolves from, a component
+// ($1) or a system ($2), the other null, and tags each with its cascade band
+// and depth (owners). A component takes its PRIMARY system alone and walks the
+// location tree from its own location; a system takes itself and walks the
+// location tree from its location, and has no component tree. No system above
+// another is read (#4569). Both null leaves the platform alone. The CYCLE
 // guards protect against a corrupted parent edge. A consumer appends its own
 // CTEs and select, joining variable to owners.
 const variableCascadeCTE = `
@@ -441,13 +441,6 @@ comp_chain(id, depth) as (
     from component c join comp_chain cc on c.id = cc.id
     where c.parent_id is not null
 ) cycle id set comp_cyc using comp_path,
-sys_chain(id, depth) as (
-    select id, 0 from seed_sys
-    union all
-    select s.parent_id, sc.depth + 1
-    from system s join sys_chain sc on s.id = sc.id
-    where s.parent_id is not null
-) cycle id set sys_cyc using sys_path,
 loc_chain(id, depth) as (
     select id, 0 from seed_loc
     union all
@@ -458,7 +451,7 @@ loc_chain(id, depth) as (
 owners(owner_kind, owner_id, band, depth) as (
                 select 'platform',  null::uuid, 0, 0
     union all   select 'location',  id,         1, depth from loc_chain
-    union all   select 'system',    id,         2, depth from sys_chain
+    union all   select 'system',    id,         2, 0 from seed_sys
     union all   select 'component', id,         3, depth from comp_chain
 )`
 

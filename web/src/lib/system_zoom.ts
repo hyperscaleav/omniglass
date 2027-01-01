@@ -99,7 +99,7 @@ export type SystemZoomVM = {
   choices: ChoiceVM[];
   // Members filling no slot: in the system and accounted for, which is a
   // legitimate state, never an error.
-  noSlot: { componentId: string; name: string; sharedWith: string[] }[];
+  noSlot: { componentId: string; systemId?: string; name: string; sharedWith: string[] }[];
   // What the members filling no slot that the reader may not open are called.
   unopened: string[];
 };
@@ -115,7 +115,9 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
       .filter((s) => s.id !== systemId && (s.dots ?? []).some((d) => d.component === componentId))
       .map((s) => entityLabel(s));
 
-  const childByName = new Map((health.members ?? []).filter((m) => m.kind === "system").map((m) => [m.name, m.id]));
+  // The child system a slot's occupant is: by slot and name, since two member
+  // systems can share a name (#4569).
+  const childIn = (slot: string, name: string) => (health.members ?? []).find((m) => m.kind === "system" && m.slot === slot && m.name === name)?.id ?? "";
 
   const toSlot = (r: HealthSlot): SlotVM => {
     const decl = declaredByName.get(r.name);
@@ -144,7 +146,7 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
         name,
         componentId: service?.component_id ?? dot?.component ?? "",
         service: service && serviceOf(service),
-        systemId: ofSystems ? (childByName.get(name) ?? "") : undefined,
+        systemId: ofSystems ? childIn(r.name, name) : undefined,
         position,
         down: (r.down ?? []).includes(name),
         sharedWith: dot ? sharedWith(dot.component) : [],
@@ -205,9 +207,15 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
 
   // Members filling no slot: the system's dots minus every occupant name.
   const occupied = new Set(slots.flatMap((s) => s.occupants.filter((o) => o.systemId === undefined && !o.service).map((o) => o.name)));
-  const noSlot = (self?.dots ?? [])
-    .filter((d) => !occupied.has(d.name))
-    .map((d) => ({ componentId: d.component, name: d.name, sharedWith: sharedWith(d.component) }));
+  const noSlot = [
+    ...(self?.dots ?? [])
+      .filter((d) => !occupied.has(d.name))
+      .map((d) => ({ componentId: d.component, name: d.name, sharedWith: sharedWith(d.component) })),
+    // A system in this one that fills no slot (#4569).
+    ...(health.members ?? [])
+      .filter((m) => m.kind === "system" && m.outside_slot)
+      .map((m) => ({ componentId: "", systemId: m.id, name: m.name, sharedWith: [] as string[] })),
+  ];
 
   return { unconditional, choices, noSlot, unopened: (health.unopened_members ?? []).map(entityLabel) };
 }
@@ -468,7 +476,7 @@ export function componentCards(vm: SystemZoomVM): SystemBody {
   const groups: SlotGroup[] = [];
   // Keyed by kind and name: a child system may share a component's name.
   const byMember = new Map<string, ComponentCard>();
-  const keyOf = (o: { name: string; systemId?: string; service?: SlotService }) => `${o.service ? "service" : o.systemId === undefined ? "component" : "system"}:${o.name}`;
+  const keyOf = (o: { name: string; systemId?: string; service?: SlotService }) => `${o.service ? "service" : o.systemId === undefined ? "component" : "system"}:${o.systemId || o.name}`;
   const card = (o: { componentId: string; systemId?: string; service?: SlotService; name: string; down?: boolean; sharedWith?: string[] }): ComponentCard => {
     let c = byMember.get(keyOf(o));
     if (!c) {

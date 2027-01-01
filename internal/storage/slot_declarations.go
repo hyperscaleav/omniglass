@@ -648,8 +648,8 @@ func (p *PG) deleteSystemSlotOnce(ctx context.Context, actorID, ownerKind, owner
 		return err
 	}
 
-	// A system is a member of another only while it fills one of its slots
-	// (#3636), so the system fills go first and their memberships with them,
+	// A system's membership goes with the slot that gave it (#3636), so the
+	// system fills go first and their memberships with them,
 	// as releaseAssignment ends one. The slot's own delete below would cascade
 	// the fills but leave the memberships, which no route can then remove.
 	if err := endSlotSystemMemberships(ctx, tx, ownerKind, col, ownerArg, name); err != nil {

@@ -30,7 +30,7 @@ import (
 //	sys-unplaced      no place
 //	  sys-unplaced-child
 //	sys-other   in other
-//	sys-both    in room-b, inside sys-own (its own place, then the outer system's schedule)
+//	sys-both    in room-b, inside sys-own (its own place; nothing of sys-own)
 type scheduleRig struct {
 	gw   *storage.PG
 	conn *pgx.Conn
@@ -268,12 +268,12 @@ func TestScheduleClosestAssignmentWins(t *testing.T) {
 		{"a location inherits from its parent", "location", "bldg", "campus-hours", "location campus"},
 		{"the assigned location itself", "location", "campus", "campus-hours", "location campus"},
 		{"a root with no assignment falls to the platform", "location", "other", "always", "platform"},
-		// A system takes its own, else the systems around it, else its place chain.
+		// A system takes its own, else its place chain.
 		{"a system with its own beats its place", "system", "sys-own", "sys-hours", "system sys-own"},
 		{"a system inherits from its place", "system", "sys-room", "campus-hours", "location campus"},
 		{"a system inside another inherits from the outer system's place", "system", "sys-nested", "campus-hours", "location campus"},
 		{"a nested system with its own beats the outer system", "system", "sys-nested-own", "nested-hours", "system sys-nested-own"},
-		{"a system with its own place and an outer system with a schedule takes the outer system first", "system", "sys-both", "sys-hours", "system sys-own"},
+		{"a system takes nothing from an outer system's schedule, only its place's", "system", "sys-both", "room-hours", "location room-b"},
 		{"a system placed in a root with no assignment", "system", "sys-other", "always", "platform"},
 		{"a system with no place is on the platform", "system", "sys-unplaced", "always", "platform"},
 		{"a system inside a placeless system is on the platform", "system", "sys-unplaced-child", "always", "platform"},
@@ -310,7 +310,7 @@ func TestScheduleClosestAssignmentWins(t *testing.T) {
 			t.Errorf("candidate %d winner = %v", i, c.Winner)
 		}
 	}
-	want := []string{"system:nested-hours", "system:sys-hours", "location:campus-hours", "platform:always"}
+	want := []string{"system:nested-hours", "location:campus-hours", "platform:always"}
 	if len(got) != len(want) {
 		t.Fatalf("candidates = %v, want %v", got, want)
 	}

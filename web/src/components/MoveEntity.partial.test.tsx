@@ -336,7 +336,7 @@ describe("the Destination box while the page reads again (#4184)", () => {
   it("keeps what is being typed", async () => {
     const rooms = () => [{ value: "loc-a", label: "Attic" }, { value: "loc-b", label: "Basement" }];
     const [places, setPlaces] = createSignal(rooms());
-    serve({});
+    serve({ "/systems": { systems: [] }, "/systems/{name}/member-systems": { members: [] } });
     render(() => <MoveEntity kind="system" id="s1" places={places()} parents={[]} onMoved={() => {}} onPartial={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Move to..." }));
     const box = () => screen.getByRole("combobox", { name: "Destination" }) as HTMLInputElement;

@@ -26,6 +26,7 @@ var placeWritesAllowed = map[string]string{
 	"insertPlatformComponent":  "the server makes its own component in its own system",
 	"addChildMemberTx":         "a system that fills a slot on another sits where it did",
 	"unassignChildOnce":        "the same, taken out of the slot",
+	"writeMemberSystem":        "a system put in another with no slot, or taken out, sits where it did",
 	"endSlotSystemMemberships": "the same, when the slot goes",
 	"releaseAssignment":        "the same, when a new standard has no slot for it; a component stays a member",
 }
