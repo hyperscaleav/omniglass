@@ -328,7 +328,7 @@ func TestTurningOnACopyTurnsOffItsOriginal(t *testing.T) {
 		return r
 	}
 	body := map[string]any{"name": "pdu-off", "copy_of": "upstream-power-lost",
-		"event": map[string]any{"sample_key": "endpoint-reachable"}, "related_event": map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"},
+		"event": []any{map[string]any{"sample_key": "endpoint-reachable"}}, "related_event": []any{map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"}},
 		"relationship": map[string]any{"side": "upstream", "protocols": []string{"ac_power"}}, "time_limit": "10m", "type": "caused_by"}
 
 	// Only a shipped rule can be copied from.
@@ -402,7 +402,7 @@ func TestAnUnsavedRulesPreviewMatchesTheSavedRules(t *testing.T) {
 	// Off for new alarms only: the open codec alarm still goes by the shipped rule.
 	f.c.do(f.owner, http.MethodPatch, "/correlation-rules/builtin/upstream-power-lost", map[string]any{"enabled": false}, http.StatusOK)
 
-	body := map[string]any{"event": map[string]any{"sample_key": "endpoint-reachable"}, "related_event": map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"},
+	body := map[string]any{"event": []any{map[string]any{"sample_key": "endpoint-reachable"}}, "related_event": []any{map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"}},
 		"relationship": map[string]any{"side": "upstream", "protocols": []string{"ac_power"}}, "time_limit": "10m", "type": "caused_by"}
 	preview := func(body map[string]any) previewWire {
 		t.Helper()
