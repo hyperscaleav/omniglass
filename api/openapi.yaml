@@ -1698,7 +1698,7 @@ components:
           readOnly: true
           type: string
         requests:
-          description: "The systems to create, each the body POST /systems takes, in order: a parent before its children"
+          description: "The systems to create, each the body POST /systems takes, in order: a system before those made inside it"
           items:
             $ref: "#/components/schemas/CreateSystemInputBody"
           minItems: 1
@@ -3144,6 +3144,28 @@ components:
       required:
         - valid
         - available
+      type: object
+    CheckSystemNameInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/CheckSystemNameInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        location:
+          description: The location (by name or uuid) the system would be placed at; omit with no member_of for one at no location
+          type: string
+        member_of:
+          description: The system (by name or uuid) the new one would be made inside, whose location it takes when none is named
+          type: string
+        name:
+          description: The proposed name to check
+          type: string
+      required:
+        - name
       type: object
     ClaimOutpostInputBody:
       additionalProperties: false
@@ -6168,6 +6190,9 @@ components:
         location:
           description: Location name this system is placed at
           type: string
+        member_of:
+          description: "A system to make this one inside, by name or uuid: it is added there with no slot. With no location named it takes that system's. Takes system:update on that system. Omit to make it inside none"
+          type: string
         name:
           description: Name, unique within its placement (the address; lowercase letters, digits, hyphens). Omit to have the platform generate one from the system_type's stem.
           maxLength: 100
@@ -6176,9 +6201,6 @@ components:
           type: string
         outpost:
           description: The outpost the endpoints of the slots' components are placed on; needed when any slot attaches. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read
-          type: string
-        parent:
-          description: Parent system name; omit for a root system
           type: string
         slots:
           additionalProperties:
@@ -12481,9 +12503,6 @@ components:
         location:
           description: Relocates the system to this location name. An empty string clears its placement.
           type: string
-        parent:
-          description: Re-parents the system within the system tree to this system name; scope-injected, and refused when this system already holds that one, through parents or memberships. An empty string makes it a root system (requires an all-scoped move grant).
-          type: string
       type: object
     NameRef:
       additionalProperties: false
@@ -16675,11 +16694,11 @@ components:
         location:
           description: The location this system will sit at, by name or uuid. Resolved within the caller's location:read scope.
           type: string
+        member_of:
+          description: The system the new one would be made inside, by name or uuid. Its name goes in front of a drafted name. Takes system:update on it, as the create does.
+          type: string
         name:
           description: The name the row will carry. Omit it to draft the name and label the platform would produce; supply it to draft the label an operator-named row would carry, which has no ordinal at all.
-          type: string
-        parent:
-          description: The parent system, by name or uuid. Part of the placement bucket a generated name's ordinal is read from. Resolved within the caller's system:create scope.
           type: string
         standard_id:
           description: The standard this system conforms to, by name or uuid; omit for a one-off system
@@ -19931,15 +19950,6 @@ components:
         name_generated:
           description: Whether the platform picked this name (from the system_type's stem) rather than an operator typing it.
           type: boolean
-        parent:
-          description: The parent system's name, for display; absent for a root system. A caller who may not read the parent still sees its name and label, with no parent_id
-          type: string
-        parent_id:
-          description: The parent system's id, the canonical handle; absent for a root system, and where the caller may not read the parent (system:read)
-          type: string
-        parent_label:
-          description: The parent system's label; absent when it has none
-          type: string
         path:
           description: The dotted address (e.g. boi.17c.$sys.av). Set on a GET or LIST response; empty on a create/update/move/rename response (refetch the row to see it).
           type: string
@@ -37179,7 +37189,7 @@ paths:
       x-omniglass-mcp: {}
       x-omniglass-permission: system:read
     post:
-      description: "Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs system:read, component:create and component:read, each reaching the system or the components it creates, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it; one that is missing or does not reach is a 403 naming it, before the write starts), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Filling the slots of the system it makes needs no update permission, except that making the connections the standard declares needs component:update and command:issue on both ends. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403). Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: the create is checked with the drivers its slots attach (each an attach, as POST /endpoints is); when it takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit."
+      description: "Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs system:read, component:create and component:read, each reaching the system or the components it creates, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it; one that is missing or does not reach is a 403 naming it, before the write starts), optionally inside another system (member_of: it is added there with no slot, which takes system:update on that system), at a location, conforming to a standard, and classified as a system_type. Filling the slots of the system it makes needs no update permission, except that making the connections the standard declares needs component:update and command:issue on both ends. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403). Gated by system:create. It takes an all-scoped system:create grant, or a location (the one named, else the outer system's) inside one of the caller's location-scoped system:create grants; any other is a 403 that says what would do. A member_of system the caller cannot read is the same 404 as one that does not exist, and one it can read but not update is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: the create is checked with the drivers its slots attach (each an attach, as POST /endpoints is); when it takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit."
       operationId: create-system
       requestBody:
         content:
@@ -38865,7 +38875,7 @@ paths:
       x-omniglass-permission: system:read
   /systems/{name}:move:
     post:
-      description: "Relocates and/or re-parents a system: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is scope-injected, and one that would put the system inside itself, or inside a system it already holds through parents and memberships at any depth, is a 422 naming both; clearing parent to root requires an all-scoped move grant. A separate act from update, and a separately grantable one (system:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. A relocate or a reparent recomputes location health at both ends (the place it left and the one it is at now), since a location counts a system only when no system around it is at that location too. A taken name at the destination is a 409. A move can RENAME the system: a platform-generated name is scoped to its placement bucket, so a move that changes the bucket re-mints the name and the ordinal in the destination. A move that changes no bucket, including a re-stated placement and a relocate of a parented system (a parent wins over a location), leaves the name alone, and an operator-typed name is never touched. Gated by system:move; read and move scopes drive the 404 versus 403 split, for the system moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). system:move has to hold at the destination too (403). A component that moves along and is in more than one system takes component:move on the components of every one of them (403, naming none). A move is refused (403) if it would give you a right, over anything that moves, that you do not hold now. The refusal names no row. What moves is this row, what is inside it, and the components in a system that moves."
+      description: "Relocates a system: location is required (422 otherwise), a name to set it and an empty string to clear it. Putting a system inside another is a membership, not a move (/systems/{name}/member-systems). A separate act from update, and a separately grantable one (system:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one location's roles and under another's. Recorded under its own audit verb, move, distinct from update. A move recomputes location health at both ends (the place it left and the one it is at now). A taken name at the destination is a 409. A move can RENAME the system: a platform-generated name is scoped to its location, so a move that changes it re-mints the name and the ordinal in the destination. A re-stated location leaves the name alone, and an operator-typed name is never touched. Gated by system:move; read and move scopes drive the 404 versus 403 split, and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). system:move has to hold at the destination too (403). A component that moves along and is in more than one system takes component:move on the components of every one of them (403, naming none). A move is refused (403) if it would give you a right, over anything that moves, that you do not hold now. The refusal names no row. What moves is this row and the components that take their location from it."
       operationId: move-system
       parameters:
         - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)
@@ -39020,7 +39030,7 @@ paths:
       x-omniglass-permission: system:update
   /systems:batchCreate:
     post:
-      description: "Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs system:read, component:create and component:read, each reaching the system or the components it creates (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names); one that is missing or does not reach is a 403 naming it, before the write starts. Filling the slots of the system it makes needs no update permission, except that making the connections the standard declares needs component:update and command:issue on both ends. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403). Admission, as POST /systems: the batch's systems, and the drivers their slots attach, are checked together, so capacity_warnings names the queues they take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit."
+      description: "Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may be made inside (member_of) one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs system:read, component:create and component:read, each reaching the system or the components it creates (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names); one that is missing or does not reach is a 403 naming it, before the write starts. Filling the slots of the system it makes needs no update permission, except that making the connections the standard declares needs component:update and command:issue on both ends. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403). Admission, as POST /systems: the batch's systems, and the drivers their slots attach, are checked together, so capacity_warnings names the queues they take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit."
       operationId: batch-create-systems
       requestBody:
         content:
@@ -39059,13 +39069,13 @@ paths:
       x-omniglass-permission: system:create
   /systems:checkName:
     post:
-      description: Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the root/unplaced bucket). Advisory (Save is still gated by the unique constraint). Gated by system:update. It serves a create form; a rename form checks its name with :rename and validate_only. The parent resolves within the caller's system:read scope and the location within location:read, so a reference outside read answers exactly what a reference to nothing answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.
+      description: Reports whether a proposed name is a valid slug and currently free where a create would put it (the location named, else that of member_of, else among the systems at no location). Advisory (Save is still gated by the unique constraint). Gated by system:update. It serves a create form; a rename form checks its name with :rename and validate_only. member_of resolves within the caller's system:read scope and the location within location:read, so a reference outside read answers exactly what a reference to nothing answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.
       operationId: check-system-name
       requestBody:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CheckNameInputBody"
+              $ref: "#/components/schemas/CheckSystemNameInputBody"
         required: true
       responses:
         "200":
@@ -39141,7 +39151,7 @@ paths:
       x-omniglass-permission: system:update
   /systems:renderLabel:
     post:
-      description: "The system tier of :renderLabel on components. Drafts the name and the label a system create would stamp, allocating nothing: the ordinal is read from the placement bucket and the drafted name is posted back as expected_name on the create. A system suppresses the first ordinal in a bucket, so the first board-meeting in a room drafts as board-meeting and the second as board-meeting-2. Omitting name drafts the name the platform would mint and refuses (422) an unclassified system, the same refusal a nameless create gives, since the stem lives on the system_type. Gated by system:create; the parent resolves exactly as the create resolves it (within system:create, a parent outside system:read the same 404 as one that does not exist) and the location ref within location:read, because a system's label can carry its location's. Omitting parent drafts a root, admitted exactly where the create admits it: an all-scoped system:create grant, or a location inside one of the caller's location-scoped system:create grants. A root the create refuses on its grant is refused (403) with the create's own refusal."
+      description: "The system tier of :renderLabel on components. Drafts the name and the label a system create would stamp, allocating nothing: the ordinal is read from the placement bucket and the drafted name is posted back as expected_name on the create. A system suppresses the first ordinal in a bucket, so the first board-meeting in a room drafts as board-meeting and the second as board-meeting-2. Omitting name drafts the name the platform would mint and refuses (422) an unclassified system, the same refusal a nameless create gives, since the stem lives on the system_type. Gated by system:create; member_of and the location are admitted exactly as the create admits them, and refused with its refusals."
       operationId: render-system-label
       requestBody:
         content:

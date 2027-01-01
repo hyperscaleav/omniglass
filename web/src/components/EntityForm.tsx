@@ -379,7 +379,7 @@ export default function EntityForm(props: {
   };
   const placeOptions = createMemo<PickerOption[]>(() => (locations.data ?? []).map((l) => ({ value: l.id, label: entityLabel(l), detail: ancestry(l.parent_id) })));
   const parentOptions = createMemo<PickerOption[]>(() => {
-    const list = (props.kind === "system" ? systems.data : components.data) as { id: string; name: string; label?: string; location_id?: string }[] | undefined;
+    const list = components.data as { id: string; name: string; label?: string; location_id?: string }[] | undefined;
     return (list ?? []).filter((r) => r.id !== props.id).map((r) => ({ value: r.id, label: entityLabel(r), detail: placeLabel(r.location_id) }));
   });
   const moveSystemOptions = createMemo<PickerOption[]>(() =>
@@ -909,7 +909,8 @@ export function EntityCreateForm(props: {
   // The same tree LocationSelect draws, keyed and valued on uuid (#627), read
   // here only for the placement context line beside the name (pathTo).
   const locationItems = createMemo<TreeNode[]>(() => locationTreeNodes(locations.data ?? [], locationTypes.data ?? []));
-  const systemItems = createMemo<TreeNode[]>(() => (systems.data ?? []).map((sy) => ({ id: sy.id, value: sy.id, label: entityLabel(sy), parentId: sy.parent_id })));
+  // The systems a new one may be made inside: those the person may update.
+  const outerSystemItems = createMemo<TreeNode[]>(() => (systems.data ?? []).filter((sy) => sy.actions?.includes("update")).map((sy) => ({ id: sy.id, value: sy.id, label: entityLabel(sy) })));
   const componentItems = createMemo<TreeNode[]>(() => (components.data ?? []).map((c) => ({ id: c.id, value: c.id, label: entityLabel(c), parentId: c.parent_id })));
   // The systems a component may be bound to on create: those the caller's
   // system:update SCOPE actually reaches (#707), so the form never offers a
@@ -951,7 +952,7 @@ export function EntityCreateForm(props: {
   const labelDraft = useLabelDraft(() => {
     if (isSystem()) {
       if (unclassifiedSystem()) return null;
-      return { kind: "system" as const, body: { system_type_id: systemType() || undefined, standard_id: standard() || undefined, name: namePen.value().trim() || undefined, parent: parent() || undefined, location: location() || undefined } };
+      return { kind: "system" as const, body: { system_type_id: systemType() || undefined, standard_id: standard() || undefined, name: namePen.value().trim() || undefined, member_of: parent() || undefined, location: location() || undefined } };
     }
     if (isLocation()) {
       return locationType().trim() && !unnamedLocation()
@@ -963,11 +964,14 @@ export function EntityCreateForm(props: {
       : null;
   });
 
-  const bucket = createMemo(() => (isLocation() ? nameBucket(parent()) : nameBucket(parent(), location())));
+  // A system is named at its location: the one chosen, else that of the system
+  // it is made inside.
+  const systemPlace = () => location() || (systems.data ?? []).find((sy) => sy.id === parent())?.location_id || "";
+  const bucket = createMemo(() => (isLocation() ? nameBucket(parent()) : isSystem() ? nameBucket("", systemPlace()) : nameBucket(parent(), location())));
   const bucketText = createMemo(() => {
     const b = bucket();
     if (isLocation()) return bucketPhrase("location", b, pathTo(locationItems(), b.id));
-    const path = b.under === "parent" ? pathTo(isSystem() ? systemItems() : componentItems(), b.id) : b.under === "location" ? pathTo(locationItems(), b.id) : [];
+    const path = b.under === "parent" ? pathTo(componentItems(), b.id) : b.under === "location" ? pathTo(locationItems(), b.id) : [];
     return bucketPhrase(props.kind, b, path);
   });
 
@@ -984,7 +988,7 @@ export function EntityCreateForm(props: {
     try {
       let created: { id: string };
       if (isSystem()) {
-        created = await createSystem({ name: nm || undefined, expected_name: nm ? undefined : labelDraft.data?.name, standard_id: standard() || undefined, system_type_id: systemType() || undefined, label: displayPen.value().trim() || undefined, location: location() || undefined, parent: parent() || undefined });
+        created = await createSystem({ name: nm || undefined, expected_name: nm ? undefined : labelDraft.data?.name, standard_id: standard() || undefined, system_type_id: systemType() || undefined, label: displayPen.value().trim() || undefined, location: location() || undefined, member_of: parent() || undefined });
         await revalidated([systemsQuery.key, fleetViewQuery.key]);
       } else if (isLocation()) {
         created = await createLocation({ name: nm || undefined, expected_name: nm ? undefined : labelDraft.data?.name, location_type: locationType().trim(), label: displayPen.value().trim() || undefined, parent: parent() || undefined });
@@ -1102,8 +1106,8 @@ export function EntityCreateForm(props: {
             <FieldRow label="Location">
               <LocationSelect value={location()} onChange={setLocation} rootLabel="None" />
             </FieldRow>
-            <FieldRow label="Parent system" read={[["systems", systems]]}>
-              <TreeSelect items={systemItems()} value={parent()} onChange={setParent} rootLabel="Root (no parent)" />
+            <FieldRow label="Inside system" read={[["systems", systems]]}>
+              <TreeSelect items={outerSystemItems()} value={parent()} onChange={setParent} rootLabel="None" />
             </FieldRow>
           </div>
         </Show>

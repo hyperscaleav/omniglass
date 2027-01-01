@@ -5517,13 +5517,6 @@
       "nullable": true
      },
      {
-      "name": "parent_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "system.id"
-     },
-     {
       "name": "location_id",
       "type": "uuid",
       "nullable": true,
@@ -5583,15 +5576,11 @@
     "uniques": [
      {
       "name": "system_location_name_key",
-      "definition": "CREATE UNIQUE INDEX system_location_name_key ON public.system USING btree (location_id, name) WHERE ((parent_id IS NULL) AND (location_id IS NOT NULL))"
+      "definition": "CREATE UNIQUE INDEX system_location_name_key ON public.system USING btree (location_id, name) WHERE (location_id IS NOT NULL)"
      },
      {
       "name": "system_orphan_name_key",
-      "definition": "CREATE UNIQUE INDEX system_orphan_name_key ON public.system USING btree (name) WHERE ((parent_id IS NULL) AND (location_id IS NULL))"
-     },
-     {
-      "name": "system_parent_name_key",
-      "definition": "CREATE UNIQUE INDEX system_parent_name_key ON public.system USING btree (parent_id, name) WHERE (parent_id IS NOT NULL)"
+      "definition": "CREATE UNIQUE INDEX system_orphan_name_key ON public.system USING btree (name) WHERE (location_id IS NULL)"
      }
     ]
    },

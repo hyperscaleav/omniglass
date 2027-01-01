@@ -32,17 +32,12 @@ export type System = {
   system_type?: string;
   system_type_id?: string;
   location?: string;
-  // location_id and parent_id are the placement's uuids, the stable handles
-  // the tree builder keys and resolves on (#627: name uniqueness is scoped
-  // to placement, so two systems can now legally share a name and only the
-  // uuid tells them apart).
-  // An id is absent where the reader may not open that row; its name and label
-  // are always there (#3869).
+  // location_id is the placement's uuid, the stable handle (#627: a name is
+  // unique at one location, so two systems can share one and only the uuid
+  // tells them apart). It is absent where the reader may not open that
+  // location; its name and label are always there (#3869).
   location_id?: string;
   location_label?: string;
-  parent?: string;
-  parent_id?: string;
-  parent_label?: string;
   // How many components are bound into this system, from membership rather than
   // any pointer on the component: membership is what says a component is in a
   // system, and reading it elsewhere is how a fully staffed system reported zero.
@@ -77,7 +72,8 @@ export type CreateSystem = {
   // Omit to leave the system unclassified.
   system_type_id?: string;
   label?: string;
-  parent?: string;
+  // A system to make this one inside: it is added there with no slot.
+  member_of?: string;
   location?: string;
   // The create form's name precondition (#702, and its review): the NAME the
   // form previewed and locked its name field on. Omitted unless the platform is
@@ -120,11 +116,9 @@ export async function renameSystem(name: string, to: string): Promise<System> {
 
 // A move is its own call, not a field on the patch body (#1804): the API gates
 // it with `system:move` rather than `system:update`, because a placement change
-// is an authorization act. Both fields are three-state: omitted is unchanged,
-// "" clears, a name (or uuid) sets. `parent` re-parents inside the system tree
-// and is cycle-guarded by the server; `location` relocates. At least one is
-// required (the server 422s neither).
-export type MoveSystem = { location?: string; parent?: string };
+// is an authorization act. `location` is required: a name (or uuid) sets it and
+// "" clears it. Putting a system inside another is a membership, not a move.
+export type MoveSystem = { location?: string };
 
 export async function moveSystem(name: string, body: MoveSystem): Promise<System> {
   const { data, error } = await api.POST("/systems/{name}:move", { params: { path: { name } }, body });

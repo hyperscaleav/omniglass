@@ -1112,13 +1112,13 @@ describe("a slot that holds systems", () => {
     ...slots[0], name: "half", label: "Room half", quorum: 2, quorum_default: 2, accepted_types: [], holds: "systems",
     accepted_standards: ["divisible-half"], accepted_standard_ids: [uuidFor("std")], assigned_to: ["half-a"], positions: [1], assigned: 1, understaffed: 1,
   };
-  const sys = (n: string, over: Partial<System> = {}): System => ({ id: uuidFor(n), name: n, label: n.toUpperCase(), member_count: 1, parent_id: self, parent: "boardroom", standard: "divisible-half", standard_id: uuidFor("std"), actions: ["update"], ...over });
+  const sys = (n: string, over: Partial<System> = {}): System => ({ id: uuidFor(n), name: n, label: n.toUpperCase(), member_count: 1, standard: "divisible-half", standard_id: uuidFor("std"), actions: ["update"], ...over });
   const fleet: System[] = [
     system,
     sys("half-a"),
     sys("half-b"),
     sys("half-c", { standard: "huddle", standard_id: uuidFor("huddle") }),
-    sys("half-d", { parent_id: uuidFor("s-9"), parent: "elsewhere" }),
+    sys("half-d"),
   ];
   const ASSIGN = "/systems/{name}/slots/{slot}/system-assignments/{child}";
   const report: FleetHealth = {

@@ -1021,7 +1021,7 @@ describe("the one form, system rename precheck", () => {
     const mockCheckFn = vi.mocked(checkSystemRename);
     mockCheckFn.mockResolvedValueOnce({ valid: true, available: true });
 
-    // Set up test with a system that has a parent_id
+    // Two systems at one location
     const server = serve(formApi(owner, [], {
       "/systems": {
         systems: [
@@ -1029,7 +1029,6 @@ describe("the one form, system rename precheck", () => {
             id: uuidFor("parent-sys"),
             name: "parent",
             label: "Parent System",
-            parent_id: undefined,
             location_id: uuidFor("ef-room"),
             actions: ["create", "update", "delete", "rename"]
           },
@@ -1037,7 +1036,6 @@ describe("the one form, system rename precheck", () => {
             id: uuidFor("child-sys"),
             name: "child",
             label: "Child System",
-            parent_id: uuidFor("parent-sys"),
             location_id: uuidFor("ef-room"),
             actions: ["create", "update", "delete", "rename"]
           },
