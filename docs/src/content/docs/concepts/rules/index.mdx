@@ -26,7 +26,10 @@ the rule does not trip now and either of these is true:
 Say a rule fires above 50 errors on a connected port and clears below 10. At 90 errors you unplug the cable.
 The alarm closes, though the count never went below 10. An alarm on another port that sits at 30 stays open.
 
-Only the rules that read what changed run, on the components and systems the change is about.
+Most changes run only the rules that read what changed, on the components and systems the change is about.
+When a service's record is linked or ended, an endpoint is deleted, or a driver changes which values it reads,
+all the rules of those components and of their systems are evaluated again. A rule whose data did not change
+gives the same answer.
 
 | What changes | What runs again |
 | --- | --- |
@@ -34,17 +37,24 @@ Only the rules that read what changed run, on the components and systems the cha
 | A system gains or loses a member, or a service that fills a slot | That system's event rules |
 | A component is put in or taken out of a system's slot, or the slots change | That system's event rules and calc rules |
 | The components that gave a system's calculated value leave or are deleted, and none left ever gave it | The value ends, and the rules that read it run again |
-| A service's record is linked or ended | The rules that read the record's values, on each component and system it reaches |
+| A service's record is linked or ended | All the rules of each component and system it reaches, and of the systems those are in |
 | A network link is connected or ended, or the component at its far end is deleted | The component event rules that read the ports with a link (`connection_ports`), on the component the link leaves from |
+| An endpoint is deleted | All the rules of each component it reported about, and of the systems it is in |
+| A driver stops reading a value, or starts to again | The same, on every component with an endpoint of that driver |
 | A table row ends, or an ended row comes back, such as a port or an outlet | The calc rules and system event rules that read what the row gave |
+
+An endpoint that only stops answering takes nothing away: its values are still there, just old.
+
+Saving a driver does not wait for its components. The save writes down each one, and they are evaluated right
+after, a few at a time. A server that stops halfway loses nothing: what is written down is picked up again.
 
 A link matters even when no new value arrives. A port that still says it is down, with something newly plugged
 in, is evaluated again the moment the link is made.
 
 An ended row's current values are gone, so a rule is worked out again on the rows that are left. If another row still
 trips it, the alarm stays open. A row that is only missing is late, not gone, and closes nothing.
-A rule over a window or a fold reads history, so an ended row's earlier readings stay there until they age
-out, and an alarm can stay open that long.
+A rule over a window or a fold reads history, so the earlier readings of an ended row, a deleted endpoint or a
+dropped driver value stay there until they age out, and an alarm can stay open that long.
 
 ### Limits today
 
@@ -52,9 +62,8 @@ out, and an alarm can stay open that long.
   ([#4598](https://github.com/hyperscaleav/omniglass/issues/4598)). If that value is the newer one, such as
   `off` while the endpoint that still lists it says `on`, calculated values can go on reading `off` and an
   alarm can stay open.
-- **Deleting an endpoint, or a driver that stops reading a value, can leave alarms open**
-  ([#4547](https://github.com/hyperscaleav/omniglass/issues/4547)).
+- **Some values from a deleted endpoint are still counted**: a system's own value that a service reported, and,
+  in a calculated value, a reading newer than another source's
+  ([#4583](https://github.com/hyperscaleav/omniglass/issues/4583)).
 - **Only some rules notice a property that a person sets by hand**
   ([#4549](https://github.com/hyperscaleav/omniglass/issues/4549)).
-- **Deleting a metric type cuts off its stored history and leaves its alarms open**
-  ([#4550](https://github.com/hyperscaleav/omniglass/issues/4550)).

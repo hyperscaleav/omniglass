@@ -270,6 +270,13 @@ with the reason `endpoint_gone` ("endpoint snmp deleted"): before, no path ended
 observer went away, so a deleted endpoint's alarm stayed open. A series another observer still speaks
 for is judged by that observer instead, and an instance still missing on another endpoint keeps its
 hold. A static instance or a plain value is never missing, so only a table's rows are held.
+Just after the delete, the alarms that stood on its other values are looked at again too. An event alarm on
+such a value clears with the reason `endpoint_gone`. An alarm on a value worked out from it, and a system's
+alarm, clear as `link_ended` ("what it stood on was removed") when nothing is left to work from, and by the
+rule's own criteria when what is left no longer trips it. **A driver edit that stops reading a value** does the
+same on every component of the driver, with `driver_changed` in place of `endpoint_gone`; a row of a table it
+no longer reads ends as above, with `table_gone`
+([what makes a rule run again](/concepts/rules/#what-makes-a-rule-run-again)).
 **Ending a record's relationship**, or deleting the service that reported the record, clears the alarms on the
 record's value, with the reason `link_ended`: the record is not about the component any more
 ([who reported a value](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about)).
@@ -1045,7 +1052,7 @@ not mutually exclusive.
     promoted_at: 'When a caused alarm whose root cleared, still failing past its rule\'s fire sustain, became a root of its own (#3101)',
     raised_at: 'When the alarm was raised',
     cleared_at: 'NULL while open; the one-open index keys on it',
-    cleared_reason: 'Why the evaluator cleared it when it had a cause (expired, operator, table_gone, endpoint_gone, link_ended, or a system rule\'s resolved, replaced, rule or alternate); NULL on a plain clear, a person\'s (their audit row names them) and any alarm cleared before #3357',
+    cleared_reason: 'Why the evaluator cleared it when it had a cause (expired, operator, table_gone, endpoint_gone, driver_changed, link_ended, or a system rule\'s resolved, replaced, rule or alternate); NULL on a plain clear, a person\'s (their audit row names them) and any alarm cleared before #3357',
     owner_kind: 'component or system: which of component_id and system_id the alarm is about (ADR-3200)',
     component_id: 'The component the alarm is about; NULL on a system\'s own alarm',
     system_id: 'The system a system event rule raised the alarm on, about the system as a whole (ADR-3200); NULL on a component\'s alarm',

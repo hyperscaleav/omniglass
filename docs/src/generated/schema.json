@@ -2248,6 +2248,16 @@
       "name": "until_at",
       "type": "timestamp with time zone",
       "nullable": true
+     },
+     {
+      "name": "gone_reason",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "gone_detail",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [
