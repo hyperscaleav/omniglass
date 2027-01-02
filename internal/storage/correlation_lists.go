@@ -584,8 +584,8 @@ func reasonReadsSQL(seen readFilter) string {
 	select distinct side.id::text from side where side.c in (select c from shut)`)
 }
 
-// ReasonReads is which of the alarms have a reason that may turn on what a
-// component outside read shows (#4578). Which rule an alarm is grouped by was
+// ReasonReads is which of the alarms have a reason that may turn on a component
+// the reader may not open (#4578). Which rule an alarm is grouped by was
 // settled by the rules of its time, and what those read is not kept: an earlier
 // form of a rule is dropped once no open alarm needs it. So every grouped alarm
 // is checked, along every path a list can name.

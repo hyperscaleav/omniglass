@@ -976,8 +976,9 @@ rule says what it is about.
 - **An alarm says how it was linked.** Every alarm read carries `cause`: the alarm that caused it
   directly, the rule that linked the two, the `pair` of the rule's events that matched, and the relationship from its own component (what the
   connection carries and the port it comes from). A reader who may not open the cause's component sees its name
-  and label, and not the rule. Nor does a reader who may not open a component a step or two out that a rule in
-  force could have read through `upstream` or `downstream` ([ADR-4578](/developer/architecture/decisions/adr-4578/)). The console shows the rule and the pair on the alarm, under **Grouped by**. `GET /components/{name}/alarms/{id}:correlation` answers
+  and label, and not the rule. Nor is the rule told to a reader who may not open a component one or two
+  connections away, of any kind, from any component between the alarm's and its cause's, whatever rules are on
+  now ([ADR-4578](/developer/architecture/decisions/adr-4578/)). The console shows the rule and the pair on the alarm, under **Grouped by**. `GET /components/{name}/alarms/{id}:correlation` answers
   why an alarm is grouped. For one that stands alone it names each rule and the first thing that did not fit:
   the rule is `off`, it is `newer` than the alarm, the alarm is about another `event`, no such `relationship` is there, no
   `related_event` is open, its `alarm_effect` is too mild, it is not itself `caused` by something else, it is not the `same_port`, the `time_limit` has
