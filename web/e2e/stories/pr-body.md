@@ -2,8 +2,6 @@ When several components stop answering, Omniglass now says their upstream compon
 
 <!-- omniglass-demo-clip -->
 [![A correlation rule reads what is connected](https://raw.githubusercontent.com/hyperscaleav/omniglass/7f58f44f1dfeba9aff3514431c8d6357eabb5464/web/e2e/stories/out/correlation-upstream/preview.webp)](https://raw.githubusercontent.com/hyperscaleav/omniglass/7f58f44f1dfeba9aff3514431c8d6357eabb5464/web/e2e/stories/out/correlation-upstream/correlation-upstream.mp4)
-
-44 seconds. Click for the full video.
 <!-- /omniglass-demo-clip -->
 
 **Needs you:** run the long speed test against main before merging
