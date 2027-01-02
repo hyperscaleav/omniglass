@@ -26,6 +26,7 @@ refs: [4591, 4174, 4197, 4198, 3759]
   different checks still need two rules.
 - **Upgrade:** each saved rule and each earlier form of a rule becomes a list of one. The audit log is not rewritten: a row
   written before the upgrade keeps the shape a rule had then.
-  A grouped alarm gets the pair its rule named where that pair is what it and its cause are about, else none. Going back keeps the first entry of each list.
+  An open grouped alarm gets the pair its rule named where that pair is what it and its cause are about, else none.
+  A cleared one keeps none. Going back keeps the first entry of each list.
 - **Rejected:** a list of pairs, which makes the writer spell out every combination. A name for the event in `when`, which
   is a change to the expression language and can be added later without changing the lists.

@@ -12,13 +12,8 @@ ALTER TABLE public.past_correlation_rule
     ADD COLUMN IF NOT EXISTS events jsonb,
     ADD COLUMN IF NOT EXISTS related_events jsonb;
 
--- The pair of values a grouped alarm was linked by: its own, and the one the rule
--- looked for at the other end of the relationship.
-ALTER TABLE public.alarm
-    ADD COLUMN IF NOT EXISTS cause_event_key text,
-    ADD COLUMN IF NOT EXISTS cause_related_key text;
-
--- Saved rules, their earlier forms and the alarms they grouped are carried over.
+-- Saved rules, their earlier forms and the open alarms they grouped are carried
+-- over. A cleared alarm keeps no pair, and reads as one kept before.
 -- The alarms first: a rule names one event on each side until this ran. An alarm
 -- keeps a pair only where the two values are the ones it and its cause are about:
 -- a rule changed since may name others, and no form of it may be kept. An alarm
@@ -39,7 +34,7 @@ BEGIN
           JOIN public.alarm c ON c.id = a.cause_alarm_id
           JOIN public.component_event_rule theirs ON theirs.id = c.raised_by_rule_id AND theirs.sample_key = f.related_sample_key
           ORDER BY f.place LIMIT 1)
-      WHERE a.correlation_rule_id IS NOT NULL;
+      WHERE a.correlation_rule_id IS NOT NULL AND a.cleared_at IS NULL;
 
     -- Only where there are rows: an update of none still counts as a change to
     -- the rules, and a server reads a count of none as "not written yet".
@@ -133,4 +128,3 @@ ALTER TABLE public.correlation_rule DROP CONSTRAINT IF EXISTS correlation_rule_r
 ALTER TABLE public.correlation_rule ADD CONSTRAINT correlation_rule_related_check CHECK ((related_sample_key = '') <> (related_event_type = ''));
 ALTER TABLE public.correlation_rule DROP COLUMN IF EXISTS events, DROP COLUMN IF EXISTS related_events;
 ALTER TABLE public.past_correlation_rule DROP COLUMN IF EXISTS events, DROP COLUMN IF EXISTS related_events;
-ALTER TABLE public.alarm DROP COLUMN IF EXISTS cause_event_key, DROP COLUMN IF EXISTS cause_related_key;

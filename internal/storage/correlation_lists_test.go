@@ -203,7 +203,8 @@ func TestARelatedRuleReadsEveryEntry(t *testing.T) {
 	}
 }
 
-const listsVersion = "20270101194402"
+// The first of the two migrations that carry rules into lists.
+const listsVersion = "20270101194401"
 
 // Saved rules, their earlier forms and the alarms they grouped are carried into
 // the lists.
@@ -246,7 +247,8 @@ func TestTheUpgradeCarriesRulesIntoLists(t *testing.T) {
 	// Alarms of each value, each opened by an event rule that reads it.
 	// earlier: grouped under the rule's earlier form. current: by the rule as it
 	// is. changed and moved: by a form nothing keeps any more, about another value
-	// than the rule now names, on their own side and on the cause's.
+	// than the rule now names, on their own side and on the cause's. done: grouped
+	// by the rule as it is, and cleared.
 	exec(`insert into alarm (id, owner_kind, component_id, severity, message, dedup_key, raised_by_rule_id)
 		select v.id::uuid, 'component', c.id, 'high', v.m, v.m, (select r.id from component_event_rule r where r.sample_key = v.key order by r.name limit 1)
 		from component c, (values
@@ -260,9 +262,15 @@ func TestTheUpgradeCarriesRulesIntoLists(t *testing.T) {
 			('current', 'endpoint-reachable', '00000000-0000-0000-0000-00000000000a', 5),
 			('changed', 'signal-state', '00000000-0000-0000-0000-00000000000a', 5),
 			('moved', 'endpoint-reachable', '00000000-0000-0000-0000-00000000000b', 5)) v(m, key, cause, n)`)
+	exec(`insert into alarm (owner_kind, component_id, severity, message, dedup_key, raised_by_rule_id, cause_alarm_id, cause_component_id, correlation_rule_id, correlation_version, cleared_at)
+		select 'component', c.id, 'high', 'done', 'done', (select r.id from component_event_rule r where r.sample_key = 'endpoint-reachable' order by r.name limit 1),
+			'00000000-0000-0000-0000-00000000000a', c.id, '00000000-0000-0000-0000-000000000001', 5, now()
+		from component c`)
 	exec(`insert into audit_log (verb, resource, resource_id, new) values ('create', 'correlation_rule', 'x',
 		'{"event": {"sample_key": "link-state"}, "related_event": {"sample_key": "endpoint-reachable", "caused": true}, "relationship": {"side": "downstream", "protocols": ["network"], "same_port": true}}')`)
 
+	const images = `select coalesce(old::text, '') || coalesce(new::text, '') from audit_log where resource = 'correlation_rule'`
+	written := textRows(t, conn, images)
 	for range 2 {
 		if err := migrate.Run(dsn); err != nil {
 			t.Fatal(err)
@@ -274,7 +282,21 @@ func TestTheUpgradeCarriesRulesIntoLists(t *testing.T) {
 	same(t, "earlier forms", textRows(t, conn, `select events::text || ' ' || related_events::text from past_correlation_rule`),
 		`[{"sample_key": "signal-state"}] [{"same_port": true, "sample_key": "link-state"}]`)
 	same(t, "alarms", textRows(t, conn, `select message || ' ' || coalesce(cause_event_key || ' ' || cause_related_key, 'no pair') from alarm where cause_alarm_id is not null order by message`),
-		"changed no pair", "current endpoint-reachable link-state", "earlier signal-state link-state", "moved no pair")
+		"changed no pair", "current endpoint-reachable link-state", "done no pair", "earlier signal-state link-state", "moved no pair")
 	// The audit history is a record of what was written: the upgrade leaves it.
-	same(t, "audit history", textRows(t, conn, `select (new = '{"event": {"sample_key": "link-state"}, "related_event": {"sample_key": "endpoint-reachable", "caused": true}, "relationship": {"side": "downstream", "protocols": ["network"], "same_port": true}}')::text from audit_log where resource = 'correlation_rule'`), "true")
+	same(t, "audit history", textRows(t, conn, images), written...)
+	// A cleared alarm still names its rule, with no pair, as one kept before.
+	after, err := storage.NewPG(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(after.Close)
+	alarms, err := after.ListAlarms(t.Context(), "c", storage.AlarmFilter{IncludeCleared: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(alarms, func(a storage.Alarm) bool { return a.Message == "done" })
+	if i < 0 || alarms[i].Cause == nil || alarms[i].Cause.RuleName != "port-up" || alarms[i].Cause.EventKey != "" || alarms[i].Cause.RelatedKey != "" {
+		t.Errorf("the cleared alarm = %+v, want its cause by port-up with no pair", alarms)
+	}
 }
