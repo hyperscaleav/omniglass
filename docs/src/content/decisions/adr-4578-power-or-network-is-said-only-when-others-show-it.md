@@ -18,11 +18,12 @@ refs: [4578, 4174, 4197]
      `let fed = filter(related_event.component.downstream.power, len(.upstream.power) == 1 && !.has["battery-charge"])`.
      `upstream-power-lost` is then `any(fed, .down) && all(fed, .down) && any(related_event.component.upstream.network, any(.downstream.network, .answers))`.
      `upstream-down`, new, is `none(fed, .answers)`. The language's `all()` of an empty list stays true: the rule says
-     `any()` itself.
+     `any()` itself. Where `upstream-power-lost` was switched off, `upstream-down` arrives switched off.
   3. **Of two rules that fit, the one whose `when` reads more is named,** and a person's own rule wins a tie with a
      shipped one. So the sharper reason is said when it holds, and nobody has to set a priority.
   4. **The reason is checked again** while the alarm is within the rule's time limit and the cause is open, by the rule
-     sweep. It only gets sharper, and nobody is told again. An alarm that no rule fits any more comes apart and is told.
+     sweep. The limit runs from the later of the raise and the event time, and alarms are checked in the order they
+     opened. It only gets sharper, and nobody is told again. An alarm that no rule fits any more comes apart and is told.
      The lists are not read as an alarm opens: `upstream-power-lost` claims nothing from an empty one,
      `upstream-down` fits it, and a person's rule that reads one waits for the sweep, also where a rule that reads
      none grouped the alarm as it opened. With `upstream-down` off, nothing groups a power outage as it opens, so the
@@ -38,7 +39,8 @@ refs: [4578, 4174, 4197]
      the switch. This narrows ADR-4174 point 8, which gives a loop to the alarm that opened first.
   7. **A caller is told no rule** when the reason could have been read off a component they may not open: any
      component a step or two out, along the paths that rule or any rule in force names, from any component on the way
-     from the alarm's up to its cause. Which rule was named turns on what all of them read.
+     from the alarm's up to its cause. Which rule was named turns on what all of them read, so this also covers an alarm named by a rule that reads no
+     list, where a rule that reads one is on the same value and protocol.
 - **Context:** a PDU that lost power and a PDU that lost its network both stop answering, and so does what they power. The
   one rule that spoke of power claimed it whenever the PDU and the display were both down.
 - **Rejected:** two lists made for the shipped rules, what a component powers and its peers on the network. They

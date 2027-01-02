@@ -25,8 +25,8 @@
 #                  the very port the connection comes from (always so with side:
 #                  downstream)
 #   time_limit     the longest time between the two events
-#   when           left out here: an expression that narrows what the fields above
-#                  picked (#4197)
+#   when           optional: an expression that narrows what the fields above
+#                  picked (#4197); the two power rules carry one
 #   type           caused_by: the related event caused the event
 # host is not a connection's protocol until #3635 moves it.
 correlation_rules:

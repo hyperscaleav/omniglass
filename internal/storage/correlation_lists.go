@@ -346,30 +346,50 @@ func (l *listWorld) covers(components []string) bool {
 	return !slices.ContainsFunc(components, func(c string) bool { return !l.looked[c] })
 }
 
-// readsEventSide reports whether a rule reads the lists of the explained event's
-// own component, which differ for every alarm under one cause.
-func (s *ruleSet) readsEventSide() bool {
+// readsLists reports whether a rule reads a list of components.
+func (s *ruleSet) readsLists() bool {
 	if s == nil || !s.whens.any() {
 		return false
 	}
 	return slices.ContainsFunc(s.rules, func(r correlate.Rule) bool {
 		w := s.whens.of[formOf(r)]
-		if w == nil {
-			return false
-		}
-		event, _ := w.AroundRead()
-		return event
+		return w != nil && w.ReadsAround()
 	})
 }
 
+// apartFromLists is the rules no list rule could have named an alarm instead of:
+// those on a value and a protocol that none of them is on.
+func (s *ruleSet) apartFromLists() []string {
+	if !s.readsLists() {
+		return []string{}
+	}
+	type link struct{ event, protocol string }
+	listed := map[link]bool{}
+	for _, r := range s.rules {
+		if w := s.whens.of[formOf(r)]; w != nil && w.ReadsAround() {
+			for _, protocol := range r.Protocols {
+				listed[link{r.Event, protocol}] = true
+			}
+		}
+	}
+	rivals, ids := map[string]bool{}, []string{}
+	for _, r := range s.rules {
+		rivals[r.ID] = rivals[r.ID] || slices.ContainsFunc(r.Protocols, func(protocol string) bool { return listed[link{r.Event, protocol}] })
+	}
+	for id, rival := range rivals {
+		if !rival {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
 // readAhead reads into batch, at once, the lists of every component the alarms
-// due a promotion may be asked about. It is for a rule that reads the released
-// alarm's own side: there each alarm asks for other components, and read one at
-// a time they cost a walk of the cause's neighbors for each. With no such rule,
-// as with the shipped ones, the alarms under one cause already share a read.
-// What cannot be read here is read by each promotion.
+// due a promotion may be asked about: they are under one cause or many, and read
+// one at a time they cost a walk of the same neighbors for each. What cannot be
+// read here is read by each promotion.
 func (p *PG) readAhead(ctx context.Context, due []string, batch listBatch) {
-	if len(due) < 2 || !p.correlation.Load().readsEventSide() {
+	if len(due) < 2 || !p.correlation.Load().readsLists() {
 		return
 	}
 	err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
@@ -438,10 +458,10 @@ func fitsUnread(w *rules.CorrelationWhen) bool {
 // as it opened, before a rule that reads one could fit.
 const sharpenDueSQL = `with recent as materialized (
 		select a.id, a.correlation_rule_id, a.raised_by_rule_id, a.root_alarm_id, a.root_gone, a.cause_alarm_id,
-			coalesce(a.event_at, a.raised_at) as opened
+			greatest(a.raised_at, a.event_at) as opened
 		from alarm a
 		where a.cleared_at is null and a.promoted_at is null
-			and coalesce(a.event_at, a.raised_at) > $6::timestamptz
+			and greatest(a.raised_at, a.event_at) > $6::timestamptz
 	)
 	select a.id::text from unnest($1::uuid[], $2::interval[]) as r(id, within)
 	join recent a on a.correlation_rule_id = r.id and a.root_alarm_id is not null and a.opened > $3::timestamptz - r.within
@@ -543,7 +563,7 @@ const reasonTextsSQL = `with asked as (select correlation_rule_id as id from ala
 	union
 	select rule_id::text, "when" from past_correlation_rule where rule_id in (select id from asked) and "when" ~ 'upstream|downstream'`
 
-// reasonReadsSQL is which of the grouped alarms $1 can have had their rule chosen
+// reasonReadsSQL is which of the grouped alarms $1, by a rule not in $6, can have had their rule chosen
 // by what a component its reader may not open shows: one a step or two along the
 // paths ($2 to $5, as listWorldSQL has them) from any component
 // on the way from the alarm's up to its cause's. What is two steps from a
@@ -554,7 +574,7 @@ func reasonReadsSQL(seen readFilter) string {
 	), asked as materialized (
 		select a.id, a.component_id as c0, a.cause_component_id as via, coalesce(ca.component_id, a.cause_component_id) as stop
 		from alarm a left join alarm ca on ca.id = a.cause_alarm_id
-		where a.id = any($1::uuid[]) and a.correlation_rule_id is not null and a.component_id is not null
+		where a.id = any($1::uuid[]) and a.correlation_rule_id is not null and not a.correlation_rule_id = any($6::uuid[]) and a.component_id is not null
 	), pair as (
 		select distinct c0, stop from asked
 	), up(c0, stop, c) as (
@@ -622,7 +642,7 @@ func (p *PG) ReasonReads(ctx context.Context, alarmIDs []string, read scope.Set)
 	}
 	// Once any rule reads the lists, the name of every rule turns on them: one
 	// that reads none is named only where those did not fit. So every grouped
-	// alarm is checked, against what the list rules read.
+	// alarm they could have named is checked, against what they read.
 	var reads listReads
 	listed := false
 	for _, f := range forms {
@@ -640,8 +660,8 @@ func (p *PG) ReasonReads(ctx context.Context, alarmIDs []string, read scope.Set)
 	if !listed {
 		return map[string]bool{}, nil
 	}
-	seen := newReadFilter(componentTable, read, 6)
-	args := append([]any{alarmIDs, reads.down1, reads.first, reads.down2, reads.second}, seen.Args...)
+	seen := newReadFilter(componentTable, read, 7)
+	args := append([]any{alarmIDs, reads.down1, reads.first, reads.down2, reads.second, p.correlation.Load().apartFromLists()}, seen.Args...)
 	// The planner guesses this walk far too large and would compile it, which on
 	// a long list takes many times as long as running it.
 	tx, err := p.pool.Begin(ctx)

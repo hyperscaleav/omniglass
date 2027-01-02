@@ -88,13 +88,25 @@ var stepNames = sync.OnceValue(func() []string {
 	return out
 })
 
+// powerProtocols is the protocols of the connection catalog that carry power.
+func powerProtocols() []string {
+	var out []string
+	for _, p := range connection.Protocols() {
+		if p.Fact == connection.FactPower {
+			out = append(out, p.Name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // byStep is a struct with a list of member for each step name.
 func byStep(member reflect.Type) reflect.Type {
 	var fields []reflect.StructField
 	for i, name := range stepNames() {
 		doc := "the components on a connection that carries " + name
 		if name == StepPower {
-			doc = "the components on a connection that carries power: ac_power and poe together"
+			doc = "the components on a connection that carries power: " + strings.Join(powerProtocols(), " and ") + " together"
 		}
 		fields = append(fields, reflect.StructField{Name: fmt.Sprintf("P%d", i), Type: reflect.SliceOf(member),
 			Tag: reflect.StructTag(fmt.Sprintf(`expr:%q doc:%q`, name, doc))})

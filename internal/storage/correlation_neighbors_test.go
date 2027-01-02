@@ -528,14 +528,22 @@ func TestReleasedAlarmsDoNotEachReadWhatIsAroundTheCause(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			releaseUnderAStrip(t, when)
+			releaseUnderAStrip(t, when, 1)
 		})
 	}
 }
 
+// A feed comes back while ten strips below it are still down, so each alarm
+// released has one of ten causes. What is around them is read for the batch,
+// not once for each cause.
+func TestReleasedAlarmsUnderManyCausesReadWhatIsAroundThemOnce(t *testing.T) {
+	t.Parallel()
+	releaseUnderAStrip(t, "", 10)
+}
+
 // releaseUnderAStrip releases thirty alarms from a feed to the strip below it,
 // with a person's rule with that when where it is not empty.
-func releaseUnderAStrip(t *testing.T, when string) {
+func releaseUnderAStrip(t *testing.T, when string, strips int) {
 	const leaves = 30
 	ctx := context.Background()
 	counter := &stmtCounter{}
@@ -573,19 +581,21 @@ func releaseUnderAStrip(t *testing.T, when string) {
 			t.Fatal(err)
 		}
 	}
-	run(`insert into component (name, product_id) select n, (select id from product limit 1) from unnest(array['feed', 'strip']) n`)
+	run(`insert into component (name, product_id) select n, (select id from product limit 1) from unnest(array['feed']) n`)
+	run(`insert into component (name, product_id) select 'strip-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, strips)
 	run(`insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, leaves)
 	run(`with made as (
 			insert into connection_relationship (from_component_id, to_component_id, kind, medium, reached_through, by)
 			select s.id, c.id, 'power-cord', 'power-cord', false, 'hand' from component c
-				join component s on s.name = case when c.name = 'strip' then 'feed' else 'strip' end where c.name <> 'feed'
+				join component s on s.name = case when c.name like 'strip-%' then 'feed'
+					else 'strip-' || (substr(c.name, 6)::int % $1::int + 1) end where c.name <> 'feed'
 			returning id, from_component_id, to_component_id
 		), carried as (
 			insert into connection_relationship_protocol (connection_id, protocol, direction, provider) select id, 'ac_power', 'forward', 'from' from made
 		)
 		insert into connection_edge (connection_id, protocol, provider_component_id, dependent_component_id, reached_through)
-		select id, 'ac_power', from_component_id, to_component_id, false from made`)
-	for _, like := range []string{"feed", "strip", "leaf-%"} {
+		select id, 'ac_power', from_component_id, to_component_id, false from made`, strips)
+	for _, like := range []string{"feed", "strip-%", "leaf-%"} {
 		run(unreachableSQL, like)
 	}
 	run(`update alarm set correlation_rule_id = r.id, cause_protocol = 'ac_power', root_alarm_id = s.id, cause_alarm_id = s.id
@@ -598,7 +608,8 @@ func releaseUnderAStrip(t *testing.T, when string) {
 	}
 	var under int
 	if err := conn.QueryRow(ctx, `select count(*) from alarm a join alarm s on s.id = a.root_alarm_id
-		join component sc on sc.id = s.component_id and sc.name = 'strip'`).Scan(&under); err != nil {
+		join component sc on sc.id = s.component_id and sc.name like 'strip-%'
+		join component c on c.id = a.component_id and c.name like 'leaf-%'`).Scan(&under); err != nil {
 		t.Fatal(err)
 	}
 	if under != leaves {
@@ -606,5 +617,44 @@ func releaseUnderAStrip(t *testing.T, when string) {
 	}
 	if n := counter.count("path as materialized ("); n > 2 {
 		t.Errorf("what is around the strip was read %d times for %d released alarms: once for each", n, leaves)
+	}
+}
+
+// An alarm raised now for an event older than the rule's time limit still has
+// its reason checked again: the camera on the same PDU answers, so the two TVs
+// come apart from it.
+func TestAnAlarmRaisedForAnOldEventIsStillCheckedAgain(t *testing.T) {
+	t.Parallel()
+	r := newRack(t)
+	r.stops(t, "pdu-1", 30*time.Second)
+	tv := r.stops(t, "tv-1", 30*time.Second)
+	if _, err := r.conn.Exec(r.ctx, `update alarm set event_at = now() - interval '20 minutes' where cleared_at is null`); err != nil {
+		t.Fatal(err)
+	}
+	r.answered(t, "cam-1", "up", time.Now())
+	r.sweep(t)
+	if got := r.reason(t, tv); got != "" {
+		t.Errorf("the TV is under %q, want it to stand alone", got)
+	}
+}
+
+// upstream-down takes over part of what upstream-power-lost said, so where that
+// one was switched off the new one arrives switched off.
+func TestUpstreamDownArrivesSwitchedOffWherePowerLostWas(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.enable(t, "upstream-power-lost", false)
+	if _, err := r.conn.Exec(r.ctx, `delete from correlation_rule where name = 'upstream-down'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := seed.Run(r.ctx, r.gw); err != nil {
+		t.Fatal(err)
+	}
+	var on bool
+	if err := r.conn.QueryRow(r.ctx, `select enabled from correlation_rule where name = 'upstream-down'`).Scan(&on); err != nil {
+		t.Fatal(err)
+	}
+	if on {
+		t.Error("upstream-down arrived switched on")
 	}
 }

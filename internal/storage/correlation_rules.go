@@ -570,6 +570,11 @@ func (p *PG) UpsertCorrelationRules(ctx context.Context, specs []CorrelationRule
 				}
 			case len(there) > 0:
 				r.since = version
+				// upstream-down takes over part of what upstream-power-lost said:
+				// where that was switched off, it arrives switched off too.
+				if was := there["upstream-power-lost"]; r.Name == "upstream-down" && was != nil && !was.Enabled {
+					r.Enabled = false
+				}
 			}
 			if _, err := tx.Exec(ctx, `insert into correlation_rule as r (namespace, name, label, description, events, related_events, side, protocols,
 					time_limit, type, "when", enabled, official, since)

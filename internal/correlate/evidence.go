@@ -121,8 +121,8 @@ func (w *World) Reports(component string) map[string]bool { return w.Has[compone
 // says its root is not why it failed.
 //
 // Alarms are decided in the order they opened, as Decide does: on the first
-// pass a later one with no root, and none under it, is not open yet, so in a
-// loop the older outage stays the root.
+// pass a later one with no root is not open yet, so in a loop the older outage
+// stays the root. What is already under a hidden one waits for the next pass.
 func Again(r Round) map[string]Rooting {
 	alarms := slices.Clone(r.Alarms)
 	g := newGraph(r.Rules, r.Edges, alarms)
@@ -138,12 +138,8 @@ func Again(r Round) map[string]Rooting {
 	slices.SortFunc(order, func(i, j int) int {
 		return cmp.Or(alarms[i].Since.Compare(alarms[j].Since), cmp.Compare(alarms[i].ID, alarms[j].ID))
 	})
-	rootOf := map[string]bool{}
-	for _, a := range alarms {
-		rootOf[a.Root] = true
-	}
 	for _, i := range order {
-		if a := alarms[i]; a.Root == "" && !rootOf[a.ID] {
+		if a := alarms[i]; a.Root == "" {
 			g.hidden[a.ID] = true
 		}
 	}
@@ -156,6 +152,9 @@ func Again(r Round) map[string]Rooting {
 		for _, i := range order {
 			id := alarms[i].ID
 			delete(g.hidden, id)
+			if g.hidden[alarms[i].Root] {
+				continue
+			}
 			x := alarms[i]
 			to, found := g.root(x)
 			var next Rooting

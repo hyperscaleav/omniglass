@@ -36,3 +36,19 @@ func TestAgainPutsAnOlderAlarmUnderALaterCause(t *testing.T) {
 		t.Errorf("%+v, want the TV under the PDU", got)
 	}
 }
+
+// The same loop where the newer outage already has an alarm under it: the
+// older one stays the root, and what was under the newer goes with it.
+func TestAgainKeepsTheOlderOutageTheRootOfANewerOneThatHasAlarmsUnderIt(t *testing.T) {
+	t.Parallel()
+	pdu, sw, phone := outage("a1", "pdu", 0), outage("a2", "switch", 60), outage("a3", "phone", 90)
+	phone.Root, phone.Cause = sw.ID, correlate.Cause{Alarm: sw.ID, Rule: "r-upstream-network-lost", Via: "phone", Protocol: "network"}
+	got := correlate.Again(correlate.Round{Rules: shipped, Alarms: []correlate.Alarm{pdu, sw, phone}, Raised: []string{pdu.ID, sw.ID, phone.ID}, Edges: []correlate.Edge{
+		{Dependent: "switch", Upstream: "pdu", Protocol: "host"},
+		{Dependent: "pdu", Upstream: "switch", Protocol: "network"},
+		{Dependent: "phone", Upstream: "switch", Protocol: "network"},
+	}})
+	if got[pdu.ID].Root != "" || got[sw.ID].Root != pdu.ID || got[phone.ID].Root != pdu.ID {
+		t.Errorf("%+v, want the switch and the phone under the PDU, and the PDU a root", got)
+	}
+}
