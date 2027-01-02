@@ -85,8 +85,8 @@ the builtins it admits, and its run budget. The table below is generated from th
   component for each connection. A member has `down`, it has stopped answering, `answers`, it has answered all along,
   `has["<key>"]`, and `upstream` and `downstream` once more, with no `component` in between. Both `down` and `answers` are false when nobody knows.
   Two steps is the most. Only a `caused_by` rule can read these, and they are read as the rule is checked, not saved.
-  A `when` that reads them has more room than the correlation budget below: up to 1,000,000 iterations, 100,000 of
-  memory and 250ms a run, still inside the one second a check gives every `when` together.
+  A `when` that reads them does not run on the correlation budget in the table below. It gets the highest limit any
+  expression may have, and still shares the time a check gives every `when` together.
   Tip: `all()` of an empty list is true, so write `any(list, ...) && all(list, ...)` when an empty list must not fit.
 - **action**: an [action rule's](/concepts/health-and-alarms/alarms-actions/#the-action_rule-when-a-message-is-sent)
   `when`, over one alarm transition: the alarm facts a notification renders, in snake_case, plus the

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/connection"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
@@ -517,9 +518,24 @@ func TestTheSweepGroupsByPowerLostWithUpstreamDownOff(t *testing.T) {
 
 // A feed above a strip comes back while the strip is still down, so every alarm
 // that was under the feed is released one at a time and lands under the strip.
-// What is around the strip is read for the batch, not once for each.
+// What is around the strip is read for the batch, not once for each, also with
+// a rule that reads the released component's own side.
 func TestReleasedAlarmsDoNotEachReadWhatIsAroundTheCause(t *testing.T) {
 	t.Parallel()
+	for name, when := range map[string]string{
+		"the shipped rules":                  "",
+		"a rule that reads the event's side": `any(event.component.upstream.power, .down)`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			releaseUnderAStrip(t, when)
+		})
+	}
+}
+
+// releaseUnderAStrip releases thirty alarms from a feed to the strip below it,
+// with a person's rule with that when where it is not empty.
+func releaseUnderAStrip(t *testing.T, when string) {
 	const leaves = 30
 	ctx := context.Background()
 	counter := &stmtCounter{}
@@ -531,6 +547,20 @@ func TestReleasedAlarmsDoNotEachReadWhatIsAroundTheCause(t *testing.T) {
 	t.Cleanup(gw.Close)
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
+	}
+	if when != "" {
+		all := scope.Set{All: true}
+		if _, err := gw.CreateCorrelationRule(ctx, "", storage.CorrelationRuleSpec{Name: "own-strip-down", Label: "Own strip down",
+			Event:        []storage.CorrelationEvent{reachEvent()},
+			Related:      []storage.CorrelationRelated{{CorrelationEvent: reachEvent(), AlarmEffect: "outage"}},
+			Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"ac_power"}},
+			TimeLimit:    10 * time.Minute, Type: "caused_by", When: when}, all, all); err != nil {
+			t.Fatal(err)
+		}
+		on := true
+		if _, err := gw.UpdateCorrelationRule(ctx, "", "own-strip-down", storage.CorrelationRulePatch{Enabled: &on}, storage.CorrelationInclude{}, all); err != nil {
+			t.Fatal(err)
+		}
 	}
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {

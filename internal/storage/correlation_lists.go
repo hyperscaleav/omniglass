@@ -307,7 +307,8 @@ type listsFrom struct {
 }
 
 // listBatch is the lists one batch has read, by the rules and the components
-// they are of: alarms released together are mostly under one cause.
+// they are of: alarms released together are mostly under one cause, and one read
+// serves every round whose components it looked at.
 type listBatch map[listBatchKey]*listWorld
 
 type listBatchKey struct {
@@ -323,9 +324,11 @@ func (s *ruleSet) loadLists(ctx context.Context, q querier, round correlate.Roun
 		return nil
 	}
 	key := listBatchKey{s, strings.Join(sides, " ")}
-	if w, ok := from.batch[key]; ok {
-		run.lists = w
-		return nil
+	for read, w := range from.batch {
+		if read.set == s && w.covers(sides) {
+			run.lists = w
+			return nil
+		}
 	}
 	w, err := readListWorld(ctx, q, sides, s.listReads(), from.read)
 	if err != nil {
@@ -336,6 +339,49 @@ func (s *ruleSet) loadLists(ctx context.Context, q querier, round correlate.Roun
 	}
 	run.lists = w
 	return nil
+}
+
+// covers reports whether the lists of every one of components were read.
+func (l *listWorld) covers(components []string) bool {
+	return !slices.ContainsFunc(components, func(c string) bool { return !l.looked[c] })
+}
+
+// readsEventSide reports whether a rule reads the lists of the explained event's
+// own component, which differ for every alarm under one cause.
+func (s *ruleSet) readsEventSide() bool {
+	if s == nil || !s.whens.any() {
+		return false
+	}
+	return slices.ContainsFunc(s.rules, func(r correlate.Rule) bool {
+		w := s.whens.of[formOf(r)]
+		if w == nil {
+			return false
+		}
+		event, _ := w.AroundRead()
+		return event
+	})
+}
+
+// readAhead reads into batch, at once, the lists of every component the alarms
+// due a promotion may be asked about. It is for a rule that reads the released
+// alarm's own side: there each alarm asks for other components, and read one at
+// a time they cost a walk of the cause's neighbors for each. With no such rule,
+// as with the shipped ones, the alarms under one cause already share a read.
+// What cannot be read here is read by each promotion.
+func (p *PG) readAhead(ctx context.Context, due []string, batch listBatch) {
+	if len(due) < 2 || !p.correlation.Load().readsEventSide() {
+		return
+	}
+	err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+		if err := noJIT(ctx, tx); err != nil {
+			return err
+		}
+		_, _, err := p.readRoundAs(ctx, tx, due, false, retryWait, &listsFrom{scope.Set{All: true}, batch})
+		return err
+	})
+	if err != nil {
+		slog.Warn("what is around the released alarms was not read ahead, so each reads its own", "facility", "rules", "alarms", len(due), "error", err.Error())
+	}
 }
 
 // sharpenRules is the rules whose answer can change with what other components

@@ -1076,6 +1076,7 @@ func (p *PG) promoteDue(ctx context.Context, now time.Time) error {
 		return fmt.Errorf("storage: due promotions: %w", err)
 	}
 	batch := listBatch{}
+	p.readAhead(ctx, ids, batch)
 	for _, id := range ids {
 		if err := p.promoteOne(ctx, id, now, batch); err != nil {
 			slog.Warn("a caused alarm whose root cleared was not promoted", "facility", "rules", "alarm", id, "error", err.Error())
