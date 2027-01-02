@@ -861,7 +861,9 @@ rule says what it is about.
   charge or less when its alarm opens, within 24 hours. A component with charge left stands alone. So does one
   that fails long after an outlet was left off, and people are told
   ([ADR-4175](/developer/architecture/decisions/adr-4175/)). The rule's criteria read
-  `connection_ports.ac_power.source`, the outlets the component's power cords come from.
+  `connection_ports.ac_power.source`, the outlets the component's power cords come from. Neither outlet rule
+   groups a component with two battery packs, since neither can name a pack. After a switch-off sent from
+   Omniglass, the outlet alarm opens at once, and the alarms of what it feeds wait out the 5 minute hold.
 - **A dark device can be why its port is dark.** When a power strip loses power, everything it feeds goes
   dark, and so does each switch port those devices are plugged into. The shipped `connected-component-down`
   puts those port alarms under the strip too, so people are told once. It asks two things of the device
@@ -1241,7 +1243,8 @@ with the targets it sends to and its opt-outs, and the `notification` delivery r
 ## Limits today
 
 - **Related events are shown by the API and the CLI.** The alarm and event pages do not show them yet ([#3759](https://github.com/hyperscaleav/omniglass/issues/3759)).
-- **A second way up is not weighed.** A display with two power supplies is grouped under a PDU that failed, or an outlet that was switched off, in the last ten minutes even when the other still feeds it, and a display is grouped under a failed core switch even when the switch between them still answers. A component behind a UPS that still runs is also grouped under a switched off outlet that feeds the UPS. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
+- **A second way up is not weighed.** A display with two power supplies is grouped under a PDU that failed, or an outlet that was switched off, in the last ten minutes even when the other still feeds it, and a display is grouped under a failed core switch even when the switch between them still answers. A component behind a UPS that still runs is also grouped under a switched off outlet that feeds the UPS. Tracked in [#3637](https://github.com/hyperscaleav/omniglass/issues/3637) and [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
+- **A caused alarm can go unheard.** An action rule that asks for `high` only is told of neither the `average` alarm of a switched off outlet nor the `high` alarm it caused. Tracked in [#3108](https://github.com/hyperscaleav/omniglass/issues/3108).
 - **A second power feed that is dead but not seen leaves an extra root.** A display has two power strips and both are dead, but nothing reports the second one. The display's switch port then keeps an alarm of its own beside the first strip's. Tracked in [#3637](https://github.com/hyperscaleav/omniglass/issues/3637).
 - **A port keeps its cause when a second power strip comes back.** A display's two strips both die, then one returns and the display stays dark. The display's switch port stays grouped under the other strip, and people are not told about it, until that strip is back too. A new connection does not have open alarms checked again either. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
 - **No flows or lineage guard.** An action rule runs one `notify` step. There are no multi-step flows (notify, wait, re-check, escalate), no action runs a command, and there is no lineage guard that would suppress an action whose own command caused the event it reacts to. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344).
