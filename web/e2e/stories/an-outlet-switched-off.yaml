@@ -1,0 +1,27 @@
+title: An outlet switched off raises one alarm
+description: Outlet 1 of a rack's PDU is off. One alarm on the PDU stands for the components plugged into it, and switching the outlet on closes them.
+setup:
+  - post: /components/hq-divisible-conference-1-power-1/commands:issue
+    body: { command_type: set-outlet, params: { outlet: 1, state: "off" } }
+  - pause: 240
+  - until: { get: /components/hq-divisible-conference-1-main-display-1/alarms, contains: Reachability lost, timeout: 300000 }
+  - pause: 30
+steps:
+  - goto: /alarms
+    caption: Outlet 1 of a rack's PDU was switched off.
+  - wait: { selector: '[data-alarm]:has-text("Outlet switched off")' }
+    caption: The PDU has one alarm for it, and the components on the outlet are under it.
+    hold: 1500
+  - click: '[data-alarm]:has-text("Outlet switched off") >> text=/caused [0-9]+ alarms/'
+    caption: Open what it caused.
+  - wait: { selector: 'text=hq-divisible-conference-1-main-display-1' }
+    caption: The display, video bar and codec stopped because of this outlet.
+    poster: true
+    hold: 3000
+  - cli: { run: "omniglass component command issue hq-divisible-conference-1-power-1 --command-type set-outlet --params '{\"outlet\":1,\"state\":\"on\"}' --wait", shows: set-outlet, lines: 5 }
+    caption: Switch the outlet back on.
+  - goto: /alarms?state=cleared
+    caption: The cleared list keeps what happened.
+  - wait: { selector: '[data-alarm]:has-text("Outlet switched off")', timeout: 30000 }
+    caption: The outlet's alarm closed by itself.
+    hold: 2000
