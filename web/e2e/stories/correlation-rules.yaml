@@ -36,10 +36,10 @@ steps:
     caption: Or this.
   - hover: '[data-testid=correlation-picture]'
     caption: The picture says the rule back.
-    hold: 1500
+    hold: 500
   - click: 'text=Show names'
     caption: The preview shows which open alarms would roll up.
-    hold: 1500
+    hold: 500
   - click: 'role=checkbox[name=/^Include/]'
     caption: Include the ones already open.
   - hover: '[data-testid=correlation-name]'
@@ -54,7 +54,7 @@ steps:
   - click: 'text=/caused [0-9]+ alarms/ >> nth=0'
     caption: the strip's alarm, with the rest rolled up under it.
     poster: true
-    hold: 2000
+    hold: 1000
   - wait: { selector: '[data-testid=alarm-queue]' }
     caption: Deal with the cause first.
-    hold: 1500
+    hold: 500
