@@ -182,3 +182,4 @@ summary: "A **`location_type.name_rule`** (nullable jsonb) is a type's opt-in to
   which is why `describeError` now appends Huma's `errors[]`: a schema 422's `detail` is always the
   literal "validation failed", so every console surface had been showing an operator nothing they
   could act on.
+- **Amended (#4588):** a system has no parent, so it has two name buckets: its location, or no location ([ADR-4588](/developer/architecture/decisions/adr-4588/)).

@@ -58,7 +58,6 @@ where its own location says: one made inside another with none takes the outer o
 <SchemaTable
   table="system"
   notes={{
-    parent_id: 'The system it is inside: a hall over its smaller systems',
     location_id: 'Where it is located; optional',
     standard_id: 'The contract it is built to; optional',
     system_type_id: 'What it is for; optional',
@@ -199,7 +198,7 @@ of this one. The slot can name the standards a filling system must be built to (
 any system). It takes no types or products, and what a slot holds changes only while it is empty. A
 system fills at most one slot on a given system, and counts there by its alarms, as a component does: it
 works unless it has an open alarm that means outage. Filling a slot makes it a
-[member](#membership-what-a-slot-attaches-to) of that system, and a loop through members or system parents is refused (409). The
+[member](#membership-what-a-slot-attaches-to) of that system, and a loop of members is refused (409). The
 [platform system](/user-guide/platform/platform-health/) neither fills a slot nor takes a system in one of
 its own (409). A
 system in a slot can move. Deleting it ends its fills in the same step, each audited, and the slot it
@@ -291,8 +290,9 @@ reads three origins: official, custom, and overridden.
 
 ## The variable-depth trees
 
-`component`, `system` and `location` each nest by a `parent_id` self-reference to any depth
-(campus, building, floor, room). The trees are what the [cascade](/concepts/values/cascade/) resolves
+`component` and `location` each nest by a `parent_id` self-reference to any depth
+(campus, building, floor, room). A system has no parent: it is inside another as a
+[member](#membership-what-a-slot-attaches-to). The trees are what the [cascade](/concepts/values/cascade/) resolves
 over. A move re-parents through the `:move` custom method, guarded against cycles
 ([ADR-0088](/developer/architecture/decisions/adr-0088/)):
 placement is an authorization act, so it is its own verb gated `<resource>:move`, and clearing a
@@ -315,7 +315,7 @@ component -> component: parent
 system -> standard: conforms to
 system -> location: located at
 system -> component: members
-system -> system: parent
+system -> system: members
 location -> location: parent
 component -> component: depends on {style.stroke-dash: 3}
 ```
@@ -326,12 +326,13 @@ tops, and "everything" is the cascade's `platform` tier, never a location.
 
 ### Sub-components and sub-systems
 
-Nesting is same-kind: a chassis over its line cards, a hall over its member systems. A component's
-chain feeds the cascade (deeper wins). A system inside another takes nothing from the outer one: it
-keeps its own location, tags, variables and service hours ([ADR-4569](/developer/architecture/decisions/adr-4569/)). Nesting does not feed the health rollup: a system's health rolls up to its location, never through
-the system tree ([health](/concepts/health-and-alarms/health/)). A location does not count a system
-inside another when the outer one is at that same location. Containment implies nothing about power or
-reach: a parent's reboot holds none of its children for being its children.
+A chassis holds its line cards by `parent_id`, and a component's chain feeds the cascade (deeper wins). A
+hall holds its smaller systems as members, and one of those can be in more than one system. An inner
+system takes nothing from an outer one: it keeps its own location, tags, variables and service hours
+([ADR-4569](/developer/architecture/decisions/adr-4569/)). Being inside gives nobody a role on it
+([ADR-4588](/developer/architecture/decisions/adr-4588/)). A location does not count a system inside
+another when the outer one is at that same location. Containment implies nothing about power or reach: a
+parent's reboot holds none of its children for being its children.
 
 ### Connections and hosts: what a component needs
 
@@ -462,8 +463,8 @@ DDL pattern is on [storage](/developer/architecture/storage/).
 ## Lifecycle: delete
 
 A delete is refused while the row still has structural children or something still references
-it: a location with child locations, a system with subsystems, a product or type still
-classifying something. Deleting a system removes its memberships and keeps the components.
+it: a location with child locations, a product or type still
+classifying something. Deleting a system removes its memberships and keeps the components and the systems that were in it.
 Deleting a component or system that fills a slot is not refused: its fills end with it, and
 each end is audited. Deleting a service deletes everything it reported about others, and
 [says how many lose history](/concepts/fleet/relationships/#deleting-a-service-deletes-what-it-reported) first. The console shows what is in the way ([entities](/user-guide/fleet-setup/entities/#delete-and-what-is-in-the-way)).
@@ -483,8 +484,9 @@ Three things, and no fourth:
   never the empty string, and a surface with no label renders the name verbatim
   ([ADR-0118](/developer/architecture/decisions/adr-0118/)).
 
-A name is **unique within its placement**, not across the fleet: a component or system scopes to its
-parent, else its location, else the fleet; a location to its parent, else the fleet. A top
+A name is **unique within its placement**, not across the fleet: a component scopes to its parent,
+else its location, else the fleet; a system to its location, else the fleet; a location to its parent,
+else the fleet. A top
 location's name and an outpost's name stay fleet-wide.
 
 Every exception is declared in `internal/storage/identity_shape.go` and rendered here. A

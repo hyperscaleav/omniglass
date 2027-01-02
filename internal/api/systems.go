@@ -27,9 +27,6 @@ type systemBody struct {
 	StandardID     string            `json:"standard_id,omitempty" doc:"The standard's uuid; the stable form of standard"`
 	SystemType     string            `json:"system_type,omitempty" doc:"The system_type's name, for display: what this system is for (board, class, video-wall). Omitted for an unclassified system. Distinct from standard, which is the contract it is built to."`
 	SystemTypeID   string            `json:"system_type_id,omitempty" doc:"The system_type's uuid; the stable form of system_type"`
-	ParentID       *string           `json:"parent_id,omitempty" doc:"The parent system's id, the canonical handle; absent for a root system, and where the caller may not read the parent (system:read)"`
-	Parent         *string           `json:"parent,omitempty" doc:"The parent system's name, for display; absent for a root system. A caller who may not read the parent still sees its name and label, with no parent_id"`
-	ParentLabel    string            `json:"parent_label,omitempty" doc:"The parent system's label; absent when it has none"`
 	LocationID     *string           `json:"location_id,omitempty" doc:"The location's id, the canonical handle; absent when the system has no location of its own, and where the caller may not read the location (location:read)"`
 	Location       *string           `json:"location,omitempty" doc:"The location's name, for display; absent when the system has no location of its own. A caller who may not read the location still sees its name and label, with no location_id"`
 	LocationLabel  string            `json:"location_label,omitempty" doc:"The location's label; absent when it has none"`
@@ -51,7 +48,7 @@ func toSystemBody(s *storage.System) systemBody {
 		NameGenerated: s.NameGenerated, LabelGenerated: s.LabelGenerated,
 		Standard: derefStr(s.StandardName), StandardID: derefStr(s.StandardID),
 		SystemType: derefStr(s.SystemTypeName), SystemTypeID: derefStr(s.SystemTypeID),
-		ParentID: s.ParentID, Parent: s.ParentName, ParentLabel: s.ParentLabel, LocationID: s.LocationID, Location: s.LocationName, LocationLabel: s.LocationLabel,
+		LocationID: s.LocationID, Location: s.LocationName, LocationLabel: s.LocationLabel,
 		MemberCount: s.MemberCount,
 		Path:        s.Path, PathSegments: s.PathSegments, Renders: toRenderBody(s.Path, s.Renders),
 	}
@@ -153,7 +150,7 @@ type createSystemInputBody struct {
 	// Nullable for now: a floor on system_type_id waits until the shipped
 	// tree has proven out.
 	SystemTypeID string  `json:"system_type_id,omitempty" doc:"The system_type it is classified as (what it is for), by name or uuid; omit to leave it unclassified"`
-	Parent       *string `json:"parent,omitempty" doc:"Parent system name; omit for a root system"`
+	MemberOf     *string `json:"member_of,omitempty" doc:"A system to make this one inside, by name or uuid: it is added there with no slot. With no location named it takes that system's. Takes system:update on that system. Omit to make it inside none"`
 	Location     *string `json:"location,omitempty" doc:"Location name this system is placed at"`
 	// The create form's ordinal precondition (#702); see
 	// createComponentInput for why it is a number and never a name.
@@ -182,15 +179,12 @@ type updateSystemInput struct {
 	}
 }
 
-// moveSystemInput is the :move body: at least one of Location or Parent is
-// required (422 otherwise). Both follow the house three-state convention:
-// omitted unchanged, "" clears, a name sets. Parent is a cycle-guarded,
-// scope-injected reparent within the system tree.
+// moveSystemInput is the :move body. Location follows the house three-state
+// convention: omitted unchanged, "" clears, a name sets.
 type moveSystemInput struct {
 	Name string `path:"name" doc:"The system's name, or a dotted address (e.g. boi.17c.$sys.av)"`
 	Body struct {
 		Location *string `json:"location,omitempty" doc:"Relocates the system to this location name. An empty string clears its placement."`
-		Parent   *string `json:"parent,omitempty" doc:"Re-parents the system within the system tree to this system name; scope-injected, and refused when this system already holds that one, through parents or memberships. An empty string makes it a root system (requires an all-scoped move grant)."`
 	}
 }
 
@@ -205,8 +199,7 @@ type renameSystemInput struct {
 }
 
 // checkNameInput is the request for the collection-level :checkName advisory.
-// Shared across the systems/components/locations name checks; declared once
-// here. Parent and Location mirror the create body's own placement fields
+// Shared across the components and locations name checks; declared once here. Parent and Location mirror the create body's own placement fields
 // (#627: name uniqueness is scoped to placement, not the whole fleet), so the
 // availability check runs against the same bucket a create would actually
 // land in. A parent wins over a location, matching CreateComponent's and
@@ -217,6 +210,16 @@ type checkNameInput struct {
 		Name     string  `json:"name" doc:"The proposed name to check"`
 		Parent   *string `json:"parent,omitempty" doc:"The parent (by name or uuid) the entity would be created under, if any; omit for a root/unplaced check"`
 		Location *string `json:"location,omitempty" doc:"The location (by name or uuid) the entity would be placed at, if any and if unparented; ignored by the locations check"`
+	}
+}
+
+// checkSystemNameInput is checkNameInput for a system, which has no parent:
+// it is made inside another, or not.
+type checkSystemNameInput struct {
+	Body struct {
+		Name     string  `json:"name" doc:"The proposed name to check"`
+		MemberOf *string `json:"member_of,omitempty" doc:"The system (by name or uuid) the new one would be made inside, whose location it takes when none is named"`
+		Location *string `json:"location,omitempty" doc:"The location (by name or uuid) the system would be placed at; omit with no member_of for one at no location"`
 	}
 }
 
@@ -317,13 +320,13 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway, ad
 		Path:          "/systems",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a system",
-		Description:   "Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs " + planNeedsText() + ", each reaching the system or the components it creates, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it; one that is missing or does not reach is a 403 naming it, before the write starts), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. " + planOwnRowsText + " Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: the create is checked with the drivers its slots attach (each an attach, as POST /endpoints is); when it takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it.",
+		Description:   "Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs " + planNeedsText() + ", each reaching the system or the components it creates, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it; one that is missing or does not reach is a 403 naming it, before the write starts), optionally inside another system (member_of: it is added there with no slot, which takes system:update on that system), at a location, conforming to a standard, and classified as a system_type. " + planOwnRowsText + " Gated by system:create. It takes an all-scoped system:create grant, or a location (the one named, else the outer system's) inside one of the caller's location-scoped system:create grants; any other is a 403 that says what would do. A member_of system the caller cannot read is the same 404 as one that does not exist, and one it can read but not update is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: the create is checked with the drivers its slots attach (each an attach, as POST /endpoints is); when it takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it.",
 	}), "system", "create"), "secret", "bind"), func(ctx context.Context, in *createSystemInput) (*createSystemOutput, error) {
 		if len(in.Body.Slots) > 0 {
 			return createSystemWithSlots(ctx, a, gw, adm, in.Body)
 		}
 		s, warnings, err := admittedSystems(ctx, adm, func(ctx context.Context) (*storage.System, error) {
-			s, err := gw.CreateSystem(ctx, actorID(ctx), systemSpecOf(in.Body), a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"))
+			s, err := gw.CreateSystem(ctx, actorID(ctx), systemSpecFor(ctx, a, in.Body), a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"))
 			if err != nil {
 				return nil, mapSystemErr(err)
 			}
@@ -399,20 +402,17 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway, ad
 		Method:      http.MethodPost,
 		Path:        "/systems/{name}:move",
 		Summary:     "Move a system",
-		Description: "Relocates and/or re-parents a system: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is scope-injected, and one that would put the system inside itself, or inside a system it already holds through parents and memberships at any depth, is a 422 naming both; clearing parent to root requires an all-scoped move grant. A separate act from update, and a separately grantable one (system:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. A relocate or a reparent recomputes location health at both ends (the place it left and the one it is at now), since a location counts a system only when no system around it is at that location too. A taken name at the destination is a 409. A move can RENAME the system: a platform-generated name is scoped to its placement bucket, so a move that changes the bucket re-mints the name and the ordinal in the destination. A move that changes no bucket, including a re-stated placement and a relocate of a parented system (a parent wins over a location), leaves the name alone, and an operator-typed name is never touched. Gated by system:move; read and move scopes drive the 404 versus 403 split, for the system moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). system:move has to hold at the destination too (403). A component that moves along and is in more than one system takes component:move on the components of every one of them (403, naming none). A move is refused (403) if it would give you a right, over anything that moves, that you do not hold now. The refusal names no row. What moves is this row, what is inside it, and the components in a system that moves.",
+		Description: "Relocates a system: location is required (422 otherwise), a name to set it and an empty string to clear it. Putting a system inside another is a membership, not a move (/systems/{name}/member-systems). A separate act from update, and a separately grantable one (system:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one location's roles and under another's. Recorded under its own audit verb, move, distinct from update. A move recomputes location health at both ends (the place it left and the one it is at now). A taken name at the destination is a 409. A move can RENAME the system: a platform-generated name is scoped to its location, so a move that changes it re-mints the name and the ordinal in the destination. A re-stated location leaves the name alone, and an operator-typed name is never touched. Gated by system:move; read and move scopes drive the 404 versus 403 split, and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). system:move has to hold at the destination too (403). A component that moves along and is in more than one system takes component:move on the components of every one of them (403, naming none). A move is refused (403) if it would give you a right, over anything that moves, that you do not hold now. The refusal names no row. What moves is this row and the components that take their location from it.",
 	}, "system", "move"), func(ctx context.Context, in *moveSystemInput) (*systemOutput, error) {
-		if in.Body.Location == nil && in.Body.Parent == nil {
-			return nil, huma.Error422UnprocessableEntity("move requires at least one of location or parent")
+		if in.Body.Location == nil {
+			return nil, huma.Error422UnprocessableEntity("move requires a location")
 		}
 		s, err := gw.MoveSystem(ctx, actorID(ctx), in.Name, storage.SystemMove{
 			LocationName: in.Body.Location,
-			ParentName:   in.Body.Parent,
 			Match:        a.matchUse(ctx),
 		}, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "move"), a.scopeFor(ctx, "location", "read"))
 		if err != nil {
 			switch {
-			case errors.Is(err, storage.ErrSystemExistsUnderParent):
-				return nil, huma.Error409Conflict(fmt.Sprintf("a system named %q already exists under %q", systemMoverName(ctx, gw, a, in.Name), derefStr(in.Body.Parent)))
 			case errors.Is(err, storage.ErrSystemExistsInLocation):
 				return nil, huma.Error409Conflict(fmt.Sprintf("a system named %q already exists at %q", systemMoverName(ctx, gw, a, in.Name), derefStr(in.Body.Location)))
 			case errors.Is(err, storage.ErrSystemExistsUnplaced):
@@ -458,8 +458,8 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway, ad
 		Method:      http.MethodPost,
 		Path:        "/systems:checkName",
 		Summary:     "Check a system name",
-		Description: "Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the root/unplaced bucket). Advisory (Save is still gated by the unique constraint). Gated by system:update. It serves a create form; a rename form checks its name with :rename and validate_only. The parent resolves within the caller's system:read scope and the location within location:read, so a reference outside read answers exactly what a reference to nothing answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.",
-	}, "system", "update"), func(ctx context.Context, in *checkNameInput) (*checkNameOutput, error) {
+		Description: "Reports whether a proposed name is a valid slug and currently free where a create would put it (the location named, else that of member_of, else among the systems at no location). Advisory (Save is still gated by the unique constraint). Gated by system:update. It serves a create form; a rename form checks its name with :rename and validate_only. member_of resolves within the caller's system:read scope and the location within location:read, so a reference outside read answers exactly what a reference to nothing answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.",
+	}, "system", "update"), func(ctx context.Context, in *checkSystemNameInput) (*checkNameOutput, error) {
 		out := &checkNameOutput{}
 		if err := storage.ValidateName("system", in.Body.Name); err != nil {
 			out.Body.Valid = false
@@ -473,7 +473,7 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway, ad
 			return out, nil
 		}
 		out.Body.Valid = true
-		taken, err := gw.SystemNameTaken(ctx, in.Body.Name, in.Body.Parent, in.Body.Location,
+		taken, err := gw.SystemNameTaken(ctx, in.Body.Name, in.Body.MemberOf, in.Body.Location,
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "location", "read"))
 		if err != nil {
 			return nil, mapSystemErr(err)
@@ -491,7 +491,7 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway, ad
 		Path:          "/systems/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a system",
-		Description:   "Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split. A component with no location of its own sits where its primary system does. A delete that leaves a member in one other system moves it, and is refused (403) if that would give you a right over it that you do not hold now. Connections belong to their components, so they stay when a system is deleted.",
+		Description:   "Deletes a system, refused (409) while it is still referenced elsewhere. The systems in it stay: only their membership goes. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split. A component with no location of its own sits where its primary system does. A delete that leaves a member in one other system moves it, and is refused (403) if that would give you a right over it that you do not hold now. Connections belong to their components, so they stay when a system is deleted.",
 	})), "system", "delete"), func(ctx context.Context, in *systemPathInput) (*struct{}, error) {
 		if err := gw.DeleteSystem(ctx, actorID(ctx), in.Name,
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "delete")); err != nil {
@@ -513,15 +513,14 @@ func systemMoverName(ctx context.Context, gw storage.Gateway, a *authenticator, 
 	return ref
 }
 
-// ErrSystemRootOutOfScope and ErrSystemParentOutOfScope are the system tier's
-// twins of ErrComponentRootOutOfScope and ErrComponentParentOutOfScope (#1499):
-// a root create no grant admits, and a parent the caller can read but not place
-// a system under. The parent refusal is reached only once the parent resolved
-// inside the caller's system:read; one outside it is the 404 a missing parent
-// gets (#1964).
+// ErrSystemRootOutOfScope and ErrSystemOuterOutOfScope are a system create's
+// two refusals: a location its grants do not cover (#1499), and a system to
+// make it inside that the caller can read but not update. The second is reached
+// only once that system resolved inside the caller's system:read; one outside
+// it is the 404 a missing one gets (#1964).
 const (
-	ErrSystemRootOutOfScope   = "this create names no parent, so it would make a root system, and a root needs an all-scoped system:create grant or a location inside one of your location-scoped system:create grants. Name a parent inside your scope or a location your grants cover, or ask for a broader system:create grant."
-	ErrSystemParentOutOfScope = "you can read this parent system, but it is outside the scope your grants let you place a system under (system:create for a create, system:move for a move). Name a parent inside that scope, or ask for a grant covering this one."
+	ErrSystemRootOutOfScope  = "a new system needs an all-scoped system:create grant, or a location inside one of your location-scoped system:create grants. Name a location your grants cover, or ask for a broader system:create grant."
+	ErrSystemOuterOutOfScope = "you can read the system to make this one inside, but you do not have system:update on it. Ask for a grant that covers it, or make the system on its own."
 )
 
 // mapSystemErr translates the gateway's system sentinels into HTTP status,
@@ -554,24 +553,26 @@ func mapSystemErr(err error) error {
 	// Both wrap ErrSystemForbidden, so they are matched before it (#1499).
 	case errors.Is(err, storage.ErrSystemRootForbidden):
 		return huma.Error403Forbidden(ErrSystemRootOutOfScope)
-	case errors.Is(err, storage.ErrParentSystemForbidden):
-		return huma.Error403Forbidden(ErrSystemParentOutOfScope)
+	case errors.Is(err, storage.ErrOuterSystemForbidden):
+		return huma.Error403Forbidden(ErrSystemOuterOutOfScope)
 	case errors.Is(err, storage.ErrSystemForbidden):
 		return huma.Error403Forbidden("forbidden")
 	case errors.Is(err, storage.ErrReferenced):
 		return huma.Error409Conflict("system is still referenced by another record")
 	case errors.Is(err, storage.ErrSystemOccupied):
-		return huma.Error409Conflict("system has child systems")
+		return huma.Error409Conflict("system is still in use")
 	case errors.Is(err, storage.ErrSystemExists):
 		return huma.Error409Conflict("system name already exists")
 	case errors.Is(err, storage.ErrEntityNameIsUUID):
 		return huma.Error422UnprocessableEntity("system name may not be a uuid: that form is reserved for an entity's id")
 	case errors.Is(err, storage.ErrInvalidEntityName):
 		return huma.Error422UnprocessableEntity("invalid name")
-	// A 404, and the one answer for a parent the caller cannot read too, so the
+	// A 404, and the one answer for a system the caller cannot read too, so the
 	// two cannot be told apart (#1964, ADR-1343).
-	case errors.Is(err, storage.ErrParentSystemNotFound):
-		return huma.Error404NotFound("parent system not found")
+	case errors.Is(err, storage.ErrOuterSystemNotFound):
+		return huma.Error404NotFound("the system to make it inside was not found")
+	case errors.Is(err, storage.ErrPlatformMemberReserved):
+		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, storage.ErrSystemCycle):
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, storage.ErrUnknownStandard):

@@ -688,22 +688,18 @@ func componentChains(ctx context.Context, q querier, ids []string) (map[string][
 		select start::text, id::text from anc where not is_cycle order by start, depth`, ids)
 }
 
-// systemChains is componentChains on the system tier.
+// systemChains is componentChains on the system tier, where a system is its
+// whole chain: one in another is reached by nothing on the outer one (ADR-4588).
 func systemChains(ctx context.Context, q querier, ids []string) (map[string][]string, error) {
-	return ownerChains(ctx, q, "system ancestry", `
-		with recursive anc(start, id, parent_id, depth) as (
-			select id, id, parent_id, 0 from system where id = any($1::uuid[])
-			union all
-			select anc.start, s.id, s.parent_id, anc.depth + 1 from system s join anc on s.id = anc.parent_id
-		) cycle id set is_cycle using path
-		select start::text, id::text from anc where not is_cycle order by start, depth`, ids)
+	return ownerChains(ctx, q, "system ancestry",
+		`select id::text, id::text from system where id = any($1::uuid[])`, ids)
 }
 
 // componentPlaceChains is, for each component, the places a role can reach it
 // from (scope.Set.AdmitsPlacement): the systems it is in, and the locations it
 // and those systems are placed in, each with the ones above (#2554). It is
-// placedCTEs walked up from the component: a component or a system with no
-// location of its own goes on to the one it is inside. A component that sits
+// placedCTEs walked up from the component: a component with no location of its
+// own goes on to the one it is inside. A component that sits
 // nowhere has no places, and no place admits it.
 func componentPlaceChains(ctx context.Context, q querier, ids []string) (map[string][]string, error) {
 	return ownerChains(ctx, q, "component placement", `
@@ -715,14 +711,9 @@ func componentPlaceChains(ctx context.Context, q querier, ids []string) (map[str
 		member(start, id) as (
 			select distinct a.start, m.downstream_system_id from anc a join membership_relationship m on m.upstream_component_id = a.id
 		),
-		insys(start, id, parent_id, location_id) as (
-			select m.start, s.id, s.parent_id, s.location_id from member m join system s on s.id = m.id
-			union
-			select i.start, s.id, s.parent_id, s.location_id from system s join insys i on s.id = i.parent_id where i.location_id is null
-		),
 		up(start, id) as (
 			(select start, location_id from anc where location_id is not null
-			 union select start, location_id from insys where location_id is not null)
+			 union select m.start, s.location_id from member m join system s on s.id = m.id where s.location_id is not null)
 			union
 			select up.start, l.parent_id from location l join up on l.id = up.id where l.parent_id is not null
 		)
@@ -730,20 +721,14 @@ func componentPlaceChains(ctx context.Context, q querier, ids []string) (map[str
 		union all select start::text, id::text from up`, ids)
 }
 
-// systemPlaceChains is, for each system, the locations it is placed in, each
-// with the ones above: its own, or, with none, that of the nearest system above
-// it that has one. It is placedCTEs walked up from the system, so who is told is
+// systemPlaceChains is, for each system, the location it is placed in, with
+// the ones above. It is placedCTEs walked up from the system, so who is told is
 // who can read (#4442). A system placed nowhere has none, which no location root
 // admits.
 func systemPlaceChains(ctx context.Context, q querier, ids []string) (map[string][]string, error) {
 	return ownerChains(ctx, q, "system placement", `
-		with recursive anc(start, id, parent_id, location_id) as (
-			select id, id, parent_id, location_id from system where id = any($1::uuid[])
-			union
-			select anc.start, s.id, s.parent_id, s.location_id from system s join anc on s.id = anc.parent_id where anc.location_id is null
-		),
-		up(start, id) as (
-			select start, location_id from anc where location_id is not null
+		with recursive up(start, id) as (
+			select id, location_id from system where id = any($1::uuid[]) and location_id is not null
 			union
 			select up.start, l.parent_id from location l join up on l.id = up.id where l.parent_id is not null
 		)

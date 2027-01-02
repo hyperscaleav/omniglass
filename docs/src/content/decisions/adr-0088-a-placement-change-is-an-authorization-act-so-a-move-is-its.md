@@ -92,3 +92,4 @@ summary: "Placement (parent, location) leaves the component/system/location PATC
   `PATCH .../parent` and `PATCH .../location` call site by hand. `location:checkName` is unaffected:
   it is the advisory placement-availability precheck, unrelated to `:move`, and was not touched.
 - **Tracked under** epic [#627](https://github.com/hyperscaleav/omniglass/issues/627).
+- **Amended (#4588):** a system has no parent, so a system's `:move` carries `location` only ([ADR-4588](/developer/architecture/decisions/adr-4588/)).

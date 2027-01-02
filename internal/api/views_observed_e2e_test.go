@@ -119,7 +119,7 @@ func TestViewsWatchSaysAMembersValueWasCheckedAgain(t *testing.T) {
 	all := scope.Set{All: true}
 	loc := "loc-a"
 	system := func(name string, parent *string, members ...string) string {
-		sys, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: name, LocationName: &loc, ParentName: parent}, all, all, all)
+		sys, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: name, LocationName: &loc, MemberOf: parent, MemberOfWrite: all}, all, all, all)
 		if err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}
@@ -131,7 +131,7 @@ func TestViewsWatchSaysAMembersValueWasCheckedAgain(t *testing.T) {
 		return sys.ID
 	}
 	outer := "sys-outer"
-	outerID := system(outer, nil, "codec-a")
+	system(outer, nil, "codec-a")
 	both := system("sys-both", &outer, "codec-a", "codec-b")
 	system("sys-join", nil)
 	system("sys-leave", nil, "codec-a")
@@ -144,9 +144,12 @@ func TestViewsWatchSaysAMembersValueWasCheckedAgain(t *testing.T) {
 	check(r.codecA, r.epA)
 	check(r.codecB, r.epB)
 
-	// A role on a system reaches the systems inside it, but not their components
-	// (ADR-4464): this person may open sys-both and codec-a, and not codec-b.
-	one := setupScopedViewer(t, r.ctx, r.dsn, "the-outer-system", "viewer", "system", outerID)
+	// A grant on sys-both alone (self) and one on codec-a: this person may open
+	// both of those, and not codec-b.
+	one := userWithGrants(t, r.ctx, r.dsn, "one-member", []grant{
+		{role: "viewer", scopeKind: "system", scopeID: both, scopeOp: "self"},
+		{role: "viewer", scopeKind: "component", scopeID: entityID(t, r.c, r.ownerTok, "/components", "codec-a")},
+	})
 	r.c.do(one, http.MethodGet, "/systems/sys-both", nil, http.StatusOK)
 	r.c.do(one, http.MethodGet, "/components/codec-b", nil, http.StatusNotFound)
 	open := func(tok, name string) *watch {

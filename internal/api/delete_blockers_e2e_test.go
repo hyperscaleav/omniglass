@@ -72,7 +72,6 @@ func TestRefusedDeleteNamesItsBlockers(t *testing.T) {
 
 	c.do(owner, http.MethodPost, "/locations", map[string]any{"name": "lab", "location_type": "campus"}, http.StatusCreated)
 	c.do(owner, http.MethodPost, "/systems", map[string]any{"name": "rack", "location": "lab"}, http.StatusCreated)
-	c.do(owner, http.MethodPost, "/systems", map[string]any{"name": "rack-sub", "parent": "rack"}, http.StatusCreated)
 	c.do(owner, http.MethodPost, "/components", map[string]any{"name": "codec", "product": "generic-device", "location": "lab"}, http.StatusCreated)
 	c.do(owner, http.MethodPost, "/components", map[string]any{"name": "codec-card", "product": "generic-device", "parent": "codec"}, http.StatusCreated)
 	var ep struct {
@@ -98,11 +97,6 @@ func TestRefusedDeleteNamesItsBlockers(t *testing.T) {
 		if b.Kind == "endpoint" && b.ID != ep.ID {
 			t.Fatalf("endpoint blocker id = %s, want %s", b.ID, ep.ID)
 		}
-	}
-
-	// The system: its child system.
-	if got := refusedDelete(t, c, owner, "/systems/rack").named(); strings.Join(got, ",") != "system:rack-sub" {
-		t.Fatalf("system blockers = %v, want [system:rack-sub]", got)
 	}
 
 	// The location: what is placed in it, both tiers.

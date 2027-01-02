@@ -282,10 +282,10 @@ It is one step, not a chain:
 
 - A role on a system reaches the components in it. It does not reach the other systems those components are
   in.
-- A system inside another goes by its own location. If that is outside yours, you see the inner system's
-  name as plain text. One with no location of its own goes by the outer system's. A component inside
-  another works the same way. A role on the outer system itself still reaches the systems inside it, as it did, and
-  not the components in those.
+- A role on a system does not reach the systems inside it. A system inside another is opened by a role on
+  it or on a location it is in ([ADR-4588](/developer/architecture/decisions/adr-4588/)). Without one you see
+  its name as plain text. A component inside another with no location of its own goes by the outer
+  component's.
 
 What a role may do is the same wherever you hold it. A **Deploy** role deletes nothing anywhere, and an admin-only
 secret still takes the admin tier.
@@ -333,7 +333,7 @@ read keeps its own. The storage query never selects any of it (#3021, #3032). Op
 refused, and a secret you cannot read is not named at all.
 
 The counts stay the relation's own, over every row: a slot's `assigned` and `understaffed`, and a
-membership's `system_count`, read the same for everyone who may read the parent. A system's member alarms,
+membership's `system_count`, read the same for everyone who may read that system. A system's member alarms,
 events and log lines still hold only what the caller's `component:read` admits.
 
 **If you can read a component or a system, you see the name of everything it points at and of everything
@@ -344,7 +344,7 @@ service in a system's slot is no exception: the slot's own counts say whether it
 | you read | you see the name of |
 | --- | --- |
 | a component | each system it is in, its location, its parent |
-| a system | its location, its parent, each service that fills one of its slots |
+| a system | its location, its members, each service that fills one of its slots |
 | an alarm on either | the component whose alarm caused it (`root_alarm`), and each component its values came through (`managed_by`, `scheduled_by`) |
 | a value, an event or a log line | the component it came through |
 | a command | the component that sent it (`via`) |
@@ -592,11 +592,13 @@ parent the caller cannot read answers the same 404 as a parent that does not exi
 The read set only picks the refusal; it never admits the write. Where the caller can read what it
 named, the 403 says what is wrong and what to do next rather than a bare `forbidden`:
 
-- **A parent it can read but not write under.** A component or system create, draft or move is told
-  the parent is readable but outside the scope it may create or move rows under
-  (`component:create` for a create, `component:move` for a move), and the recovery: name a parent
-  inside that scope, or ask for a grant covering it. A location's keeps the bare `forbidden`.
-- **A root no grant admits.** A component or system created with no parent needs an all-scoped
+- **A parent it can read but not write under.** A component create, draft or move is told the parent is
+  readable but outside the scope it may create or move rows under (`component:create` for a create,
+  `component:move` for a move), and the recovery: name a parent inside that scope, or ask for a grant
+  covering it. A location's keeps the bare `forbidden`.
+- **A system it can read but not add to.** A system made inside another (`member_of`) needs
+  `system:update` on the outer one, and the refusal says so.
+- **A root no grant admits.** A component created with no parent, and any new system, needs an all-scoped
   create grant, or a location inside a location-scoped one; the refusal says so and names no row.
   Its `:renderLabel` draft admits exactly the same roots, and refuses one no grant admits with the
   same 403.
@@ -612,8 +614,9 @@ Say you have **Deploy** on a system and **Operator** at Denver. Moving the syste
 Operator's rights over the components in it, so you can't make that move. Someone who holds those rights
 at both ends can. That is often a person with one role over everything.
 
-- **What moves** is the thing itself, everything inside it, and the components in a system that moves. A
-  location brings everything in it.
+- **What moves** is the thing itself and what it holds. A location brings the locations, systems and
+  components in it, a system brings its components, and a component brings the components inside it. A
+  system does not bring the systems that are its members.
 - **Every permission counts**, not only the right to move. A move that only takes
   rights away from you passes this check.
 - **Joining a system is held to the same rule**, since a role on the system reaches the components in it.
@@ -652,7 +655,7 @@ edit, and takes `system:update` or `component:update` over it.
 
 What was there before the create keeps its own check:
 
-- **A parent system** needs `system:create` that reaches it.
+- **A system to make it inside** needs `system:update` that reaches it.
 - **A secret** an attach picks needs `secret:bind`, checked at the same time as the table.
 - **A component whose driver matches records to components and systems** needs `component:update` and
   `system:update` over the location and everything below it, since it can propose links to what is there.
@@ -668,7 +671,7 @@ You never need to be given the two reads on their own: a role that may create or
 read it too. A parent or a location you cannot see still answers as one that does not exist.
 
 The `:checkName` advisories beside the creates hold the same line on the reference that picks their
-bucket: the parent, and a component's or system's location, resolve within the caller's read scope on
+bucket: the parent or the system to make it inside, and the location, resolve within the caller's read scope on
 that tier, so one the caller cannot read answers exactly what one that does not exist answers. They
 serve a create form only. A rename form checks its name with the rename itself and `validate_only`,
 which resolves the row being renamed in the rename's own scopes and writes nothing, so a grant on that

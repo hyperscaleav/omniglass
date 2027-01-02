@@ -1387,8 +1387,7 @@ func (p *PG) moveLocationOnce(ctx context.Context, actorID, name string, move Lo
 	// The two arms spell the comparison differently because the two kinds do
 	// not have the same number of buckets: a location has TWO and the parent is
 	// the whole of the distinction, so comparing the parent IS comparing the
-	// bucket, while a system has three with a parent winning over a location,
-	// so its arm compares the nameScope bucket the two placements resolve to.
+	// bucket, while a system's buckets are its locations, so its arm compares the nameScope bucket the two placements resolve to.
 	var (
 		namePatch    *string
 		ordinalPatch *int

@@ -44,20 +44,20 @@ func TestAReaderSeesTheNamesOfWhatTheyCannotOpen(t *testing.T) {
 	}
 	site := create("/locations", "hq", "Headquarters", map[string]any{"location_type": "building"})
 	campus := create("/systems", "campus-av", "Campus AV", nil)
-	boardroom := create("/systems", "boardroom", "Boardroom", map[string]any{"parent": "campus-av", "location": "hq"})
+	boardroom := create("/systems", "boardroom", "Boardroom", map[string]any{"member_of": "campus-av", "location": "hq"})
 	huddle := create("/systems", "huddle", "Huddle Space", map[string]any{"location": "hq"})
 	rack := create("/components", "rack", "Equipment Rack", map[string]any{"product": "generic-device", "location": "hq"})
 	dsp := create("/components", "dsp", "Shared DSP", map[string]any{"product": "generic-device", "parent": "rack", "location": "hq", "system": "boardroom"})
 	c.do(owner, http.MethodPut, "/systems/huddle/members/dsp", nil, http.StatusNoContent)
-	// The boardroom is a member of the campus system, and of the huddle's, where
-	// the dsp is too: the dsp's memberships still name each system it is in once.
+	// The boardroom is a member of the campus system, and here of the huddle's too,
+	// where the dsp is: the dsp's memberships still name each system it is in once.
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close(ctx) })
 	if _, err := conn.Exec(ctx, `insert into membership_relationship (upstream_system_id, downstream_system_id, by)
-		select $1::uuid, id, 'hand' from system where id = any($2::uuid[])`, boardroom, []string{campus, huddle}); err != nil {
+		select $1::uuid, id, 'hand' from system where id = any($2::uuid[])`, boardroom, []string{huddle}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -153,7 +153,6 @@ func TestAReaderSeesTheNamesOfWhatTheyCannotOpen(t *testing.T) {
 	got, raw = read(boardroomReader, "/systems/boardroom")
 	wants("the system", got, map[string]any{
 		"location": "hq", "location_label": "Headquarters", "location_id": nil,
-		"parent": "campus-av", "parent_label": "Campus AV", "parent_id": nil,
 	})
 	holdsNone("the system", raw, site, campus)
 

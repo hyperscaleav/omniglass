@@ -98,7 +98,7 @@ func TestAScopedCreateRefusalReachesTheOperator(t *testing.T) {
 		{"/components", api.ErrComponentRootOutOfScope, map[string]any{"name": "panel", "product": "generic-device"}},
 		{"/components", api.ErrComponentParentOutOfScope, map[string]any{"name": "panel", "product": "generic-device", "parent": "rack-west"}},
 		{"/systems", api.ErrSystemRootOutOfScope, map[string]any{"name": "av"}},
-		{"/systems", api.ErrSystemParentOutOfScope, map[string]any{"name": "av", "parent": "av-west"}},
+		{"/systems", api.ErrSystemOuterOutOfScope, map[string]any{"name": "av", "member_of": "av-west"}},
 	}
 	for _, c := range cases {
 		body, err := json.Marshal(map[string]any{"title": "Forbidden", "status": http.StatusForbidden, "detail": c.detail})

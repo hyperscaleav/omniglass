@@ -2869,6 +2869,11 @@
    "icon": "network"
   },
   {
+   "id": "network-switch",
+   "label": "Network Switch",
+   "parent_id": "network-device"
+  },
+  {
    "id": "computer",
    "label": "Computer",
    "parent_id": "infrastructure-device",
@@ -5396,7 +5401,7 @@
    "label": "Gantry PoE 8",
    "vendor_id": "gantry",
    "driver_id": "gantry-poe-snmp",
-   "component_type": "network-device",
+   "component_type": "network-switch",
    "kind": "device"
   },
   {
@@ -5404,7 +5409,7 @@
    "label": "Gantry PoE 24",
    "vendor_id": "gantry",
    "driver_id": "gantry-poe-snmp",
-   "component_type": "network-device",
+   "component_type": "network-switch",
    "kind": "device"
   },
   {
@@ -5412,7 +5417,7 @@
    "label": "Gantry PoE 48",
    "vendor_id": "gantry",
    "driver_id": "gantry-poe-snmp",
-   "component_type": "network-device",
+   "component_type": "network-switch",
    "kind": "device"
   },
   {

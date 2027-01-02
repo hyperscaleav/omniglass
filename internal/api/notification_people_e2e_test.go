@@ -106,18 +106,20 @@ func (p *people) person(username, role, scopeKind, scopeID string) {
 	p.toks[username], p.ids[username] = tok, pr.ID
 }
 
+type inboxNotice struct {
+	ID        string `json:"id"`
+	Alarm     string `json:"alarm"`
+	Channel   string `json:"channel"`
+	Recipient string `json:"recipient"`
+	Subject   string `json:"subject"`
+	Text      string `json:"text"`
+	RaisedAt  string `json:"raised_at"`
+	ReadAt    *string
+}
+
 type inboxWire struct {
-	Notifications []struct {
-		ID        string `json:"id"`
-		Alarm     string `json:"alarm"`
-		Channel   string `json:"channel"`
-		Recipient string `json:"recipient"`
-		Subject   string `json:"subject"`
-		Text      string `json:"text"`
-		RaisedAt  string `json:"raised_at"`
-		ReadAt    *string
-	} `json:"notifications"`
-	Unread int `json:"unread"`
+	Notifications []inboxNotice `json:"notifications"`
+	Unread        int           `json:"unread"`
 }
 
 func (p *people) inbox(user string) inboxWire {

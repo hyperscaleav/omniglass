@@ -281,9 +281,8 @@ func TestNameScopeBuckets(t *testing.T) {
 		"component parent":   componentNameScope(&p, nil).lockKey(),
 		"component location": componentNameScope(nil, &l).lockKey(),
 		"component orphan":   componentNameScope(nil, nil).lockKey(),
-		"system parent":      systemNameScope(&p, nil).lockKey(),
-		"system location":    systemNameScope(nil, &l).lockKey(),
-		"system orphan":      systemNameScope(nil, nil).lockKey(),
+		"system location":    systemNameScope(&l).lockKey(),
+		"system orphan":      systemNameScope(nil).lockKey(),
 		"location parent":    locationNameScope(&p).lockKey(),
 		"location root":      locationNameScope(nil).lockKey(),
 	}
@@ -321,23 +320,22 @@ func TestTwoStemsCanMintOneName(t *testing.T) {
 	// nothing narrower. Any allocation input finding its way back in here has to
 	// come past this assertion and past the overlap above.
 	l := "loc-1"
-	if got, want := systemNameScope(nil, &l).lockKey(), "system_name/location/loc-1"; got != want {
+	if got, want := systemNameScope(&l).lockKey(), "system_name/location/loc-1"; got != want {
 		t.Errorf("lock key = %q, want %q: the key is the table and the bucket, because the bucket is the only partition of the name space a mint cannot cross", got, want)
 	}
 	// Dropping the stem widens the lock to the bucket and no further: the table
 	// stays in the key, so a component and a system sharing a parent id still
 	// do not serialize against each other.
-	p := "parent-1"
-	if componentNameScope(&p, nil).lockKey() == systemNameScope(&p, nil).lockKey() {
-		t.Error("a component and a system sharing a parent id share a lock key: they cannot collide and must not serialize")
+	if componentNameScope(nil, &l).lockKey() == systemNameScope(&l).lockKey() {
+		t.Error("a component and a system at one location share a lock key: they cannot collide and must not serialize")
 	}
 }
 
 // TestLocationNameScopeHasTwoBuckets pins the asymmetry the scope value exists
 // to make unmistakable: a location is bucketed by its parent, else it is at the
 // root (location_parent_name_key and location_root_name_key), because a
-// location has no located-at column. The three-way shape component and system
-// share is not a value a location's constructor can produce, so the filter it
+// location has no located-at column. The three-way shape a component
+// has is not a value a location's constructor can produce, so the filter it
 // builds never names a column the table does not have.
 func TestLocationNameScopeHasTwoBuckets(t *testing.T) {
 	t.Parallel()

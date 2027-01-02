@@ -44,3 +44,4 @@ summary: "A system is the logical grouping the business cares about and support 
   ([ADR-4129](/developer/architecture/decisions/adr-4129/)).
 - **Amended ([ADR-4464](/developer/architecture/decisions/adr-4464/)):** the scope consequence is decided: a
   role on a location reaches the systems and components placed there, for every action it carries.
+- **Amended (#4588):** a system has no parent. One system is inside another by membership, and its place does not have to be at or below the outer one's ([ADR-4588](/developer/architecture/decisions/adr-4588/)).

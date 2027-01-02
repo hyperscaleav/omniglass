@@ -41,8 +41,7 @@ func relationshipLoopLock(ctx context.Context, tx pgx.Tx, relType string) error 
 }
 
 // insideSQL is what is inside a system (#4544): itself, the systems that are
-// its members, in a slot or not, the systems it is the parent of, and theirs,
-// at any depth. It is the body of a recursive CTE inside(top, id), where seed
+// its members, in a slot or not, and theirs, at any depth. It is the body of a recursive CTE inside(top, id), where seed
 // selects the first rows, a system as both top and id. The walk goes from each
 // system it holds to the next by index, the lateral join keeping it from ever
 // reading every membership, and union ends a stored loop.
@@ -50,8 +49,6 @@ func insideSQL(seed string) string {
 	return seed + `
 		union
 		select inside.top, next.id from inside cross join lateral (
-			select c.id from system c where c.parent_id = inside.id
-			union all
 			select m.upstream_system_id from membership_relationship m
 			where m.downstream_system_id = inside.id and m.upstream_system_id is not null and m.ended_at is null
 		) as next(id)`

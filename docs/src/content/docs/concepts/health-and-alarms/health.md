@@ -223,7 +223,7 @@ unchanged: a cause never moves a value, so an outage is an outage whoever caused
   the switch did not cause, and it reads `own`.
 - **A system** is impacted when every open alarm holding it at its health is caused by a
   root **outside** the system. For an alarm's cause, **inside** a system are its members (in a slot or not, so a PDU in the system
-  that fills no slot is inside), the systems that fill its slots, the systems it is the parent of, and
+  that fills no slot is inside), the systems that fill its slots, and
   theirs, at any depth, with the members of all of them. So a failed amplifier in an audio system that fills
   a slot is the outer system's own trouble. A service that fills a slot is not a member, so its outage is
   from outside. This changes only the word, never whether a system is healthy: a child system that fills no slot
@@ -274,7 +274,7 @@ health commit together or not at all:
 | change a slot's quorum, or one system's override of it | the same staffing crosses a different line |
 | create a system | its opening health starts its history |
 | change the standard a system conforms to | its inherited slot set is swapped, its staffing carried onto the slots that remain |
-| move a system to another location, or inside another system or out of it | what each location counts can change, so the place it left and the place it is at recompute |
+| move a system to another location, or put it inside another system or take it out | what each location counts can change, so the place it left and the place it is at recompute |
 | add a system to another with no slot, or take it out | a location may start or stop counting the inner one |
 | move a location under another parent | its subtree's contribution moves, so both ancestor chains recompute |
 | delete a system | the location it sat in may have just improved |
@@ -316,10 +316,10 @@ That equals the worst over its whole subtree, because the rollup is worst-wins a
 already holds the worst of its own.
 
 **A system inside another counts once.** A location counts a system placed there, unless a system around
-it is at that same location: its parent, or a system it is in, in a slot or not. Then only the outer one
+it is at that same location: a system it is in, in a slot or not. Then only the outer one
 counts, so a fault the outer system rides through does not mark the location. An inner system the outer
 one has no slot for then counts toward no location's health, though the location still lists it. An inner system at a
-different location counts there. An outer system with no location of its own is where its parent is
+different location counts there
 ([ADR-4061](/developer/architecture/decisions/adr-4061/)).
 
 A write pays for the chain it touches, not for the fleet under each

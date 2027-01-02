@@ -51,12 +51,12 @@ func TestTheFleetViewPlacesASystemInsideAnother(t *testing.T) {
 	// hall is placed; stage is made in it and lights in stage, neither naming a
 	// location. moved sits in hall too, with its own location.
 	create("/systems", "hall", "Hidden Hall", map[string]any{"location": "hq-main"})
-	create("/systems", "stage", "Stage AV", map[string]any{"parent": "hall"})
-	create("/systems", "lights", "Stage Lights", map[string]any{"parent": "stage"})
-	create("/systems", "moved", "Moved AV", map[string]any{"parent": "hall", "location": "hq-annex"})
+	create("/systems", "stage", "Stage AV", map[string]any{"member_of": "hall"})
+	create("/systems", "lights", "Stage Lights", map[string]any{"member_of": "stage"})
+	create("/systems", "moved", "Moved AV", map[string]any{"member_of": "hall", "location": "hq-annex"})
 	// drifting is placed nowhere, and so is what sits in it.
 	create("/systems", "drifting", "Hidden Drifting", nil)
-	create("/systems", "raft", "Raft AV", map[string]any{"parent": "drifting"})
+	create("/systems", "raft", "Raft AV", map[string]any{"member_of": "drifting"})
 	create("/components", "mic", "Stage Mic", map[string]any{"product": "generic-device", "system": "stage"})
 	create("/components", "amp", "Hidden Amp", map[string]any{"product": "generic-device", "system": "hall"})
 	c.do(owner, http.MethodPost, "/tags", map[string]any{"name": "place-key"}, http.StatusCreated)

@@ -378,7 +378,7 @@ func TestACheckNameReferenceOutsideReadIsNotDisclosed(t *testing.T) {
 	}{
 		{"a component parent", "/components:checkName", "parent", "rack-west", http.StatusNotFound},
 		{"a component location", "/components:checkName", "location", "west", http.StatusUnprocessableEntity},
-		{"a system parent", "/systems:checkName", "parent", "av-west", http.StatusNotFound},
+		{"an outer system", "/systems:checkName", "member_of", "av-west", http.StatusNotFound},
 		{"a system location", "/systems:checkName", "location", "west", http.StatusUnprocessableEntity},
 		{"a location parent", "/locations:checkName", "parent", "west", http.StatusNotFound},
 	}
@@ -429,8 +429,8 @@ func TestACheckNameReferenceOutsideReadIsNotDisclosed(t *testing.T) {
 	if a := check(f.floored, "/components:checkName", map[string]any{"name": "rack-west", "location": "west"}); !a.Valid || a.Available {
 		t.Errorf("floored: rack-west at west = %+v, want valid and taken", a)
 	}
-	if a := check(f.floored, "/systems:checkName", map[string]any{"name": "x", "parent": "av-west"}); !a.Valid || !a.Available {
-		t.Errorf("floored: x under av-west = %+v, want valid and free", a)
+	if a := check(f.floored, "/systems:checkName", map[string]any{"name": "x", "member_of": "av-west"}); !a.Valid || !a.Available {
+		t.Errorf("floored: x inside av-west = %+v, want valid and free", a)
 	}
 	if a := check(f.floored, "/locations:checkName", map[string]any{"name": "x", "parent": "west"}); !a.Valid || !a.Available {
 		t.Errorf("floored: x under west = %+v, want valid and free", a)

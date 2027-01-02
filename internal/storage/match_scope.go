@@ -290,8 +290,6 @@ func placedUnder(ctx context.Context, tx pgx.Tx, location string) (components, s
 			select l.id from location l join sub on l.parent_id = sub.id
 		), sys(id) as (
 			select s.id from system s join sub on s.location_id = sub.id
-			union
-			select s.id from system s join sys on s.parent_id = sys.id where s.location_id is null
 		)`
 	if components, err = queryIDs(ctx, tx, sub+`, comp(id) as (
 			select c.id from component c join sub on c.location_id = sub.id
@@ -312,19 +310,16 @@ func placedUnder(ctx context.Context, tx pgx.Tx, location string) (components, s
 	return components, systems, nil
 }
 
-// systemBrings is what moves with a system: it, the systems inside it, and
-// the components whose primary system is one of them and that have no
-// location of their own.
+// systemBrings is what moves with a system: it, and the components whose
+// primary system it is and that have no location of their own. A system in it
+// stays where it is placed (ADR-4588).
 func systemBrings(ctx context.Context, tx pgx.Tx, system string) (components, systems []string, err error) {
-	const sub = `with recursive sub(id) as (select $1::uuid union select s.id from system s join sub on s.parent_id = sub.id) `
-	if systems, err = queryIDs(ctx, tx, sub+`select id::text from sub`, system); err != nil {
+	if components, err = queryIDs(ctx, tx, `select m.upstream_component_id::text from membership_relationship m
+		where m.downstream_system_id = $1 and m.is_primary and m.upstream_component_id is not null
+		and component_chain_place(m.upstream_component_id) is null`, system); err != nil {
 		return nil, nil, err
 	}
-	if components, err = queryIDs(ctx, tx, sub+`select m.upstream_component_id::text from membership_relationship m join sub on sub.id = m.downstream_system_id
-		where m.is_primary and m.upstream_component_id is not null and component_chain_place(m.upstream_component_id) is null`, system); err != nil {
-		return nil, nil, err
-	}
-	return components, systems, nil
+	return components, []string{system}, nil
 }
 
 // servicesOverSystem is servicesOver at where a system is.

@@ -25,7 +25,7 @@ func (f *sysAlarmFixture) childRoom(t *testing.T) (a, b string) {
 	}
 	ids := map[string]string{}
 	for _, n := range []string{"codec-a", "codec-b"} {
-		s, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: n, ParentName: strptr("room-101")}, f.all, f.all, f.all)
+		s, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: n, MemberOf: strptr("room-101"), MemberOfWrite: everything}, f.all, f.all, f.all)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -101,7 +101,7 @@ func TestOnlyASystemBuiltToAnAcceptedStandardFillsASlotForSystems(t *testing.T) 
 	std := "classroom-std"
 	for _, s := range []storage.SystemSpec{
 		{Name: "elsewhere"},
-		{Name: "codec-std", ParentName: strptr("room-101"), StandardID: &std},
+		{Name: "codec-std", MemberOf: strptr("room-101"), MemberOfWrite: everything, StandardID: &std},
 	} {
 		if _, err := f.gw.CreateSystem(f.ctx, "", s, f.all, f.all, f.all); err != nil {
 			t.Fatal(err)
@@ -141,8 +141,7 @@ func TestOnlyASystemBuiltToAnAcceptedStandardFillsASlotForSystems(t *testing.T) 
 	}
 }
 
-// Moving a child that fills a slot is allowed, since a fill no longer needs
-// the child inside (#3636).
+// A system that fills a slot may be added to a second system, and
 // system:update on only one of the two systems is refused. Each fill writes
 // its audit row.
 func TestAFillingChildMovesAndBothSystemsNeedUpdate(t *testing.T) {
@@ -152,8 +151,8 @@ func TestAFillingChildMovesAndBothSystemsNeedUpdate(t *testing.T) {
 	if _, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "room-102"}, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.MoveSystem(f.ctx, "", "codec-a", storage.SystemMove{ParentName: strptr("room-102")}, f.all, f.all, f.all); err != nil {
-		t.Fatalf("moving a child that fills a slot = %v, want moved", err)
+	if err := f.gw.AddMemberSystem(f.ctx, "", "room-102", "codec-a", f.all, f.all); err != nil {
+		t.Fatalf("adding a system that fills a slot to a second one = %v, want added", err)
 	}
 	parentOnly := scope.Set{SelfIDs: []string{f.sysID}}
 	if err := f.gw.AssignChildSystem(f.ctx, "", "room-101", "codecs", "codec-b", f.all, parentOnly); !errors.Is(err, storage.ErrSystemForbidden) {
@@ -185,7 +184,7 @@ func TestASystemRuleReadsAChildsCalcOutputThroughItsSlot(t *testing.T) {
 	t.Parallel()
 	r := newSystemRig(t)
 	all := scope.Set{All: true}
-	child, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: "sub-1", ParentName: strptr("sys-1")}, all, all, all)
+	child, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: "sub-1", MemberOf: strptr("sys-1"), MemberOfWrite: everything}, all, all, all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +326,7 @@ func TestCriteriaReadingAChildAreHeldToSystemRead(t *testing.T) {
 		Name: "codecs", Quorum: new(1), Holds: "systems"}); err != nil {
 		t.Fatal(err)
 	}
-	child, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "codec-a", ParentName: strptr("room-101")}, f.all, f.all, f.all)
+	child, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "codec-a", MemberOf: strptr("room-101"), MemberOfWrite: everything}, f.all, f.all, f.all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -430,7 +429,7 @@ func TestARulesStateNamesTheChildItFiredOnWithinSystemRead(t *testing.T) {
 	if _, err := f.gw.SetSystemSlot(f.ctx, "", "system", f.sysID, storage.SystemSlotSpec{Name: "codecs", Quorum: new(0), Holds: "systems"}); err != nil {
 		t.Fatal(err)
 	}
-	child, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "codec-a", ParentName: strptr("room-101")}, f.all, f.all, f.all)
+	child, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "codec-a", MemberOf: strptr("room-101"), MemberOfWrite: everything}, f.all, f.all, f.all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -556,7 +555,7 @@ func TestAnOutageThreeSystemsDownIsTheTopSystemsOwnUnlessItsRootIsOutside(t *tes
 			if _, err := f.gw.SetSystemSlot(f.ctx, "", "system", child, storage.SystemSlotSpec{Name: "parts", Quorum: new(1), Holds: "systems"}); err != nil {
 				t.Fatal(err)
 			}
-			grand, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "part-a", ParentName: strptr("codec-a")}, f.all, f.all, f.all)
+			grand, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "part-a", MemberOf: strptr("codec-a"), MemberOfWrite: everything}, f.all, f.all, f.all)
 			if err != nil {
 				t.Fatal(err)
 			}

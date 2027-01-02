@@ -585,7 +585,7 @@ func newNestedFixture(t *testing.T) *nestedFixture {
 		{"loose", "", ""},                    // placed nowhere
 		{"loose-inner", "loose", "far-room"}, // placed below one that is not
 	} {
-		sys, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: s.name, ParentName: ref(s.parent), LocationName: ref(s.location)}, f.all, f.all, f.all)
+		sys, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: s.name, MemberOf: ref(s.parent), MemberOfWrite: everything, LocationName: ref(s.location)}, f.all, f.all, f.all)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -631,6 +631,9 @@ func TestWhoIsToldIsWhoCanRead(t *testing.T) {
 	f := newNestedFixture(t)
 	f.join(t, "desk", "audio", true)
 	f.join(t, "desk", "mics", false)
+	// A system in two others is still reached only where it is and by its own
+	// roles.
+	f.inTwoOthers(t)
 	var users []string
 	for _, id := range f.ids {
 		users = append(users, id)
@@ -664,9 +667,55 @@ func TestWhoIsToldIsWhoCanRead(t *testing.T) {
 	}
 }
 
-// A system inside another goes by its own location (ADR-4464): a person whose role
-// is there is told of its alarm, and one whose role is on the outer system's
-// location is not. One with no location goes by the outer system's.
+// inTwoOthers makes a system at far-room and adds it to av and to loose.
+func (f *nestedFixture) inTwoOthers(t *testing.T) {
+	t.Helper()
+	room := "far-room"
+	sys, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "shared", LocationName: &room}, f.all, f.all, f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.systems["shared"] = sys.ID
+	for _, outer := range []string{"av", "loose"} {
+		if err := f.gw.AddMemberSystem(f.ctx, "", outer, "shared", f.all, f.all); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// The alarm of a system in two others is sent once to each person, and to
+// nobody the outer systems alone would reach.
+func TestTheAlarmOfASystemInTwoOthersIsSentOnce(t *testing.T) {
+	t.Parallel()
+	f := newNestedFixture(t)
+	f.inTwoOthers(t)
+	f.groupRule(t)
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(f.ctx) }()
+	people := []string{f.ids["at-building-1"], f.ids["at-far-campus"], f.ids["on-av"]}
+	if _, err := conn.Exec(f.ctx, `insert into user_group_member (group_id, user_id)
+		select g.id, u from user_group g, unnest($1::uuid[]) u where g.name = 'on-call'`, people); err != nil {
+		t.Fatal(err)
+	}
+	a, _, err := f.gw.ExportRaiseSystemAlarm(f.ctx, f.systems["shared"], storage.SystemAlarmSpec{Severity: "high", Message: "no sound", DedupKey: "sound"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	if err := conn.QueryRow(f.ctx, `select array_agg(recipient_name order by recipient_name) from notification where alarm_id = $1`, a.ID).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "[alice at-far-campus]"; fmt.Sprint(got) != want {
+		t.Errorf("the alarm on a system in two others told %v, want %s once each", got, want)
+	}
+}
+
+// A system inside another goes by its own location (ADR-4464): a person whose
+// role is there is told of its alarm, and one whose role is on the outer
+// system's location is not.
 func TestAnInnerSystemsAlarmReachesWhoeverReadsWhereItSits(t *testing.T) {
 	t.Parallel()
 	f := newNestedFixture(t)

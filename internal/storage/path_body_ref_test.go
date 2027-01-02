@@ -129,7 +129,7 @@ func TestCreateComponentDottedMissingSystemMatchesBareNameForm(t *testing.T) {
 }
 
 // TestCreateSystemDottedMissingParentMatchesBareNameForm covers systems.go's
-// own explicit-fold pattern (ErrParentSystemNotFound).
+// own explicit-fold pattern (ErrOuterSystemNotFound).
 func TestCreateSystemDottedMissingParentMatchesBareNameForm(t *testing.T) {
 	t.Parallel()
 	gw, _ := newDuplicateNameFixture(t)
@@ -137,17 +137,17 @@ func TestCreateSystemDottedMissingParentMatchesBareNameForm(t *testing.T) {
 	all := scope.Set{All: true}
 
 	_, bareErr := gw.CreateSystem(ctx, "", storage.SystemSpec{
-		Name: "s-bare-parent", ParentName: strptr("ghost-parent"),
+		Name: "s-bare-parent", MemberOf: strptr("ghost-parent"), MemberOfWrite: everything,
 	}, all, all, all)
-	if !errors.Is(bareErr, storage.ErrParentSystemNotFound) {
-		t.Fatalf("bare-name missing system parent = %v, want ErrParentSystemNotFound", bareErr)
+	if !errors.Is(bareErr, storage.ErrOuterSystemNotFound) {
+		t.Fatalf("bare-name missing system parent = %v, want ErrOuterSystemNotFound", bareErr)
 	}
 
 	_, dottedErr := gw.CreateSystem(ctx, "", storage.SystemSpec{
-		Name: "s-dotted-parent", ParentName: strptr("$sys.ghost-parent"),
+		Name: "s-dotted-parent", MemberOf: strptr("$sys.ghost-parent"), MemberOfWrite: everything,
 	}, all, all, all)
-	if !errors.Is(dottedErr, storage.ErrParentSystemNotFound) {
-		t.Fatalf("dotted missing system parent = %v, want ErrParentSystemNotFound (same as bare-name form)", dottedErr)
+	if !errors.Is(dottedErr, storage.ErrOuterSystemNotFound) {
+		t.Fatalf("dotted missing system parent = %v, want ErrOuterSystemNotFound (same as bare-name form)", dottedErr)
 	}
 	assertNotLeakedPathNotFound(t, dottedErr)
 }
