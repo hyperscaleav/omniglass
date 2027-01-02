@@ -23,7 +23,7 @@ func TestTheShippedCorrelationRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]correlate.Rule{
-		"upstream-power-lost":   {Event: correlate.ReachableKey, Related: correlate.ReachableKey, Effect: correlate.EffectOutage, Protocols: []string{"ac_power"}},
+		"upstream-power-lost":   {Event: correlate.ReachableKey, Related: correlate.ReachableKey, Effect: correlate.EffectOutage, Protocols: []string{"ac_power", "poe"}},
 		"upstream-network-lost": {Event: correlate.ReachableKey, Related: correlate.ReachableKey, Effect: correlate.EffectOutage, Protocols: []string{"network"}},
 		"host-down":             {Event: correlate.ReachableKey, Related: correlate.ReachableKey, Effect: correlate.EffectOutage, Protocols: []string{"host"}},
 		"switch-port-down":      {Event: correlate.ReachableKey, Related: correlate.LinkKey, Protocols: []string{"network"}, SamePort: true},

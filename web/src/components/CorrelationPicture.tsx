@@ -167,7 +167,7 @@ function Branch(p: { first: boolean; last: boolean }): JSX.Element {
         <Head class="-bottom-1 -left-[3px] hidden border-b-0 border-t-[6px] border-t-primary sm:block" />
       </span>
       {/* Down the stack, on a narrow one. */}
-      <span aria-hidden="true" class={["absolute left-1.5 top-0 w-0.5 bg-primary sm:hidden", p.last ? "bottom-1/2" : "bottom-0"]} />
+      <span aria-hidden="true" class={["absolute left-1.5 top-0 w-0.5 bg-primary sm:hidden", p.last ? "bottom-[calc(50%+2px)]" : "bottom-0"]} />
       <span aria-hidden="true" class="absolute left-1.5 top-[calc(50%-0.25rem)] h-0.5 w-3 bg-primary sm:hidden">
         <Head class="-right-0.5 -top-[3px] border-r-0 border-l-[6px] border-l-primary sm:hidden" />
       </span>

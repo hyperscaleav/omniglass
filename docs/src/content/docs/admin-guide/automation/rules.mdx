@@ -675,14 +675,17 @@ and you can switch each off.
    - **Causes:** one alarm, and the rest roll up under it. People who can open it get one message.
    - **Related to:** each event shows the other, and each sends its own message.
 2. Under **If this happens**, pick the event that sets it off. Add more if any one of them should count.
-3. Under **Under these conditions**, pick the **Relationship**, such as **Power** (an outlet or PoE), and how long
+3. Under **Under these conditions**, pick the **Relationship**, such as **Power**, and how long
    **Within**. **Expression, optional** narrows the rule ([more below](#narrow-a-rule-with-an-expression)).
 4. Under **Then any of these roll up under it**, pick the events that follow. For **Related to** the
    heading is **Then any of these are related**.
 5. Read the **Preview**, then press **Create and turn on** or **Create, keep off**.
 
 The **Preview** starts with a picture that says the rule back as you build it. When open alarms already fit,
-it draws them. A rule that lists only one of the two kinds of power reads **AC power** or **PoE**.
+it draws them.
+
+**Power** is for power cords. A rule lists PoE under it too, but does not yet group anything by PoE: what a
+switch powers is matched over its network link.
 
 The preview updates as you work and changes nothing. Under the picture it counts the open alarms that would roll up and says
 when there are none, and why. **Show names** lists them, with the endpoint or port of each. Tick
