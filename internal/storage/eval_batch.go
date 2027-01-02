@@ -197,10 +197,12 @@ func (e *batchEvaluator) evaluateAll(ctx context.Context, marks []seriesMark, o 
 
 // newestOf reads the newest stored sample of every series in marks: one
 // statement per lane. A sample a service reported counts only while the link it
-// came through stands (linkStandsSQL). Only the provenances a landing marks are read (observed,
-// and a calc rule's calculated output), as the calc reads take them: an
-// operator's declared or intended value is not a reading, even when it is the
-// newest row under the series' source.
+// came through stands (linkStandsSQL). Of what was reported it reads the
+// provenances a landing marks (observed, and a calc rule's calculated output),
+// and a series that exists only by hand reads the value set on the empty instance
+// (ADR-4549); where a series is reported too, the evaluation puts that value
+// over the reading (handSet). An intended value is never read, even when it is
+// the newest row under the series' source.
 func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []seriesMark) (map[seriesMark]newestSample, error) {
 	out := map[seriesMark]newestSample{}
 	for _, lane := range []rules.Lane{rules.LaneMetric, rules.LaneProperty} {
@@ -771,7 +773,8 @@ const systemPrintSQL = `select s.id::text, coalesce(s.standard_id::text, '') || 
 // would only hold the streak, so it is passed over until its due time (#3356).
 // What the rules read of the variables, resolved down each system's cascade, is
 // in the fingerprint, one statement for the batch and none while no rule reads
-// a variable.
+// a variable. A value set by hand is not in it: setting or clearing one leaves
+// a durable mark (rerunHandSystems).
 func systemPrints(ctx context.Context, tx pgx.Tx, p *PG, ids []string, now time.Time, variables []string) (map[string]string, error) {
 	// Postgres prices the skip scan far above what it costs and, with its
 	// default on, compiles the statement to match: more time than the read

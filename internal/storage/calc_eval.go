@@ -1528,8 +1528,9 @@ func readCalcLeft(ctx context.Context, tx pgx.Tx, owners []string, in rules.Type
 
 // readCalcInput is one key's current values on an owner, each the newest whose
 // link still stands (rowStandsSQL and seriesStandsSQL, #4369), held by its key's
-// id on its lane, ignoring intended values (calc reads observed and
-// calculated as truth, never intended): each instance's newest value, the
+// id on its lane. A property's value set by hand on the empty instance is read first
+// (ADR-4549), else what was observed or calculated; an intended value is never
+// read. It is each instance's newest value, the
 // per-instance values only, the aggregate instance ” joining only when the
 // key has no other instance on the owner, and an instance whose newest
 // sample is older than CalcStaleAfter left out and returned as stale. own is

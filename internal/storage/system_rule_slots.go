@@ -208,7 +208,8 @@ func (p *PG) applyChoiceActivity(ctx context.Context, q txQuerier, systemID stri
 }
 
 // memberValues reads members' current values of the keys a rule reads:
-// each property series' newest observed or calculated value, and each
+// each property series' newest observed or calculated value (on the empty
+// instance, the value set by hand first, ADR-4549), and each
 // metric series' newest sample, across its observers, by component, key and
 // instance.
 //
@@ -440,7 +441,8 @@ func readsAlarms(rs []evaluatedRule) bool {
 }
 
 // systemOwnValues reads systems' own current values of the keys given: each
-// property's newest observed or calculated value and each metric's newest
+// property's value set by hand (ADR-4549), else its newest observed or
+// calculated one, and each metric's newest
 // sample, at the empty instance, by system and key. A system calc rule's
 // output is one (#3655). A value counts while its link stands (#4369).
 func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props, metrics []string) (map[string]map[string]string, error) {
