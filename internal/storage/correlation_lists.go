@@ -186,8 +186,9 @@ func (s *ruleSet) listReads() listReads {
 
 // listWorldSQL reads, in one statement, the connections one and two steps from
 // the components $1 along the paths ($2 to $5: each step's direction and
-// protocol), what endpoint-reachable says of each component at their far ends and
-// when that was last checked, and which of the keys $8 each of those reports. $6
+// protocol), what endpoint-reachable says now of each series (from
+// property_observed) of each component at their far ends and when that was last
+// checked, and which of the keys $8 each of those reports. $6
 // and $7 are what liveInstanceSQL reads. Only what seen admits is read, so a
 // component its reader may not open is not in the lists at all.
 func listWorldSQL(seen readFilter) string {
@@ -226,19 +227,23 @@ func listWorldSQL(seen readFilter) string {
 	)`) + `
 	select 'edge', e.dep::text, e.up::text, e.protocol, e.port, ''::text, null::timestamptz, null::timestamptz from edge e
 	union all
-	select 'read', r.component_id::text, r.instance, coalesce(r.value, ''), '', '', r.ts, o.at
+	select 'read', s.component_id::text, s.instance, coalesce(r.value, ''), '', '', r.ts, s.at
 	from (
-		select distinct on (p.component_id, p.instance) p.component_id, p.instance, p.property_type_id, p.value #>> '{}' as value, p.ts
-		from property p join property_type_in_effect() t on t.id = p.property_type_id
-		where p.component_id in (select id from member) and t.name = '` + correlate.ReachableKey + `' and p.provenance in ('observed', 'calculated')
-			and (p.provenance <> 'observed' or ` + liveInstanceSQL("p.instance", "p.source", "p.upstream_component_id", "p.record_id", "p.ts", "'component'", "p.component_id", "$6::text[]", "t.name", "$7::text[]") + `)
+		select o.component_id, o.property_type_id, o.instance, t.name, max(o.observed_at) as at
+		from property_observed o join property_type_in_effect() t on t.id = o.property_type_id
+		where o.component_id in (select id from member) and t.name = '` + correlate.ReachableKey + `'
+		group by o.component_id, o.property_type_id, o.instance, t.name
+	) s
+	cross join lateral (
+		-- Each series' newest standing row, one probe of property_series_idx: the
+		-- cost must not grow with what a series has ever said.
+		select p.value #>> '{}' as value, p.ts from property p
+		where p.component_id = s.component_id and p.property_type_id = s.property_type_id and p.instance = s.instance
+			and p.provenance in ('observed', 'calculated')
+			and (p.provenance <> 'observed' or ` + liveInstanceSQL("p.instance", "p.source", "p.upstream_component_id", "p.record_id", "p.ts", "'component'", "p.component_id", "$6::text[]", "s.name", "$7::text[]") + `)
 			and ` + notOverSQL("p.upstream_component_id", "p.component_id", "p.property_type_id", "p.ts") + `
-		order by p.component_id, p.instance, p.ts desc, p.id desc
+		order by p.ts desc, p.id desc limit 1
 	) r
-	left join lateral (
-		select max(o.observed_at) as at from property_observed o
-		where o.component_id = r.component_id and o.property_type_id = r.property_type_id and o.instance = r.instance
-	) o on true
 	union all
 	select 'has', m.id::text, t.name, '', '', '', null, null from member m
 	join metric_type_in_effect() t on t.name = any($8::text[])

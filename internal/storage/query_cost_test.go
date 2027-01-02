@@ -16,6 +16,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/connection"
+	"github.com/hyperscaleav/omniglass/internal/correlate"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
@@ -304,8 +305,12 @@ func TestQueryCostOfAnOutageAskingARuleOfYourOwn(t *testing.T) {
 // It reads them together, not one component at a time.
 func TestQueryCostOfCheckingReasonsAgain(t *testing.T) {
 	t.Parallel()
-	querycost.Check(t, querycost.Path{
-		Name: "check again the reasons of the alarms under one strip",
+	// Each leaf has stopped and answered again many times: what it shows now is
+	// one row, read by a probe, not its whole history sorted (queries.md Q5).
+	const history = 40
+	r := querycost.Check(t, querycost.Path{
+		Name:         "check again the reasons of the alarms under one strip",
+		LogEveryPlan: true,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := db.Gateway(t)
@@ -329,6 +334,14 @@ func TestQueryCostOfCheckingReasonsAgain(t *testing.T) {
 					root_alarm_id = s.id, cause_alarm_id = s.id
 				from correlation_rule r, alarm s join component sc on sc.id = s.component_id and sc.name = 'strip'
 				where r.name = 'upstream-down' and alarm.id <> s.id`)
+			// Newest last, and down: none of them answers now.
+			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, value, provenance, source)
+				select now() - n * interval '1 minute', 'component', c.id, t.id, to_jsonb(case when n % 2 = 0 then 'up' else 'down' end), 'observed', ''
+				from component c, property_type t, generate_series(1, $1::int) n
+				where c.name like 'leaf-%' and t.name = $2`, history, correlate.ReachableKey)
+			db.Exec(t, `insert into property_observed (component_id, property_type_id, instance, provenance, observer, observed_at)
+				select c.id, t.id, '', 'observed', '', now() from component c, property_type t
+				where c.name like 'leaf-%' and t.name = $1`, correlate.ReachableKey)
 			db.Exec(t, `vacuum analyze`)
 			return func() error { return gw.ExportSharpenReasons(ctx) }
 		},
@@ -342,6 +355,14 @@ func TestQueryCostOfCheckingReasonsAgain(t *testing.T) {
 			}
 		},
 	})
+	for sql, c := range r.Large.Costs {
+		if !strings.Contains(sql, "path as materialized (") {
+			continue
+		}
+		if read := querycost.RowsRead(c.Plan); read > history*int64(r.Large.Items)/4 {
+			t.Errorf("the read of what is around the strip read %d rows for %d leaves of %d readings each: it reads their history, not what they show now\n%s", read, r.Large.Items, history, c.Plan)
+		}
+	}
 }
 
 // A scoped reader's alarm list asks which reasons were read off components they
