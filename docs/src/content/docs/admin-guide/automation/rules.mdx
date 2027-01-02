@@ -825,7 +825,9 @@ were at the time. You see only what you may read, and a preview never hints that
 **The first rule to read a value previews as grouping nothing.** A value is saved as an alarm opens, and only once
 a rule that is on reads it. The alarms from before have no battery charge saved, so the rule cannot check them.
 `not_saved` in the answer says how many those are. Switch the rule on for new alarms and let some open. From then
-on, a preview can check those.
+on, a preview can check those. A rule that reads `upstream` or `downstream` counts every cleared alarm as
+`not_saved` for good: those lists are read only while an alarm is open, so only the open ones are checked
+([ADR-4578](/developer/architecture/decisions/adr-4578/)).
 
 To see the most the rule could group before you switch it on, preview it without its `when`. `when` only narrows,
 so the rule never groups more than this:
