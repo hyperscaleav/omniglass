@@ -416,12 +416,15 @@ describe("ExpressionField's verdict", () => {
   describe("while someone is typing", () => {
     it("holds a failed check back until a pause, and drops it at the next keystroke", async () => {
       // A pause no run outlasts while the fault must stay hidden, then a short one.
-      let pause = 60_000;
-      const { setV, calls, checks } = mount("value > 40", "temperature-c", false, { offer: true, get settle() { return pause; } });
+      const held = 61_000;
+      let pause = held;
+      const timers = vi.spyOn(globalThis, "setTimeout");
+      const { setV, checks } = mount("value > 40", "temperature-c", false, { offer: true, get settle() { return pause; } });
       await screen.findByTestId("expression-ok");
       setV("value <");
-      await waitFor(() => expect(calls.some((c) => c.source === "value <")).toBe(true));
-      await new Promise((r) => setTimeout(r, 20)); // its answer lands
+      // The answer is in once the field has booked the pause to show it after.
+      await waitFor(() => expect(timers).toHaveBeenCalledWith(expect.any(Function), held));
+      flush();
       expect(document.body.textContent).not.toContain("does not compile");
       expect(checks.at(-1)).toBeUndefined();
       pause = 20;
