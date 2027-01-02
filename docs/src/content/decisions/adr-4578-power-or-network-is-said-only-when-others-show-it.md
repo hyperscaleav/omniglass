@@ -30,9 +30,9 @@ refs: [4578, 4174, 4197]
   5. **The lists are read live, not saved.** This is the exception to [ADR-4197](/developer/architecture/decisions/adr-4197/)
      point 6. That point keeps a value from changing what a rule said of an alarm. Here what other components show is
      the thing being asked, and it arrives after the alarm opens. They are read once for a whole check, only the steps and
-     keys the enabled rules name, only when a rule that reads one can apply, and never for an alarm that has closed: a preview of those counts them as not saved. Alarms released when their root clears are
-     asked with the lists read, once for those under the same components: read unread, `upstream-down` would take back
-     one that a component was just shown to answer for.
+     keys the enabled rules name, only when a rule that reads one can apply, and never for an alarm that has closed: a preview of those counts them as not saved. When a root clears, the alarms under it
+     are checked again with the lists read, one read for alarms that share components. Without the lists,
+     `upstream-down` would group an alarm again even though a component the cause powers was just seen answering.
   6. **A component is not put down to lost network on one it powers.** A switch on a PDU that carries the PDU's
      network is not why the PDU stopped: the PDU is the root, whichever opens first, while a rule about power fits
      the switch. This narrows ADR-4174 point 8, which gives a loop to the alarm that opened first.
