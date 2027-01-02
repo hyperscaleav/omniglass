@@ -1,13 +1,17 @@
 package storage_test
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hyperscaleav/omniglass/internal/connection"
+	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
@@ -375,5 +379,92 @@ func TestARelatedToRuleThatReadsAListIsRefused(t *testing.T) {
 		TimeLimit:    10 * time.Minute, Type: storage.CorrelationRelatedTo, When: `any(related_event.component.downstream.power, .down)`}, r.all, r.all)
 	if !errors.Is(err, storage.ErrCorrelationRuleInvalid) || !strings.Contains(err.Error(), "component.downstream") {
 		t.Errorf("err = %v, want the rule refused, naming the lists", err)
+	}
+}
+
+// With "Upstream down" off, no shipped rule fits an unread list, so an alarm
+// under a dead PDU opens on its own. The sweep reads the lists and groups it.
+func TestTheSweepGroupsByPowerLostWithUpstreamDownOff(t *testing.T) {
+	t.Parallel()
+	r := newRack(t)
+	r.enable(t, "upstream-down", false)
+	r.stops(t, "pdu-1", 40*time.Second)
+	tv := r.stops(t, "tv-1", 30*time.Second)
+	cam := r.stops(t, "cam-1", 30*time.Second)
+	if got := r.reason(t, tv); got != "" {
+		t.Fatalf("as it opened: %q, want no reason before the others are read", got)
+	}
+	r.answered(t, "peer-1", "up", time.Now())
+	r.answered(t, "tv-1", "down", time.Now())
+	r.answered(t, "cam-1", "down", time.Now())
+	r.sweep(t)
+	for name, a := range map[string]*storage.Alarm{"tv-1": tv, "cam-1": cam} {
+		if got := r.reason(t, a); got != "pdu-1 upstream-power-lost" {
+			t.Errorf("%s: %q, want pdu-1 upstream-power-lost", name, got)
+		}
+	}
+}
+
+// A feed above a strip comes back while the strip is still down, so every alarm
+// that was under the feed is released one at a time and lands under the strip.
+// What is around the strip is read for the batch, not once for each.
+func TestReleasedAlarmsDoNotEachReadWhatIsAroundTheCause(t *testing.T) {
+	t.Parallel()
+	const leaves = 30
+	ctx := context.Background()
+	counter := &stmtCounter{}
+	dsn := storagetest.NewDSN(t)
+	gw, err := storage.NewPG(ctx, dsn, storage.WithQueryTracer(counter))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	run := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(`insert into component (name, product_id) select n, (select id from product limit 1) from unnest(array['feed', 'strip']) n`)
+	run(`insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, leaves)
+	run(`with made as (
+			insert into connection_relationship (from_component_id, to_component_id, kind, medium, reached_through, by)
+			select s.id, c.id, 'power-cord', 'power-cord', false, 'hand' from component c
+				join component s on s.name = case when c.name = 'strip' then 'feed' else 'strip' end where c.name <> 'feed'
+			returning id, from_component_id, to_component_id
+		), carried as (
+			insert into connection_relationship_protocol (connection_id, protocol, direction, provider) select id, 'ac_power', 'forward', 'from' from made
+		)
+		insert into connection_edge (connection_id, protocol, provider_component_id, dependent_component_id, reached_through)
+		select id, 'ac_power', from_component_id, to_component_id, false from made`)
+	for _, like := range []string{"feed", "strip", "leaf-%"} {
+		run(unreachableSQL, like)
+	}
+	run(`update alarm set correlation_rule_id = r.id, cause_protocol = 'ac_power', root_alarm_id = s.id, cause_alarm_id = s.id
+		from correlation_rule r, alarm s join component sc on sc.id = s.component_id and sc.name = 'feed', component c
+		where r.name = 'upstream-down' and c.id = alarm.component_id and c.name like 'leaf-%'`)
+	run(`update alarm set cleared_at = now() from component c where c.id = alarm.component_id and c.name = 'feed'`)
+	counter.reset()
+	if err := gw.SweepEventRules(ctx, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	var under int
+	if err := conn.QueryRow(ctx, `select count(*) from alarm a join alarm s on s.id = a.root_alarm_id
+		join component sc on sc.id = s.component_id and sc.name = 'strip'`).Scan(&under); err != nil {
+		t.Fatal(err)
+	}
+	if under != leaves {
+		t.Fatalf("%d alarms are under the strip, want all %d", under, leaves)
+	}
+	if n := counter.count("path as materialized ("); n > 2 {
+		t.Errorf("what is around the strip was read %d times for %d released alarms: once for each", n, leaves)
 	}
 }

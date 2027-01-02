@@ -23,7 +23,7 @@ refs: [4578, 4174, 4197]
      shipped one. So the sharper reason is said when it holds, and nobody has to set a priority.
   4. **The reason is checked again** while the alarm is within the rule's time limit and the cause is open, by the rule
      sweep. It only gets sharper, and nobody is told again. An alarm that no rule fits any more comes apart and is told.
-     The lists are not read as an alarm opens: `upstream-power-lost` claims nothing from an empty one,
+     The lists are not read as an alarm opens, or as one is released when its root clears: `upstream-power-lost` claims nothing from an empty one,
      `upstream-down` fits it, and a person's rule that reads one waits for the sweep, also where a rule that reads
      none grouped the alarm as it opened.
   5. **The lists are read live, not saved.** This is the exception to [ADR-4197](/developer/architecture/decisions/adr-4197/)

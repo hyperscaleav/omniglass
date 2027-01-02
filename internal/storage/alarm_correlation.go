@@ -1007,9 +1007,11 @@ func splitRoots(m map[string]string) ([]string, []string) {
 
 // rootNow is where the chooser puts an open component alarm now, whatever root
 // it names today, the zero value for a root of its own, and the rules it was
-// asked by. It writes nothing. When it cannot be asked it stands alone.
+// asked by. It writes nothing. When it cannot be asked it stands alone. It is
+// asked once for each alarm released, so the lists a rule reads are left unread,
+// as when an alarm opens: the sweep reads them once for the batch (ADR-4578).
 func (p *PG) rootNow(ctx context.Context, tx pgx.Tx, alarmID string) (correlate.Rooting, *ruleSet, error) {
-	round, set, err := p.readRound(ctx, tx, []string{alarmID}, false, correlationWait)
+	round, set, err := p.readRoundAs(ctx, tx, []string{alarmID}, false, correlationWait, nil)
 	if errors.Is(err, errNotCorrelated) {
 		slog.Warn("an alarm whose root cleared was not checked for another cause, so it stands alone", "facility", "rules", "alarm", alarmID, "error", err.Error())
 		return correlate.Rooting{}, nil, nil
