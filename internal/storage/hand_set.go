@@ -92,6 +92,9 @@ func handValues(ctx context.Context, q txQuerier, components, keys []string) (ma
 	return out, nil
 }
 
+// plannedKey marks the write of a plan, whose components are new and many.
+type plannedKey struct{}
+
 // handChange is the change a set or a clear of a property makes, and false for
 // an owner no rule reads (a location, an outpost).
 func handChange(ownerKind, ownerID, property, instance string) (dataChange, bool) {
@@ -186,6 +189,16 @@ func rerunHandEvents(p *PG, ctx context.Context, tx pgx.Tx, c dataChange) error 
 			}
 		}
 		if len(bound) == 0 {
+			continue
+		}
+		// A plan creates many components in one write, and a lock held for each
+		// rule of each would fill Postgres' lock table: they look after it
+		// (createPlannedComponentTx).
+		if planned, _ := ctx.Value(plannedKey{}).(bool); planned {
+			if _, err := tx.Exec(ctx, `insert into record_value_move (lane, component_id) select 'rules', $1::uuid
+				where not exists (select 1 from record_value_move m where m.lane = 'rules' and coalesce(m.component_id, m.system_id) = $1::uuid)`, comp); err != nil {
+				return fmt.Errorf("storage: write down a planned component's rules: %w", err)
+			}
 			continue
 		}
 		// All the series locks first: judging one takes health locks, which

@@ -312,9 +312,13 @@ func (p *PG) createPlannedComponentTx(ctx context.Context, tx pgx.Tx, actorID st
 		}
 	}
 	for _, v := range pc.Properties {
-		if _, err := p.setPropertyTx(context.WithValue(ctx, deferredHealthKey{}, deferred), tx, actorID, "component", c.ID, v.Name, "", v.Value, sc.ComponentRead, sc.ownRow(c.ID, sc.ComponentUpdate)); err != nil {
+		if _, err := p.setPropertyTx(context.WithValue(context.WithValue(ctx, deferredHealthKey{}, deferred), plannedKey{}, true), tx, actorID, "component", c.ID, v.Name, "", v.Value, sc.ComponentRead, sc.ownRow(c.ID, sc.ComponentUpdate)); err != nil {
 			return nil, &PlanError{Stage: "property", Slot: pc.Slot, Ref: v.Name, Err: err}
 		}
+	}
+	// What the properties wrote down to look again is looked at once they commit.
+	if len(pc.Properties) > 0 {
+		p.afterCommit(ctx, tx, p.settleRecordValues, false)
 	}
 	return c, nil
 }

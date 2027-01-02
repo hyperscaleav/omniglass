@@ -211,8 +211,17 @@ func TestAPlanOfHandSetValuesRunsTheRules(t *testing.T) {
 			Properties: []storage.PlannedValue{{Name: "power-state", Value: json.RawMessage(`"off"`)}},
 		})
 	}
+	// The plan writes the work down and holds no rule's series lock: a large one
+	// would fill Postgres' lock table.
+	storage.ExportStopRecordValues(r.gw)
 	_, err := r.gw.CreatePlan(r.ctx, "", plan, storage.NewPlanScopes(func(string, string, ...string) scope.Set { return all }))
 	r.must(err)
+	if got := r.handAlarms(); got != 0 {
+		t.Errorf("%d alarms opened in the plan's own write, want none", got)
+	}
+	if got := r.count(`select count(*) from record_value_move where lane = 'rules' and component_id is not null`); got != 3 {
+		t.Errorf("%d components written down to look again, want 3", got)
+	}
 	r.settled()
 	if got := r.handAlarms(); got != 3 {
 		t.Errorf("%d open alarms, want one for each planned component", got)
