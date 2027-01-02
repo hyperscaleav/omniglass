@@ -1,0 +1,27 @@
+title: A correlation rule reads what is connected
+description: A rule names what is upstream or downstream of a component, and a misspelt name is refused.
+steps:
+  - goto: /alarms
+    caption: One failure raises many alarms
+  - cli: { run: "omniglass correlation-rule get upstream-power-lost | grep '\"when\"'", shows: "related_event.component.downstream.power" }
+    caption: A shipped rule reads what the cause powers
+  - cli:
+      run: >-
+        omniglass correlation-rule create --name peers-answer --label "Peers answer"
+        --event '[{"sample_key":"endpoint-reachable"}]'
+        --related-event '[{"sample_key":"endpoint-reachable","alarm_effect":"outage"}]'
+        --relationship '{"side":"upstream","protocols":["ac_power"]}' --time-limit 10m --type caused_by
+        --when 'any(related_event.component.upstrem.network, .answers)'
+      shows: "upstrem"
+      exits: 1
+    caption: A misspelt name is refused on save
+  - cli:
+      run: >-
+        omniglass correlation-rule create --name peers-answer --label "Peers answer"
+        --event '[{"sample_key":"endpoint-reachable"}]'
+        --related-event '[{"sample_key":"endpoint-reachable","alarm_effect":"outage"}]'
+        --relationship '{"side":"upstream","protocols":["ac_power"]}' --time-limit 10m --type caused_by
+        --when 'any(related_event.component.upstream.network, any(.downstream.network, .answers))'
+      shows: "peers-answer"
+      lines: 20
+    caption: Write your own, two steps out

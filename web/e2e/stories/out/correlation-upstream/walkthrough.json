@@ -1,0 +1,38 @@
+{
+  "id": "correlation-upstream",
+  "title": "A correlation rule reads what is connected",
+  "description": "A rule names what is upstream or downstream of a component, and a misspelt name is refused.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "One failure raises many alarms",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "cli",
+      "caption": "A shipped rule reads what the cause powers",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "cli",
+      "caption": "A misspelt name is refused on save",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "cli",
+      "caption": "Write your own, two steps out",
+      "still": "step-04.png"
+    }
+  ],
+  "poster": "step-04.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 43.6,
+    "bytes": 449222,
+    "previewBytes": 332682
+  }
+}
