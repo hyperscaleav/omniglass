@@ -410,7 +410,7 @@ func TestWriterMismatchRefused(t *testing.T) {
 				return err
 			}},
 		},
-		"ClearProperty": {
+		"clearPropertyOnce": {
 			{"a declared tombstone on the verdict", func() error {
 				return f.gw.ClearProperty(f.ctx, f.actor, "component", comp.ID, "endpoint-reachable", "ssh", all, all)
 			}},

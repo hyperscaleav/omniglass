@@ -97,6 +97,9 @@ const endedRowsFile = "20270101194044_ended_rows_look_again.sql"
 // goneValuesFile adds why a value is gone to the record file's queue (#4547).
 const goneValuesFile = "20270101221437_rules_look_again_at_gone_values.sql"
 
+// handSetLookAgainFile queues into the record file's table (#4549).
+const handSetLookAgainFile = "20270102033337_rules_look_again_at_hand_set_values.sql"
+
 // belowNarrowMetric stands a fixture's database just below the narrow metric
 // lane (#1275): the backfill is frozen at the wide metric table it ran
 // against, so it runs there, as it did on every install.
@@ -117,8 +120,8 @@ const goneValuesFile = "20270101221437_rules_look_again_at_gone_values.sql"
 // metricBlockFile, metricBlockLineageFile, metricTrendDirtyRawOnlyFile,
 // rekeyEmptyInstanceMigration, metricTrendFirstLastFile,
 // metricSeriesRecordFile, metricSeriesDoubtFile, endedLinksFile, the two
-// typeDelete files, systemFeedersFile and goneValuesFile (it adds to a table the
-// record file makes).
+// typeDelete files, systemFeedersFile, goneValuesFile and handSetLookAgainFile
+// (each uses a table the record file makes).
 func belowNarrowMetric(t *testing.T, dsn string) {
 	t.Helper()
 	if err := migrate.RollbackBelow(dsn, metricNarrowVersion); err != nil {
@@ -147,7 +150,7 @@ func belowNarrowMetric(t *testing.T, dsn string) {
 			e.Name() == metricBlockLineageFile || e.Name() == metricTrendDirtyRawOnlyFile || e.Name() == rekeyEmptyInstanceMigration ||
 			e.Name() == metricTrendFirstLastFile || e.Name() == metricSeriesRecordFile || e.Name() == metricSeriesDoubtFile ||
 			e.Name() == endedLinksFile || e.Name() == typeDeleteFile || e.Name() == typeDeleteValidateFile ||
-			e.Name() == systemFeedersFile || e.Name() == endedRowsFile || e.Name() == goneValuesFile {
+			e.Name() == systemFeedersFile || e.Name() == endedRowsFile || e.Name() == goneValuesFile || e.Name() == handSetLookAgainFile {
 			continue
 		}
 		// The migrate:up line goes with any options on it, such as transaction:false.

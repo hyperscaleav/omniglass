@@ -34,6 +34,7 @@ gives the same answer.
 | What changes | What runs again |
 | --- | --- |
 | A new value is reported | The rules that read that value |
+| A property is set or cleared by hand | The rules that read that property, on that component or system |
 | A system gains or loses a member, or a service that fills a slot | That system's event rules |
 | A component is put in or taken out of a system's slot, or the slots change | That system's event rules and calc rules |
 | The components that gave a system's calculated value leave or are deleted, and none left ever gave it | The value ends, and the rules that read it run again |
@@ -47,6 +48,10 @@ An endpoint that only stops answering takes nothing away: its values are still t
 
 Saving a driver does not wait for its components. The save writes down each one, and they are evaluated right
 after, a few at a time. A server that stops halfway loses nothing: what is written down is picked up again.
+
+A value set by hand is the value every rule reads, as it is the value you see. A new reading does not replace it.
+When you clear it, the rules read the newest reported or calculated value. With neither, the alarm lets
+go. It stays when an endpoint, a driver's value or a table row that reported the property goes.
 
 A link matters even when no new value arrives. A port that still says it is down, with something newly plugged
 in, is evaluated again the moment the link is made.
@@ -65,5 +70,6 @@ dropped driver value stay there until they age out, and an alarm can stay open t
 - **Some values from a deleted endpoint are still counted**: a system's own value that a service reported, and,
   in a calculated value, a reading newer than another source's
   ([#4583](https://github.com/hyperscaleav/omniglass/issues/4583)).
-- **Only some rules notice a property that a person sets by hand**
-  ([#4549](https://github.com/hyperscaleav/omniglass/issues/4549)).
+- **No rule reads a property's default. A window or fold over time, and an event rule's preview, skip values
+  set by hand**
+  ([#4582](https://github.com/hyperscaleav/omniglass/issues/4582)).

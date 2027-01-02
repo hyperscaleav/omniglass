@@ -221,8 +221,9 @@ A rule runs where samples are written, on a durable pending set and a server tic
   it filters a claim without a lookup per mark. Today one server holds every key. No mark is computed twice, and a mark is deleted only by the transaction that
   computes it, so a restart loses nothing. A mark whose computation fails is recorded and pushed back
   30 s. Latency is up to one tick.
-- **Reducing.** The rule reads each input's current values on the owner, never intended values (a rule
-  reads observed and calculated values as truth): each instance's newest value, the aggregate instance
+- **Reducing.** The rule reads each input's current values on the owner
+  ([a value set by hand first](/concepts/rules/#what-makes-a-rule-run-again), never an intended one):
+  each instance's newest value, the aggregate instance
   `''` only when the key has no other instance there, and an instance last seen over an hour ago left out
   and named as stale. Last seen is not last changed: a property is stored only when it changes, so the
   limit is judged on when collection last observed it, and for another rule's output on when that rule
@@ -330,8 +331,8 @@ So availability over the month is an input
 `{"alias": "avail", "key": "link-status", "window": "month", "zone": "America/Denver", "fold": "time_in_state(\"healthy\")"}`
 and a reduce of `avail * 100`.
 
-- **Exact.** `time_in_state` reads the owner's own series of the key (observed and calculated, as a
-  current-value read takes them; the input's instance, else the aggregate instance) in aggregate
+- **Exact.** `time_in_state` reads the owner's own series of the key (observed and calculated; the
+  input's instance, else the aggregate instance; [not a value set by hand](/concepts/rules/#limits-today)) in aggregate
   statements, never samples loaded into the expression. Each transition holds its value until the next
   one, and the value **carried into the span** (the newest at or before its start) counts from the start.
   The span's whole hours the [hourly time-in-state rollup](/developer/architecture/storage/) has closed

@@ -197,10 +197,12 @@ func (e *batchEvaluator) evaluateAll(ctx context.Context, marks []seriesMark, o 
 
 // newestOf reads the newest stored sample of every series in marks: one
 // statement per lane. A sample a service reported counts only while the link it
-// came through stands (linkStandsSQL). Only the provenances a landing marks are read (observed,
-// and a calc rule's calculated output), as the calc reads take them: an
-// operator's declared or intended value is not a reading, even when it is the
-// newest row under the series' source.
+// came through stands (linkStandsSQL). Of what was reported it reads the
+// provenances a landing marks (observed, and a calc rule's calculated output),
+// and a series that exists only by hand reads the value set on the empty instance
+// (ADR-4549); where a series is reported too, the evaluation puts that value
+// over the reading (handSet). An intended value is never read, even when it is
+// the newest row under the series' source.
 func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []seriesMark) (map[seriesMark]newestSample, error) {
 	out := map[seriesMark]newestSample{}
 	for _, lane := range []rules.Lane{rules.LaneMetric, rules.LaneProperty} {
@@ -231,10 +233,15 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 			sql = `select k.c::text, t.name, k.inst, k.src, s.ts, s.value #>> '{}', coalesce(s.upstream_component_id::text, '')
 				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) as k(c, key, inst, src)
 				join property_type_in_effect() t on t.name = k.key
-				cross join lateral (select p.ts, p.value, p.upstream_component_id from property p
+				cross join lateral ((select p.ts, p.value, p.upstream_component_id from property p
 					where p.component_id = k.c and p.property_type_id = t.id and p.instance = k.inst and p.source = k.src
 						and p.provenance in ('observed', 'calculated') and ` + rowStandsSQL("p", rules.OwnerComponent) + `
-					order by p.ts desc, p.id desc limit 1) s`
+					order by p.ts desc, p.id desc limit 1)
+					union all
+					-- A series that exists only by hand (handSeriesSQL).
+					(select h.ts, h.value, h.upstream_component_id from (` + handSetSQL("component_id", "k.c", "t.id") + `) h
+					where k.inst = '' and h.source = k.src)
+					limit 1) s`
 		}
 		rows, err := tx.Query(ctx, sql, comps, keys, insts, srcs)
 		if err != nil {
@@ -766,7 +773,8 @@ const systemPrintSQL = `select s.id::text, coalesce(s.standard_id::text, '') || 
 // would only hold the streak, so it is passed over until its due time (#3356).
 // What the rules read of the variables, resolved down each system's cascade, is
 // in the fingerprint, one statement for the batch and none while no rule reads
-// a variable.
+// a variable. A value set by hand is not in it: setting or clearing one leaves
+// a durable mark (rerunHandSystems).
 func systemPrints(ctx context.Context, tx pgx.Tx, p *PG, ids []string, now time.Time, variables []string) (map[string]string, error) {
 	// Postgres prices the skip scan far above what it costs and, with its
 	// default on, compiles the statement to match: more time than the read
@@ -1599,6 +1607,9 @@ type calcInputRow struct {
 	ts, seen      time.Time
 	// writer is the calc rule that wrote it, "" for a collected one.
 	writer string
+	// hand is a value set by hand. It is part of an input's print: cleared, it
+	// may leave a reading of the same text that a loss has since taken (#4549).
+	hand bool
 }
 
 // calcInputKey names one readCalcInput read: an owner's key, all its
@@ -1685,7 +1696,7 @@ func (pf *calcPrefetch) print(t calcTier, owner string, e CalcRule) string {
 		}
 		for _, c := range comps {
 			for _, row := range pf.inputs[calcInputKey{owner: c, keyID: in.KeyID, instance: in.Instance, one: in.Instance != ""}] {
-				fmt.Fprintf(&b, "%s/%s/%s=%s:%v:%v;", c, in.KeyID, row.instance, row.raw, row.seen.Before(cutoff), row.writer != "")
+				fmt.Fprintf(&b, "%s/%s/%s=%s:%v:%v:%v;", c, in.KeyID, row.instance, row.raw, row.seen.Before(cutoff), row.writer != "", row.hand)
 			}
 		}
 	}
@@ -1769,12 +1780,12 @@ func (p *PG) prefetchCalc(ctx context.Context, tx pgx.Tx, t calcTier, owners []s
 			}
 			continue
 		}
-		if err := prefetchInput(ctx, tx, pf, componentCalc, comps, in.Lane, in.KeyID, in.Instance, in.Instance != "", plan.days); err != nil {
+		if err := prefetchInput(ctx, tx, pf, componentCalc, comps, in.Lane, in.KeyID, in.Instance, in.Instance != "", false, plan.days); err != nil {
 			return nil, err
 		}
 	}
 	// The output's current value on each owner (currentOutput's read).
-	if err := prefetchInput(ctx, tx, pf, t, owners, r.OutputLane, r.outputID, "", true, plan.days); err != nil {
+	if err := prefetchInput(ctx, tx, pf, t, owners, r.OutputLane, r.outputID, "", true, true, plan.days); err != nil {
 		return nil, err
 	}
 	return pf, nil
@@ -1783,7 +1794,7 @@ func (p *PG) prefetchCalc(ctx context.Context, tx pgx.Tx, t calcTier, owners []s
 // prefetchInput reads the newest sample of each instance (or of the one
 // instance) of a key on every owner in one statement, as readCalcInput
 // reads it on one, and files each owner's rows, none included.
-func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier, owners []string, lane rules.Lane, keyID, instance string, one bool, days string) error {
+func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier, owners []string, lane rules.Lane, keyID, instance string, one, output bool, days string) error {
 	if len(owners) == 0 {
 		return nil
 	}
@@ -1797,7 +1808,7 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 		if one {
 			only = `and s.instance = $3`
 		}
-		sql = `select x.owner, x.instance, x.v, x.ts, x.seen, x.writer from (
+		sql = `select x.owner, x.instance, x.v, x.ts, x.seen, x.writer, false from (
 				select distinct on (s.owner_id, s.instance) s.owner_id::text as owner, s.instance, n.value::text as v, n.ts, ` + metricSeenSQL(t) + ` as seen, ` + calcMetricWriterSQL + ` as writer
 				from metric_series s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 				where s.owner_id = any($1::uuid[]) and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated') ` + only + `
@@ -1811,9 +1822,13 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 		}
 		// The newest row of each instance that stands first, then when its value was
 		// last seen, so the stamp is read once an instance and not once a row.
-		sql = `select n.owner_id::text, n.instance, n.value #>> '{}', n.ts, ` + propertySeenSQL(t, "n", "n.owner_id") + `, ` + calcWriterSQL("n") + ` from (` + newestStandingSQL(t.kind, `
+		standing, among := handFirstSQL, handPropertySQL
+		if output {
+			standing, among = newestStandingSQL, `p.provenance in ('observed', 'calculated')`
+		}
+		sql = `select n.owner_id::text, n.instance, n.value #>> '{}', n.ts, ` + propertySeenSQL(t, "n", "n.owner_id") + `, ` + calcWriterSQL("n") + `, n.provenance = 'declared' from (` + standing(t.kind, `
 			select distinct on (p.`+col+`, p.instance) p.`+col+` as owner_id, `+propertyColumns+` from property p
-			where p.`+col+` = any($1::uuid[]) and p.property_type_id = $2::uuid and p.provenance in ('observed', 'calculated') `+only+`
+			where p.`+col+` = any($1::uuid[]) and p.property_type_id = $2::uuid and `+among+` `+only+`
 			order by p.`+col+`, p.instance, p.ts desc, p.id desc`) + `) n
 			order by n.owner_id, n.instance`
 	}
@@ -1828,7 +1843,7 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 	for rows.Next() {
 		var o string
 		var x calcInputRow
-		if err := rows.Scan(&o, &x.instance, &x.raw, &x.ts, &x.seen, &x.writer); err != nil {
+		if err := rows.Scan(&o, &x.instance, &x.raw, &x.ts, &x.seen, &x.writer, &x.hand); err != nil {
 			return err
 		}
 		k := calcInputKey{owner: o, keyID: keyID, instance: instance, one: one}

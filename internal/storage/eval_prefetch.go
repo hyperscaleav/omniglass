@@ -128,6 +128,19 @@ func (e *ruleEvaluator) prepare(ctx context.Context, tx pgx.Tx, marks []seriesMa
 	for _, l := range locks {
 		w.locked[l] = true
 	}
+	var held, keys []string
+	for _, m := range marks {
+		if m.lane == rules.LaneProperty && m.instance == "" {
+			held, keys = append(held, m.component), append(keys, m.key)
+		}
+	}
+	e.hand = map[string]map[string]handValue{}
+	if len(held) > 0 {
+		var err error
+		if e.hand, err = handValues(ctx, tx, held, keys); err != nil {
+			return err
+		}
+	}
 	// A rule series' firing is its firing row, or an alarm the rule holds open
 	// on it (firingInForce says why both count).
 	// The row's managers come with it (#3633), in the same statement.
