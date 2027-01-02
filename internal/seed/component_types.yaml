@@ -278,7 +278,7 @@ component_types:
     abbrev: net
     icon: network
   - id: network-switch
-    label: Network switch
+    label: Network Switch
     parent_id: network-device
   # A room's own computer, the lectern PC a teaching space presents from
   # (#3176), watched through the management agent it runs.

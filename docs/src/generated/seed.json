@@ -2870,7 +2870,7 @@
   },
   {
    "id": "network-switch",
-   "label": "Network switch",
+   "label": "Network Switch",
    "parent_id": "network-device"
   },
   {

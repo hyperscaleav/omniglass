@@ -29,8 +29,8 @@ func TestNetworkSwitchShipsUnderNetworkDevice(t *testing.T) {
 	if err != nil {
 		t.Fatalf("network-switch: %v", err)
 	}
-	if !got.Official || got.Label != "Network switch" || got.ParentID == nil || *got.ParentID != parent.ID {
-		t.Errorf("network-switch = %+v, want the official Network switch under network-device", got)
+	if !got.Official || got.Label != "Network Switch" || got.ParentID == nil || *got.ParentID != parent.ID {
+		t.Errorf("network-switch = %+v, want the official Network Switch under network-device", got)
 	}
 	if got.Stem != nil || got.Abbrev != nil || got.Icon != nil {
 		t.Errorf("network-switch sets its own stem, short form or icon: %+v, want them inherited", got)
