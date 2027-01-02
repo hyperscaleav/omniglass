@@ -1,0 +1,29 @@
+title: An alarm says when the PDU lost power
+description: The same alarm reads Upstream down until other components show that the PDU lost power.
+setup:
+  - put: /components/hq-divisible-conference-1-power-1/impairment
+    body: { unplugged: true }
+  - until: { get: /components/hq-divisible-conference-1-amplifier-1/alarms, contains: upstream-down, timeout: 180000 }
+steps:
+  - goto: /components/hq-divisible-conference-1-amplifier-1
+    caption: This amplifier's alarm is caused by its PDU
+    hold: 500
+  - click: 'text=caused by Power Conditioner'
+    caption: Grouped by Upstream down. No power loss claimed.
+    hold: 2500
+  - cli:
+      run: >-
+        omniglass relationship create --type connection --kind network-link
+        --upstream hq-divisible-conference-1-network-switch-1
+        --downstream hq-divisible-conference-1-power-1 --downstream-kind component
+      shows: network-link
+      lines: 8
+    caption: Record that the PDU is on the network switch
+  - reload: true
+    caption: The amplifier's alarm is still the same one
+  - click: 'text=caused by Power Conditioner'
+    caption: Open the alarm again
+  - wait: { text: "Upstream power lost", timeout: 60000 }
+    caption: It now says Upstream power lost
+    poster: true
+    hold: 2500
