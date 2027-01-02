@@ -1008,8 +1008,29 @@ func splitRoots(m map[string]string) ([]string, []string) {
 // rootNow is where the chooser puts an open component alarm now, whatever root
 // it names today, the zero value for a root of its own, and the rules it was
 // asked by. It writes nothing. When it cannot be asked it stands alone.
-func (p *PG) rootNow(ctx context.Context, tx pgx.Tx, alarmID string) (correlate.Rooting, *ruleSet, error) {
-	round, set, err := p.readRound(ctx, tx, []string{alarmID}, false, correlationWait)
+//
+// Each promotion runs on its own, and the lists cost a read of every component
+// around a cause, so they are read only where they can change the answer. An
+// alarm whose root cleared is asked first with them unread, as when an alarm
+// opens: "Upstream down" fits there wherever a shipped rule could, and the
+// sweep's one read for the whole batch sharpens the reason after. They are read
+// when that finds no cause (a rule that needs them may still fit), and for an
+// alarm that came apart (apart): the lists are what took it apart, and unread
+// they would put it back.
+func (p *PG) rootNow(ctx context.Context, tx pgx.Tx, alarmID string, apart bool) (correlate.Rooting, *ruleSet, error) {
+	if !apart {
+		other, set, err := p.rootNowAs(ctx, tx, alarmID, nil)
+		// No set: the rules could not be asked, and it stands alone (rootNowAs).
+		if err != nil || set == nil || other.Root != "" && other.Root != alarmID {
+			return other, set, err
+		}
+	}
+	return p.rootNowAs(ctx, tx, alarmID, &scope.Set{All: true})
+}
+
+// rootNowAs is rootNow with the lists read as read admits, or unread for nil.
+func (p *PG) rootNowAs(ctx context.Context, tx pgx.Tx, alarmID string, read *scope.Set) (correlate.Rooting, *ruleSet, error) {
+	round, set, err := p.readRoundAs(ctx, tx, []string{alarmID}, false, correlationWait, read)
 	if errors.Is(err, errNotCorrelated) {
 		slog.Warn("an alarm whose root cleared was not checked for another cause, so it stands alone", "facility", "rules", "alarm", alarmID, "error", err.Error())
 		return correlate.Rooting{}, nil, nil
@@ -1120,7 +1141,7 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 	if !due {
 		return nil
 	}
-	other, set, err := p.rootNow(ctx, tx, alarmID)
+	other, set, err := p.rootNow(ctx, tx, alarmID, root == "")
 	if err != nil {
 		return err
 	}

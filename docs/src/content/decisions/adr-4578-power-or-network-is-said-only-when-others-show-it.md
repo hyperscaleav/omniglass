@@ -31,6 +31,8 @@ refs: [4578, 4174, 4197]
      point 6. That point keeps a value from changing what a rule said of an alarm. Here what other components show is
      the thing being asked, and it arrives after the alarm opens. They are read once for a whole check, only the steps and
      keys the enabled rules name, only when a rule that reads one can apply, and never for an alarm that has closed: a preview of those counts them as not saved.
+     An alarm whose cause cleared looks for its next cause with them unread first, as when it opened, and reads them
+     only if nothing fits that way or the lists are what took it apart.
   6. **A component is not put down to lost network on one it powers.** A switch on a PDU that carries the PDU's
      network is not why the PDU stopped: the PDU is the root, whichever opens first, while a rule about power fits
      the switch. This narrows ADR-4174 point 8, which gives a loop to the alarm that opened first.
