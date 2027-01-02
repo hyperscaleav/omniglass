@@ -290,7 +290,10 @@ func checkCorrelationRule(ctx context.Context, q querier, r *CorrelationRule, in
 		}
 	}
 	r.When = strings.TrimSpace(r.When)
-	if err := checkCorrelationWhen(ctx, q, r.When, fleet); err != nil {
+	// A shipped rule is not held to naming a part (#4175): it is written before
+	// any fleet exists, and one two-pack battery must not stop a start. On a
+	// component with several values it does not fit (rules.ErrValueSeveral).
+	if err := checkCorrelationWhen(ctx, q, r.When, fleet, r.Official); err != nil {
 		return err
 	}
 	return checkRelatedWhen(ctx, q, r)

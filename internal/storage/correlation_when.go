@@ -501,7 +501,7 @@ func (p *PG) CheckCorrelationWhen(ctx context.Context, when string, fleet bool) 
 
 // checkCorrelationWhen compiles a when as it is written, and refuses one that
 // could not mean one thing. fleet is as severalValues has it.
-func checkCorrelationWhen(ctx context.Context, q querier, when string, fleet bool) error {
+func checkCorrelationWhen(ctx context.Context, q querier, when string, fleet, shipped bool) error {
 	if strings.TrimSpace(when) == "" {
 		return nil
 	}
@@ -510,6 +510,9 @@ func checkCorrelationWhen(ctx context.Context, q querier, when string, fleet boo
 		return err
 	}
 	spec, failed := savedCorrelationSpec(ctx, q, catalog, fleet)
+	if shipped {
+		spec.Several = nil
+	}
 	_, err = rules.CompileCorrelation(spec, when)
 	if *failed != nil {
 		return *failed

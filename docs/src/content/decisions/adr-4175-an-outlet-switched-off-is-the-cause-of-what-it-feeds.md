@@ -27,3 +27,8 @@ refs: [4175, 4411, 4174, 2927]
   its own alarm opens within 10 minutes of it ([#3637](https://github.com/hyperscaleav/omniglass/issues/3637)).
   A switch port with its PoE turned off has no such alarm ([#3769](https://github.com/hyperscaleav/omniglass/issues/3769)).
   Polling behind an outlet that is off goes on.
+  A component behind a UPS that still runs is grouped under the switched off outlet feeding the UPS, if it
+  stops answering within the time limit: the walk passes a component with no alarm.
+  A component with two battery packs is never grouped by either rule, since neither can name a pack.
+  A notification rule that asks for `high` severity only is told of neither the `average` outlet alarm nor the
+  `high` alarm it caused ([#3108](https://github.com/hyperscaleav/omniglass/issues/3108)).

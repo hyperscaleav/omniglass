@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/connection"
+	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
@@ -368,5 +369,28 @@ func TestAPowerCycleHoldsTheOutletAlarm(t *testing.T) {
 			}
 			r.oneOutletAlarm(t, "3")
 		})
+	}
+}
+
+// A fleet whose one battery reporter has two packs still starts: the shipped
+// rules are not held to naming a pack, and they link nothing to a component
+// that has several.
+func TestTheShippedOutletRulesSeedBesideATwoPackBattery(t *testing.T) {
+	t.Parallel()
+	r := newOffRig(t)
+	for _, pack := range []string{"1", "2"} {
+		if err := insertMetrics(r.ctx, r.gw, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: "display-1",
+			Key: "battery-charge", Instance: pack, Value: 0.05, TS: time.Now().UTC()}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := seed.Run(r.ctx, r.gw); err != nil {
+		t.Fatalf("the next start: %v", err)
+	}
+	r.off(t, "3")
+	r.oneOutletAlarm(t, "3")
+	display := r.down(t, "display-1")
+	if a := r.alarm(t, "display-1", display.ID); a.RootAlarmID != "" {
+		t.Errorf("display-1 = root %q, want none: no rule says which pack ran flat", a.RootAlarmID)
 	}
 }
