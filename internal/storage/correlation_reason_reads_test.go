@@ -90,6 +90,25 @@ func TestAReasonIsWithheldForAHiddenComponentTwoStepsOut(t *testing.T) {
 	}
 }
 
+// A reader who may open no component at all is asked too, and is told no rule:
+// every component the reason was read from is hidden from them.
+func TestAReasonIsWithheldFromAReaderWhoMayOpenNoComponent(t *testing.T) {
+	t.Parallel()
+	r := newRack(t)
+	r.stops(t, "pdu-1", 0)
+	cam := r.stops(t, "cam-1", 0)
+	if got := r.reason(t, cam); got != "pdu-1 upstream-down" {
+		t.Fatalf("reason = %q", got)
+	}
+	got, err := r.gw.ReasonReads(r.ctx, []string{cam.ID}, scope.Set{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got[cam.ID] {
+		t.Errorf("withheld = %v, want true: the reader may open none of what the rule read", got[cam.ID])
+	}
+}
+
 // A reader who may not open everything lists many alarms on one busy switch: the
 // others on it are looked at once, not once for each alarm.
 func TestQueryCostOfWithholdingReasonsOnABusySwitch(t *testing.T) {

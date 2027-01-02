@@ -204,10 +204,12 @@ func openWorldSQL(rules []correlate.Rule, whens bool, seen readFilter) string {
 	` + takenRowsSQL(rules)
 }
 
-// withFilter is a statement's leading with: what seen needs, then ctes.
+// withFilter is a statement's leading with: what seen needs, then ctes. It is
+// recursive whatever seen needs, since ctes may walk: a reader who may open every
+// component, or none, needs no with of their own.
 func withFilter(seen readFilter, ctes string) string {
 	if seen.With == "" {
-		return `with ` + ctes
+		return `with recursive ` + ctes
 	}
 	return seen.With + `, ` + ctes
 }
