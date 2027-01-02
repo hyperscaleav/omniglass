@@ -3,7 +3,7 @@ import { nameCheckOf, type NameCheck } from "./namecheck";
 import { query } from "@solidjs/router";
 
 // The systems data layer: thin typed wrappers over the generated client. Systems
-// form a tree (parent_id) and are placed at a location. Components reference a
+// are placed at a location, and one is inside another as its member. Components reference a
 // primary system by id; the Components page consumes this list to resolve those
 // ids to readable names and to populate the system picker.
 //

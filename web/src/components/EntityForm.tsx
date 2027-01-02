@@ -909,11 +909,9 @@ export function EntityCreateForm(props: {
   // The same tree LocationSelect draws, keyed and valued on uuid (#627), read
   // here only for the placement context line beside the name (pathTo).
   const locationItems = createMemo<TreeNode[]>(() => locationTreeNodes(locations.data ?? [], locationTypes.data ?? []));
-  // The systems a new one may be made inside: those the person may update.
-  const outerSystemItems = createMemo<TreeNode[]>(() => (systems.data ?? []).filter((sy) => sy.actions?.includes("update")).map((sy) => ({ id: sy.id, value: sy.id, label: entityLabel(sy) })));
   const componentItems = createMemo<TreeNode[]>(() => (components.data ?? []).map((c) => ({ id: c.id, value: c.id, label: entityLabel(c), parentId: c.parent_id })));
-  // The systems a component may be bound to on create: those the caller's
-  // system:update SCOPE actually reaches (#707), so the form never offers a
+  // The systems a component may be bound to on create, and a new system may be
+  // made inside: those the caller's system:update SCOPE actually reaches (#707), so the form never offers a
   // choice the platform refuses on submit.
   const bindableSystemItems = createMemo<TreeNode[]>(() => bindableSystemNodes(systems.data ?? []));
   const mayBindSystem = () => can(me.data, "system", "update") && bindableSystemItems().length > 0;
@@ -1107,7 +1105,7 @@ export function EntityCreateForm(props: {
               <LocationSelect value={location()} onChange={setLocation} rootLabel="None" />
             </FieldRow>
             <FieldRow label="Inside system" read={[["systems", systems]]}>
-              <TreeSelect items={outerSystemItems()} value={parent()} onChange={setParent} rootLabel="None" />
+              <TreeSelect items={bindableSystemItems()} value={parent()} onChange={setParent} rootLabel="None" />
             </FieldRow>
           </div>
         </Show>

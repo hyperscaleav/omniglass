@@ -275,10 +275,7 @@ export const MEMBERSHIP_KEYS = ["component-systems", "system-members"] as const;
 // nodes. Those the caller's system:update SCOPE actually reaches (#707), read
 // off each row's server-computed `actions`, so a form never offers a choice the
 // platform refuses on submit. Shared by the create form and the edit face so
-// the two cannot disagree about what is offered. A parent outside the set is
-// dropped, so the tree never points at a node it does not hold.
-export function bindableSystemNodes(systems: { id: string; name: string; label?: string; parent_id?: string | null; actions?: string[] }[]): TreeNode[] {
-  const rows = systems.filter((sy) => sy.actions?.includes("update"));
-  const present = new Set(rows.map((sy) => sy.id));
-  return rows.map((sy) => ({ id: sy.id, value: sy.id, label: entityLabel(sy), parentId: sy.parent_id && present.has(sy.parent_id) ? sy.parent_id : undefined }));
+// the two cannot disagree about what is offered.
+export function bindableSystemNodes(systems: { id: string; name: string; label?: string; actions?: string[] }[]): TreeNode[] {
+  return systems.filter((sy) => sy.actions?.includes("update")).map((sy) => ({ id: sy.id, value: sy.id, label: entityLabel(sy) }));
 }
