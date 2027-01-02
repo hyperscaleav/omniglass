@@ -464,7 +464,7 @@
       "package": "gantrypoe",
       "name": "gantry-poe",
       "manufacturer": "Gantry",
-      "deviceType": "network-device",
+      "deviceType": "network-switch",
       "summary": "Gantry PoE managed PoE switch",
       "interfaces": [
         {
@@ -489,7 +489,7 @@
           "model": "PoE 8",
           "summary": "Gantry PoE 8, managed 8-port PoE switch",
           "driver": "gantry-poe-snmp",
-          "componentType": "network-device",
+          "componentType": "network-switch",
           "faults": [
             {
               "name": "cable-pulled-ge1",
@@ -610,7 +610,7 @@
           "model": "PoE 24",
           "summary": "Gantry PoE 24, managed 24-port PoE switch",
           "driver": "gantry-poe-snmp",
-          "componentType": "network-device",
+          "componentType": "network-switch",
           "faults": [
             {
               "name": "cable-pulled-ge1",
@@ -955,7 +955,7 @@
           "model": "PoE 48",
           "summary": "Gantry PoE 48, managed 48-port PoE switch",
           "driver": "gantry-poe-snmp",
-          "componentType": "network-device",
+          "componentType": "network-switch",
           "faults": [
             {
               "name": "cable-pulled-ge1",
