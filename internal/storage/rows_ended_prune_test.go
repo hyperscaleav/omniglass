@@ -175,6 +175,9 @@ func TestPruningADeletedEndpointsInstanceDropsItsLoss(t *testing.T) {
 			var id string
 			r.must(t, r.conn.QueryRow(r.ctx, `select id::text from endpoint where component = $1::uuid and name = $2`, r.comp, deleted).Scan(&id))
 			r.must(t, r.gw.DeleteEndpoint(r.ctx, "", id, all, all))
+			// The delete's follow-up writes down what is lost (#4547, #4611), so the
+			// values may only age out once it is done, as they do on a server.
+			storage.ExportWaitRecordValues(r.gw)
 			_, err := r.conn.Exec(r.ctx, `update deleted_endpoint_instance set ended_at = now() - interval '30 days'`)
 			r.must(t, err)
 			r.ageOut(t, "http")
