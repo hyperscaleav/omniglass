@@ -134,7 +134,7 @@ export default function CorrelationPicture(p: {
             {(k, i) => (
               <li class="relative flex min-w-0 pb-2 pl-5 sm:max-w-40 sm:flex-1 sm:px-1 sm:pb-0 sm:pt-4">
                 <Branch first={i === 0} last={i === branches() - 1} />
-                <Node stacked icon={icon(k().id)} title="Component" event={k().events.join(" and ")} alarm />
+                <Node stacked icon="box" title="Component" event={k().events.join(" and ")} alarm />
               </li>
             )}
           </For>
