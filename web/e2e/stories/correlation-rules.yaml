@@ -1,54 +1,60 @@
 title: Write a correlation rule
-description: Turn off a shipped rule, write your own, and see alarms grouped.
+description: Write one rule step by step, watch the preview, and see one alarm with the rest under it.
 setup:
+  - patch: /correlation-rules/builtin/upstream-power-lost
+    body: { enabled: false }
   - put: /components/hq-divisible-conference-1-power-1/impairment
     body: { unplugged: true }
   - put: /components/hq-divisible-conference-1-video-bar-1/impairment
     body: { unplugged: true }
-  - until: { get: /components/hq-divisible-conference-1-video-bar-1/alarms, contains: upstream-power-lost, timeout: 180000 }
-  - pause: 30
+  - until: { get: /components/hq-divisible-conference-1-video-bar-1/alarms, contains: Reachability lost, timeout: 180000 }
+  - pause: 60
 steps:
   - goto: /correlation-rules
-    caption: Correlation rules, in Catalog.
-  - click: 'role=switch[name="Upstream power lost on"s] >> xpath=following-sibling::*[1]'
-    caption: Turn off a shipped rule.
-  - wait: { selector: '[role=alertdialog] [data-testid=count-apart]' }
-    caption: First, what comes apart.
-    hold: 1000
-  - click: 'role=alertdialog >> role=checkbox[name="Include the open alarms"]'
-    caption: Open alarms are opt in.
-  - click: 'role=alertdialog >> role=button[name="Turn off"]'
-    caption: Turn it off.
+    caption: A power strip failed. Each device alarms on its own.
   - click: { role: button, name: New correlation rule }
-    caption: Now write your own.
-  - type: { target: 'role=textbox[name="Label"s]', text: Power feed down }
-    caption: Give it a name.
-  - select: { target: 'role=combobox[name="Event"s]', value: endpoint-reachable }
-    caption: When this is lost,
-  - select: { target: 'role=combobox[name="Caused by"s]', value: endpoint-reachable }
-    caption: this can be why,
-  - click: 'role=checkbox[name="AC power"]'
-    caption: when power joins them.
-  - click: 'role=button[name="Preview"s]'
-    caption: Try it before saving.
-  - wait: { selector: '[data-testid=correlation-preview] [data-testid=count-moved]' }
-    caption: Alarms it would move to power.
+    caption: Write a rule for it.
+  - click: 'role=radio[name="Causes"]'
+    caption: Pick the type. One message, not many.
+  - type: { target: 'role=combobox[name="Add an event that sets it off"]', text: Reachability }
+    caption: If this happens, a device stops answering,
+  - click: 'role=option[name=/^Reachability lost/] >> nth=0'
+    caption: If this happens, a device stops answering,
+  - type: { target: 'role=combobox[name="Add a relationship"]', text: AC }
+    caption: and it powers others,
+  - click: 'role=option[name=/^AC power/] >> nth=0'
+    caption: and it powers others,
+  - hover: 'role=textbox[name="Within"]'
+    caption: within 10 minutes,
+  - type: { target: 'role=combobox[name="Add an event that follows"]', text: Reachability }
+    caption: then these roll up under it.
+  - click: 'role=option[name=/^Reachability lost/] >> nth=0'
+    caption: then these roll up under it.
+  - type: { target: 'role=combobox[name="Add an event that follows"]', text: Lamp }
+    caption: Or this.
+  - click: 'role=option[name=/^Lamp out/] >> nth=0'
+    caption: Or this.
+  - hover: '[data-testid=correlation-picture]'
+    caption: The picture says the rule back.
     hold: 1500
-  - click: { role: button, name: Create rule }
-    caption: Create it. It starts off.
-  - click: 'aside[data-blade] >> role=switch >> nth=0 >> xpath=following-sibling::*[1]'
-    caption: Turn it on,
-  - click: 'role=alertdialog >> role=checkbox[name="Include the open alarms"]'
-    caption: for open alarms too.
-  - click: 'role=alertdialog >> role=button[name="Turn on"]'
-    caption: Apply.
+  - click: 'text=Show names'
+    caption: The preview shows which open alarms would roll up.
+    hold: 1500
+  - click: 'role=checkbox[name=/^Include/]'
+    caption: Include the ones already open.
+  - hover: '[data-testid=correlation-name]'
+    caption: The rule names itself.
+  - click: { role: button, name: Create and turn on }
+    caption: Create it and turn it on.
+  - wait: { selector: 'aside[data-blade]' }
+    caption: It is on.
+    hold: 1000
   - goto: /alarms
     caption: On Alarms,
-  - click: 'text=/caused [2-9] alarms/ >> nth=0'
-    caption: one cause, the rest under it.
+  - click: 'text=/caused [0-9]+ alarms/ >> nth=0'
+    caption: the strip's alarm, with the rest rolled up under it.
     poster: true
-  - click: '[data-testid=alarm-queue] >> text=/on wss/ >> nth=0'
-    caption: Open one of them.
-  - wait: { selector: '[data-testid=alarm-rule]' }
-    caption: It names your rule.
+    hold: 2000
+  - wait: { selector: '[data-testid=alarm-queue]' }
+    caption: Deal with the cause first.
     hold: 1500
