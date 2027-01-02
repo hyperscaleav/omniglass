@@ -516,6 +516,9 @@ func (p *PG) describeMoves(ctx context.Context, tx pgx.Tx, out *CorrelationOutco
 	}); err != nil {
 		return fmt.Errorf("storage: read the alarms a change moves: %w", err)
 	}
+	// The join needs no read scope of its own. A move's cause is an alarm of the
+	// round, which holds only what the reader may open, whatever cause the alarm
+	// records today, and rootsAdmitted took out the roots they may not.
 	ends := map[string]*CorrelationEnd{}
 	rows, err = tx.Query(ctx, `select a.id::text, c.id::text, c.name, coalesce(c.label, '') from alarm a join component c on c.id = a.component_id where a.id = any($1::uuid[])`,
 		uuidRoots(distinctIDs(roots)))
