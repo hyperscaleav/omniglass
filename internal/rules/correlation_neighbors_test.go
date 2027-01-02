@@ -124,6 +124,8 @@ func TestAWhenWithAWrongNameOrAThirdStepIsRefused(t *testing.T) {
 		`any(related_event.component.network, .down)`:                                                              "an event's component has no network: it has upstream and downstream",
 		`related_event.component == event.component`:                                                               "name upstream or downstream after component",
 		`any(related_event.component.upstream.network, any(.component.downstream.network, .down))`:                 "a connected component has no component",
+		`none({"down": related_event.component.upstream.network}.down, any(.downstream.network, .answers))`:        "into a map",
+		`none({"x": related_event.component.upstream.network}.x[0].downstream.network, .answers)`:                  "into a map",
 		`any(related_event.network_peers, .answers)`:                                                               "an event has no network_peers",
 		`any(related_event.component.upstream.network, .value["firmware"] == "1")`:                                 "a connected component has no value",
 	} {

@@ -336,6 +336,20 @@ func (w *CorrelationWhen) trace(root ast.Node, source string) (keys map[string]a
 				return list
 			}
 			return nil
+		case *ast.MapNode:
+			// A list read back out of a map is not followed, and one nobody
+			// follows is never read from the database: it would be empty.
+			for _, p := range x.Pairs {
+				pair, ok := p.(*ast.PairNode)
+				if !ok {
+					continue
+				}
+				child(pair.Key, element, vars)
+				if len(child(pair.Value, element, vars)) > 0 {
+					refuse(pair.Value, "do not put an event or its connected components into a map: read them where you use them")
+				}
+			}
+			return nil
 		case *ast.VariableDeclaratorNode:
 			inner := maps.Clone(vars)
 			inner[x.Name] = walk(x.Value, element, vars)
