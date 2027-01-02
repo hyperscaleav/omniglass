@@ -666,16 +666,31 @@ One list serves the whole platform. Some rules ship
 ([what each one says](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)),
 and you can switch each off.
 
-**Catalog, under Actions: Correlation rules** (with `rule:read`) lists them. A row names its two events by
-the [event rules](#event-rules-and-severity) that raise them, with the value each one reads small under the
-name. **Where** says which side the cause is on:
+**Catalog, under Actions: Correlation rules** (with `rule:read`) lists them. A row reads as a sentence:
+**If this happens**, the **Type**, **Then** and the **Relationship**.
 
-- **Upstream:** something it depends on.
-- **Downstream:** something that depends on it.
+### Write a rule in the console
 
-**New correlation rule** asks for the same facts: the type, the two events, the side, what the connection
-between the two components carries, and the longest time between the events. **Preview** shows what a
-**Caused by** rule would group before you save it. A new rule is saved off.
+1. Press **New correlation rule** and pick a type:
+   - **Causes:** one alarm, and the rest roll up under it. People who can open it get one message.
+   - **Related to:** each event shows the other, and each sends its own message.
+2. Under **If this happens**, pick the event that sets it off. Add more if any one of them should count.
+3. Under **Under these conditions**, pick the **Relationship**, such as **AC power**, and how long
+   **Within**. **Expression, optional** narrows the rule ([more below](#narrow-a-rule-with-an-expression)).
+4. Under **Then any of these roll up under it**, pick the events that follow. For **Related to** the
+   heading is **Then any of these are related**.
+5. Read the picture and the **Preview**, then press **Create and turn on** or **Create, keep off**.
+
+The picture at the top says the rule back as you build it. When open alarms already fit, it is marked
+**Example** and shows some of those devices.
+
+**Preview** updates as you work and changes nothing. It counts the open alarms that would roll up and says
+when there are none, and why. **Show names** lists them, with the endpoint or port of each. Tick
+**Include these open alarms** to apply the rule to them too. Left unticked, the rule is for new alarms.
+A **Related to** rule has no preview. If the events you picked can never match, the form says
+**This rule would never match.**
+
+The rule names itself from what you picked. **Edit name** changes it.
 
 **A switch shows what it would do first.** Turning a rule on or off, saving a change and deleting a rule
 each open a preview, and nothing changes until you confirm there. The change is for new alarms. Tick
@@ -763,8 +778,8 @@ omniglass correlation-rule update link-lost-after-firmware --enabled
 ```
 
 In the console, pick **Related to** as the type in **New correlation rule**. Each side is then an alarm or
-an event type, and the side starts on **Same system**. A **Related to** switch asks you to confirm and lists
-no links, since links are not previewed.
+an event type, and **Relationship** also offers **Same system**. A **Related to** switch asks you to confirm
+and lists no links, since links are not previewed.
 
 Only a `related_to` rule can do two things. It can name an event by its type, with `event_type`, so an event
 that opened no alarm can be linked. And it can leave out `--relationship`, which means the same system. The same
