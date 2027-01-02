@@ -299,18 +299,41 @@ func readListWorld(ctx context.Context, q querier, components []string, reads li
 }
 
 // loadLists reads, into run, the lists a round's rules may read, as far as read
-// admits.
+// admits. Within withListMemo, a whole-fleet read of the same components by the
+// same rules is read once.
 func (s *ruleSet) loadLists(ctx context.Context, q querier, round correlate.Round, run *whenRun, read scope.Set) error {
 	sides := s.listSides(round)
 	if len(sides) == 0 {
 		return nil
 	}
+	memo, _ := ctx.Value(listMemoKey{}).(map[string]*listWorld)
+	key := ""
+	if memo != nil && read.All {
+		key = fmt.Sprint(s.version, slices.Sorted(slices.Values(sides)))
+		if w, ok := memo[key]; ok {
+			run.lists = w
+			return nil
+		}
+	}
 	w, err := readListWorld(ctx, q, sides, s.listReads(), read)
 	if err != nil {
 		return err
 	}
+	if key != "" {
+		memo[key] = w
+	}
 	run.lists = w
 	return nil
+}
+
+type listMemoKey struct{}
+
+// withListMemo has the lists read under ctx kept and read once for the same
+// components: the sweep's promotions each run in a transaction of their own, and
+// a large outage promotes hundreds of alarms under one cause, each asking the
+// same lists of it. Only for one pass of the sweep: what they show is read live.
+func withListMemo(ctx context.Context) context.Context {
+	return context.WithValue(ctx, listMemoKey{}, map[string]*listWorld{})
 }
 
 // sharpenRules is the rules whose answer can change with what other components

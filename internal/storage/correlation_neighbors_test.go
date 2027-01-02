@@ -308,6 +308,40 @@ func TestAPromotionReadsNoLists(t *testing.T) {
 	}
 }
 
+// Alarms that come apart from one cause are promoted each on its own, and read
+// the lists around that cause once between them.
+func TestAlarmsThatComeApartShareOneListRead(t *testing.T) {
+	t.Parallel()
+	counter := &stmtCounter{}
+	r := newRack(t, storage.WithQueryTracer(counter))
+	tv2, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "tv-2"}, r.all, r.all, r.all, r.all, r.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.comps["tv-2"] = tv2.ID
+	if _, err := r.gw.CreateEndpoint(r.ctx, "", storage.EndpointSpec{Transport: "tcp", Component: new("tv-2"), Params: []byte(`{"target":"127.0.0.1:1"}`)}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := storagetest.Connect(r.ctx, r.gw, "", "tv-2", storagetest.Link{Upstream: "pdu-1", Kind: connection.KindPowerCord, Port: "3"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.answered(t, "tv-2", "up", time.Now().Add(-time.Hour))
+	r.stops(t, "pdu-1", 30*time.Second)
+	tvs := []*storage.Alarm{r.stops(t, "tv-1", 30*time.Second), r.stops(t, "tv-2", 30*time.Second)}
+	r.answered(t, "cam-1", "up", time.Now())
+	counter.reset()
+	r.sweep(t)
+	r.sweep(t)
+	for _, a := range tvs {
+		if got := r.reason(t, a); got != "" {
+			t.Fatalf("%s is under %q, want it to stand alone: the camera on the same PDU answers", a.ComponentName, got)
+		}
+	}
+	if reads := counter.count("d.protocol = p.first and d.provider_component_id = any"); reads > 2 {
+		t.Errorf("the sweeps read the lists %d times, want twice at most: once to take both apart, once to promote both", reads)
+	}
+}
+
 // With "Upstream down" off, no rule fits with the lists unread, so a promotion
 // reads them, and "Upstream power lost" groups the display under the PDU.
 func TestAPromotionReadsTheListsWhenNothingFitsWithout(t *testing.T) {

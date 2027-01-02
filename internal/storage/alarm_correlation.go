@@ -1093,8 +1093,10 @@ func (p *PG) promoteDue(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return fmt.Errorf("storage: due promotions: %w", err)
 	}
+	// One read of the lists around each cause, for every alarm promoted under it.
+	lists := withListMemo(ctx)
 	for _, id := range ids {
-		if err := p.promoteOne(ctx, id, now); err != nil {
+		if err := p.promoteOne(lists, id, now); err != nil {
 			slog.Warn("a caused alarm whose root cleared was not promoted", "facility", "rules", "alarm", id, "error", err.Error())
 		}
 	}
