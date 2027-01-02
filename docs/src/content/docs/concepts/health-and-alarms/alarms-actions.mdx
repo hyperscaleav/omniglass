@@ -925,10 +925,12 @@ rule says what it is about.
   behind the switch all go down in one round, the switch's alarm and the display's both name the
   PDU's, as they would had they opened one after another. An alarm that clears in the same round
   roots nothing. The open alarms a new outage takes in are moved under it in one write for the
-  round, however many there are. Where the connections loop (a switch powered by a PDU whose
-  management port is on that switch), the alarm that opened first stays the root: a new outage
-  never takes in an alarm that its own root leads back to, so two alarms never name each other. In such a
-  loop, which alarm opened first can also decide what a dark port is under.
+  round, however many there are. A switch powered by a PDU whose management port is on that switch
+  is not a loop for this: a component is never put down to lost network on one it powers, so the PDU is the root
+  whichever opens first, while a power rule fits the switch
+  ([ADR-4578](/developer/architecture/decisions/adr-4578/)). Where the connections do loop, the alarm that opened
+  first stays the root: a new outage never takes in an alarm that its own root leads back to, so two alarms never
+  name each other. In such a loop, which alarm opened first can also decide what a dark port is under.
 - **An open alarm goes by the rules it opened under.** Switching a rule on or off, changing it or deleting it is for the
   alarms that open after that. One that is already open stays as it is, also when it is checked again. A person
   can choose to include the open ones once a preview has shown what would happen to them

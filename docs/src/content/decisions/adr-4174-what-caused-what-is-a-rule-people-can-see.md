@@ -61,7 +61,9 @@ refs: [4174, 2895, 3737, 3752, 3869, 4196, 3635, 3638, 4166, 4197, 4198, 4574, 4
      **Amended (#4166):** what a dark port is under does not hang on the order, unless the connections loop,
      and the alarm on the port a component is plugged into gives way to any other cause the walk finds, however much
      nearer the port is, while the rule `connected-component-down` is on
-     ([ADR-4166](/developer/architecture/decisions/adr-4166/)).
+     ([ADR-4166](/developer/architecture/decisions/adr-4166/)). **Amended (#4578):** a component is not put down to
+     lost network on one it powers, so a PDU whose management port is on the switch it powers is the root
+     whichever opens first ([ADR-4578](/developer/architecture/decisions/adr-4578/)).
 - **How it is read:** a server keeps the rules that are on in memory, already made into the one statement that
   reads a round's alarms. That statement also reads a number that goes up with every write to the rules.
   When the number is not the one the server holds, it reads the rules again. So a change counts from the next
