@@ -1229,7 +1229,7 @@ with the targets it sends to and its opt-outs, and the `notification` delivery r
 
 ## Limits today
 
-- **Related events are shown by the API and the CLI.** The alarm and event pages do not show them yet ([#3759](https://github.com/hyperscaleav/omniglass/issues/3759)).
+- **Power groups by AC power only for now.** A rule over **Power** lists PoE too, but does not group anything by it. A device a switch powers is matched over its network link. Tracked in [#4613](https://github.com/hyperscaleav/omniglass/issues/4613).
 - **A second way up is not weighed.** A display with two power supplies is grouped under a PDU that failed in the last ten minutes even when the other still feeds it, and a display is grouped under a failed core switch even when the switch between them still answers. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
 - **A second power feed that is dead but not seen leaves an extra root.** A display has two power strips and both are dead, but nothing reports the second one. The display's switch port then keeps an alarm of its own beside the first strip's. Tracked in [#3637](https://github.com/hyperscaleav/omniglass/issues/3637).
 - **A port keeps its cause when a second power strip comes back.** A display's two strips both die, then one returns and the display stays dark. The display's switch port stays grouped under the other strip, and people are not told about it, until that strip is back too. A new connection does not have open alarms checked again either. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).

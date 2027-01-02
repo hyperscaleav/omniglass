@@ -365,6 +365,7 @@ describe("a notification target's Used by", () => {
   const target = { id: uuidFor("t1"), name: "ops", label: "Ops", kind: "webhook", url: "https://x/***", enabled: true };
   const table: Table = {
     "/notification-targets": { notification_targets: [target] },
+    "/correlation-rules": { correlation_rules: [] },
     "/action-rules": { action_rules: [] },
     "/notifications": { notifications: [] },
     "/secrets": { secrets: [] },

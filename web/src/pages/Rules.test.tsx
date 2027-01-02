@@ -135,6 +135,7 @@ async function mount(me: Me = admin, rules: EventRule[] = [reach, hot], opts: Op
   const empty = { firings: [], open: [], pending: [] };
   const server = (current = serve({
     "/auth/me": me,
+    "/correlation-rules": { correlation_rules: [] },
     "/event-rules": { event_rules: rules },
     "/system-event-rules": { system_event_rules: [] },
     "/event-rules/{namespace}/{name}/state": (req: Req) => (req.params.name === "reachability-lost" ? reachState : empty),

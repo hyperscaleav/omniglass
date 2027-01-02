@@ -62,6 +62,7 @@
 //     - patch: /correlation-rules/local/<name>      # a PATCH, any 2xx is done
 //       body: { enabled: true }
 //     - put: /components/<addr>/impairment          # a PUT, any 2xx is done
+//     - patch: /correlation-rules/<ns>/<name>      # a PATCH, the same
 //       body: { unplugged: true }
 //     - until: { get: /components/<addr>/alarms, contains: raised_at, timeout: 120000 }
 //     - pause: 60                                   # seconds, 1 to 300

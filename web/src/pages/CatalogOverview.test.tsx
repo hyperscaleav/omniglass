@@ -15,6 +15,7 @@ import { locationTypesQuery } from "../lib/location_types";
 import { commandTypesQuery } from "../lib/command_types";
 import { notificationTypesQuery } from "../lib/notification_types";
 import { notificationTargetsQuery } from "../lib/notification_targets";
+import { correlationRulesQuery } from "../lib/correlation_rules";
 import { actionRulesQuery } from "../lib/action_rules";
 import { severityLevelsQuery } from "../lib/severity";
 import { schedulesQuery } from "../lib/schedule";
@@ -53,6 +54,7 @@ const PRIMED: [{ key: string }, number, (n: number) => Table][] = [
   [eventTypesQuery, 15, (n) => ({ "/event-types": { event_types: rows(n) } })],
   [commandTypesQuery, 6, (n) => ({ "/command-types": { command_types: rows(n) } })],
   [notificationTypesQuery, 2, (n) => ({ "/notification-types": { notification_types: rows(n) } })],
+  [correlationRulesQuery, 2, (n) => ({ "/correlation-rules": { correlation_rules: rows(n) } })],
   [actionRulesQuery, 4, (n) => ({ "/action-rules": { action_rules: rows(n) } })],
   [notificationTargetsQuery, 3, (n) => ({ "/notification-targets": { notification_targets: rows(n) } })],
   [allEventRulesQuery, 3, (n) => ({ "/event-rules": { event_rules: rows(n) }, "/system-event-rules": { system_event_rules: [] } })],

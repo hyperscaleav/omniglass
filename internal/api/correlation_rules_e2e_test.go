@@ -213,6 +213,7 @@ type previewWire struct {
 		Evaluated int `json:"evaluated"`
 		Grouped   int `json:"grouped"`
 		Apart     int `json:"apart"`
+		Relinked  int `json:"relinked"`
 		Alarms    []struct {
 			AlarmID   string `json:"alarm_id"`
 			Component string `json:"component"`
@@ -304,5 +305,149 @@ func TestAKeyACorrelationRuleReadsIsAConflictToDelete(t *testing.T) {
 		if raw := f.c.do(f.owner, http.MethodDelete, path, nil, http.StatusConflict); !strings.Contains(string(raw), "reads-both") {
 			t.Errorf("deleting %s is refused with %s, want the rule named", path, raw)
 		}
+	}
+}
+
+// A copy remembers the shipped rule it was made from, and switching it on can
+// switch the original off in the same write (#3759). What the preview lists is
+// what the two changes do together.
+func TestTurningOnACopyTurnsOffItsOriginal(t *testing.T) {
+	t.Parallel()
+	f := newDependencyE2E(t)
+	const rules, mine, original = "/correlation-rules", "/correlation-rules/local/pdu-off", "/correlation-rules/builtin/upstream-power-lost"
+	type rule struct {
+		Enabled bool   `json:"enabled"`
+		CopyOf  string `json:"copy_of"`
+	}
+	read := func(path string) rule {
+		t.Helper()
+		var r rule
+		if err := json.Unmarshal(f.c.do(f.owner, http.MethodGet, path, nil, http.StatusOK), &r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	body := map[string]any{"name": "pdu-off", "copy_of": "upstream-power-lost",
+		"event": []any{map[string]any{"sample_key": "endpoint-reachable"}}, "related_event": []any{map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"}},
+		"relationship": map[string]any{"side": "upstream", "protocols": []string{"ac_power"}}, "time_limit": "10m", "type": "caused_by"}
+
+	// Only a shipped rule can be copied from.
+	body["copy_of"] = "no-such-rule"
+	f.c.do(f.owner, http.MethodPost, rules, body, http.StatusUnprocessableEntity)
+	body["copy_of"] = "upstream-power-lost"
+	f.c.do(f.owner, http.MethodPost, rules, body, http.StatusCreated)
+	if r := read(mine); r.CopyOf != "upstream-power-lost" {
+		t.Fatalf("the copy says copy_of %q", r.CopyOf)
+	}
+	if r := read(original); r.CopyOf != "" || !r.Enabled {
+		t.Fatalf("the original reads %+v", r)
+	}
+
+	// Without an original there is nothing to turn off.
+	other := map[string]any{"name": "plain", "event": body["event"], "related_event": body["related_event"], "relationship": body["relationship"], "time_limit": "10m", "type": "caused_by"}
+	f.c.do(f.owner, http.MethodPost, rules, other, http.StatusCreated)
+	f.c.do(f.owner, http.MethodPatch, "/correlation-rules/local/plain", map[string]any{"enabled": true, "turn_off_original": true}, http.StatusUnprocessableEntity)
+	// Nor is the original turned off by a change that leaves the copy off.
+	f.c.do(f.owner, http.MethodPatch, mine, map[string]any{"turn_off_original": true}, http.StatusUnprocessableEntity)
+	if r := read(original); !r.Enabled {
+		t.Fatal("a refused change turned the original off")
+	}
+
+	f.c.do(f.owner, http.MethodPost, "/relationships", connectBody("power-cord", "pdu-1", "3", "codec-1"), http.StatusCreated)
+	root := f.stopAnswering("pdu-1", "pdu unreachable")
+	child := f.stopAnswering("codec-1", "codec unreachable")
+
+	// Switching the copy on and the original off moves the alarm from one rule to
+	// the other under the same root, which the preview says.
+	preview := func(body map[string]any) previewWire {
+		t.Helper()
+		var w previewWire
+		if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, rules+":preview", body, http.StatusOK), &w); err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	both := preview(map[string]any{"name": "pdu-off", "enabled": true, "turn_off_original": true})
+	if both.OpenAlarms.Relinked != 1 || both.OpenAlarms.Apart != 0 || both.Preview == "" {
+		t.Fatalf("the preview of both = %+v, want the codec relinked", both)
+	}
+	// The mark of a preview without the second change does not stand for it.
+	alone := preview(map[string]any{"name": "pdu-off", "enabled": true})
+	f.c.do(f.owner, http.MethodPatch, mine, map[string]any{"enabled": true, "turn_off_original": true, "include_open_alarms": true, "preview": alone.Preview}, http.StatusConflict)
+	if r, o := read(mine), read(original); r.Enabled || !o.Enabled {
+		t.Fatalf("a refused change left the copy %v and the original %v", r.Enabled, o.Enabled)
+	}
+	f.c.do(f.owner, http.MethodPatch, mine, map[string]any{"enabled": true, "turn_off_original": true, "include_open_alarms": true, "preview": both.Preview}, http.StatusOK)
+	if r, o := read(mine), read(original); !r.Enabled || o.Enabled {
+		t.Fatalf("after the switch the copy is %v and the original %v", r.Enabled, o.Enabled)
+	}
+	if w, raw := f.correlation(f.owner, "codec-1", child); !w.Caused || w.Cause == nil || w.Cause.Rule != "pdu-off" || w.RootAlarm == nil || w.RootAlarm.ID != root {
+		t.Errorf("the codec says %s, want it under the strip by the copy", raw)
+	}
+	// A preview of a rule not saved yet can say the same of the original.
+	delete(body, "name")
+	body["turn_off_original"], body["time_limit"] = true, "1h"
+	f.c.do(f.owner, http.MethodPost, rules+":preview", body, http.StatusOK)
+}
+
+// A rule that is not saved yet gets the newest id once it is, so it loses a tie to
+// every saved rule. Its preview must say the same, or it promises a change that
+// saving the rule and turning it on does not make.
+func TestAnUnsavedRulesPreviewMatchesTheSavedRules(t *testing.T) {
+	t.Parallel()
+	f := newDependencyE2E(t)
+	f.c.do(f.owner, http.MethodPost, "/relationships", connectBody("power-cord", "pdu-1", "3", "codec-1"), http.StatusCreated)
+	f.stopAnswering("pdu-1", "pdu unreachable")
+	f.stopAnswering("codec-1", "codec unreachable")
+	// Off for new alarms only: the open codec alarm still goes by the shipped rule.
+	f.c.do(f.owner, http.MethodPatch, "/correlation-rules/builtin/upstream-power-lost", map[string]any{"enabled": false}, http.StatusOK)
+
+	body := map[string]any{"event": []any{map[string]any{"sample_key": "endpoint-reachable"}}, "related_event": []any{map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"}},
+		"relationship": map[string]any{"side": "upstream", "protocols": []string{"ac_power"}}, "time_limit": "10m", "type": "caused_by"}
+	preview := func(body map[string]any) previewWire {
+		t.Helper()
+		var w previewWire
+		if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/correlation-rules:preview", body, http.StatusOK), &w); err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	draft := preview(body)
+	body["name"] = "a-feed"
+	f.c.do(f.owner, http.MethodPost, "/correlation-rules", body, http.StatusCreated)
+	saved := preview(map[string]any{"name": "a-feed", "enabled": true})
+	if d, s := draft.OpenAlarms.Relinked, saved.OpenAlarms.Relinked; d != s {
+		t.Errorf("the draft previewed %d alarms relinked and the saved rule %d", d, s)
+	}
+}
+
+// Two alarms of one event rule on one component read alike, so a preview says
+// what each is about, as the alarm list does.
+func TestAPreviewNamesWhatEachAlarmIsAbout(t *testing.T) {
+	t.Parallel()
+	f := newDependencyE2E(t)
+	f.c.do(f.owner, http.MethodPost, "/relationships", connectBody("power-cord", "pdu-1", "3", "codec-1"), http.StatusCreated)
+	f.stopAnswering("pdu-1", "pdu unreachable")
+	f.stopAnswering("codec-1", "codec unreachable")
+	var alarms struct {
+		Alarms []struct{ Instance string } `json:"alarms"`
+	}
+	if err := json.Unmarshal(f.c.do(f.owner, http.MethodGet, "/components/codec-1/alarms", nil, http.StatusOK), &alarms); err != nil {
+		t.Fatal(err)
+	}
+	if len(alarms.Alarms) != 1 || alarms.Alarms[0].Instance == "" {
+		t.Fatalf("the codec's alarms = %+v, want one with an instance", alarms.Alarms)
+	}
+	var w struct {
+		OpenAlarms struct {
+			Alarms []struct{ Instance string } `json:"alarms"`
+		} `json:"open_alarms"`
+	}
+	raw := f.c.do(f.owner, http.MethodPost, "/correlation-rules:preview", map[string]any{"name": "upstream-power-lost", "enabled": false}, http.StatusOK)
+	if err := json.Unmarshal(raw, &w); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.OpenAlarms.Alarms) != 1 || w.OpenAlarms.Alarms[0].Instance != alarms.Alarms[0].Instance {
+		t.Errorf("the preview = %s, want the codec's alarm with instance %q", raw, alarms.Alarms[0].Instance)
 	}
 }

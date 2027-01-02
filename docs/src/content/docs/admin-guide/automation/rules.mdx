@@ -664,15 +664,55 @@ so the alarms are grouped and whoever can open the cause is told once
 ([a parent's outage explains its dependents' alarms](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
 One list serves the whole platform. Some rules ship
 ([what each one says](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)),
-and you can switch each off:
+and you can switch each off.
+
+**Catalog, under Actions: Correlation rules** (with `rule:read`) lists them. A row reads as a sentence:
+**If this happens**, the **Type**, **Then** and the **Relationship**.
+
+### Write a rule in the console
+
+1. Press **New correlation rule** and pick a type:
+   - **Causes:** one alarm, and the rest roll up under it. People who can open it get one message.
+   - **Related to:** each event shows the other, and each sends its own message.
+2. Under **If this happens**, pick the event that sets it off. Add more if any one of them should count.
+3. Under **Under these conditions**, pick the **Relationship**, such as **Power**, and how long
+   **Within**. **Expression, optional** narrows the rule ([more below](#narrow-a-rule-with-an-expression)).
+4. Under **Then any of these roll up under it**, pick the events that follow. For **Related to** the
+   heading is **Then any of these are related**.
+5. Read the **Preview**, then press **Create and turn on** or **Create, keep off**.
+
+The **Preview** starts with a picture that says the rule back as you build it. When open alarms already fit,
+it draws them.
+
+The preview updates as you work and changes nothing. It lists alarms, so it needs `alarm:read`. Under the picture it counts the open alarms that would roll up and says
+when there are none, and why. **Show names** lists them, with the endpoint or port of each. To apply
+the rule to them too, tick the box under the count. It says how many it includes. Left unticked, the
+rule is for new alarms. A **Related to** rule has no preview. If the events you picked can never match, the form says
+**This rule would never match.**
+
+The rule names itself from what you picked. **Edit name** changes it.
+
+**A switch shows what it would do first.** Turning a rule on or off, saving a change and deleting a rule
+each open a preview, and nothing changes until you confirm there. The change is for new alarms. Tick
+**Include the open alarms** to apply it to the ones already open. The preview lists the alarms that would
+move, each with what it is about. It names who is notified only for an alarm that would come apart.
+
+A shipped rule is read-only. **Copy** starts your own rule from it. When you turn the copy on, **Turn off
+... too** is ticked, so the original and the copy change in one step. Someone who can read rules but not
+write them sees the list and no controls.
+
+The same work from the CLI:
 
 ```bash
 omniglass correlation-rule list
 omniglass correlation-rule update builtin/upstream-power-lost --enabled=false
 ```
 
-A shipped rule takes no other change. To change what one says, switch it off and create your own copy with
-the change. To add a rule, name the events by the value they read, what the connection between the two components carries, and the longest time between the events:
+A shipped rule takes no other change. To change what one says, create your own copy with the change.
+`--copy-of upstream-power-lost` on the create records which rule it came from, and `--turn-off-original`
+on the update that switches your copy on switches the original off with it. To add a rule from the CLI,
+name the events by the value they read, what the connection between the two components carries, and the
+longest time between the events:
 
 ```bash
 omniglass correlation-rule create --name network-lost --label "Network lost" \
@@ -737,6 +777,10 @@ omniglass correlation-rule create --name link-lost-after-firmware \
 omniglass correlation-rule update link-lost-after-firmware --enabled
 ```
 
+In the console, pick **Related to** as the type in **New correlation rule**. Each side is then an alarm or
+an event type, and **Relationship** also offers **Same system**. A **Related to** switch asks you to confirm
+and lists no links, since links are not previewed.
+
 Only a `related_to` rule can do two things. It can name an event by its type, with `event_type`, so an event
 that opened no alarm can be linked. And it can leave out `--relationship`, which means the same system. The same
 component counts. To ask for a connection instead, name one as a `caused_by` rule does. A `caused_by` rule that
@@ -744,7 +788,9 @@ tries either is refused, because grouping on a looser match could hide a real fa
 
 `when` works here too. For a side named by `event_type` it can read the component's type and product, not values.
 
-Read an alarm or an event to see what it is related to:
+An alarm's side panel lists **Related events**, apart from its cause. So does an event on the **Timeline** of a
+component or a system, once you click its mark. Each names the rule that linked the two, with a link to it. An end you may not open shows only as "an event on" its component or system, with no link. The CLI reads the
+same:
 
 ```bash
 omniglass component alarm list display-1
@@ -855,13 +901,16 @@ omniglass correlation-rule update battery-ran-out --enabled=false
 
 That is for new alarms. To let go of the alarms it has already grouped, include the open alarms too.
 
-To learn why an alarm was grouped, or why not, ask for its
-correlation: `omniglass component alarm correlation display-1 <alarm-id>`.
+To learn why an alarm was grouped, open it. **Caused by** names the alarm and the rule. An open alarm that
+stands alone has **Not grouped**, which lists each rule about its event and the first thing that did not
+fit. From the CLI: `omniglass component alarm correlation display-1 <alarm-id>`.
+
+An event rule's page lists the correlation rules that name the value it reads.
 
 ## Limits today
 
+- **Power groups by AC power only for now.** A rule over **Power** lists PoE too, but does not group anything by it. A device a switch powers is matched over its network link. Tracked in [#4613](https://github.com/hyperscaleav/omniglass/issues/4613).
 - **A preview does not list the links a `related_to` rule would make.** Switch the rule on to see them. Tracked in [#4579](https://github.com/hyperscaleav/omniglass/issues/4579).
-- **Correlation rules are written outside the console.** There is no page for them, so use the CLI or the API. Tracked in [#3759](https://github.com/hyperscaleav/omniglass/issues/3759).
 - **A correlation rule's preview lists component alarms only.** A system's own alarm follows the alarms of its members, so it can move too, and the preview does not list it. Tracked in [#4480](https://github.com/hyperscaleav/omniglass/issues/4480).
 - **A preview cannot see a host link that was removed.** Host links keep no history, so an alarm that cleared before the link went may read as standing alone. The preview says when a rule uses them. Tracked in [#3635](https://github.com/hyperscaleav/omniglass/issues/3635).
 - **Trend rules are written outside the console.** The console drawer does not edit a sample window, so a trend rule is written from the CLI or the API. Tracked in [#2315](https://github.com/hyperscaleav/omniglass/issues/2315).

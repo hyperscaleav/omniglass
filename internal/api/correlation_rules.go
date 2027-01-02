@@ -103,6 +103,7 @@ type correlationRuleBody struct {
 	TimeLimit    string                      `json:"time_limit" doc:"The longest time allowed between the two events, such as 10m0s"`
 	When         string                      `json:"when,omitempty" doc:"An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value[\"battery-charge\"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits"`
 	Type         string                      `json:"type" doc:"What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification"`
+	CopyOf       string                      `json:"copy_of,omitempty" doc:"The rule that ships with Omniglass that this one was copied from, by name; absent for a rule written from nothing"`
 	Enabled      bool                        `json:"enabled" doc:"Whether the rule is on. A change to it is for the alarms that open after it, unless its writer chose to include the open ones"`
 	Namespace    string                      `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official     bool                        `json:"official" doc:"Shipped with Omniglass by the boot seed: only its enabled switch is the operator's, and it cannot be deleted"`
@@ -122,7 +123,7 @@ func toCorrelationRuleBody(r *storage.CorrelationRule) correlationRuleBody {
 	return correlationRuleBody{ID: r.ID, Name: r.Name, Label: r.Label, Description: r.Description,
 		Event: event, RelatedEvent: related,
 		Relationship: correlationRelationshipBody{Side: r.Relationship.Side, Protocols: r.Relationship.Protocols},
-		TimeLimit:    r.TimeLimit.String(), When: r.When, Type: r.Type, Enabled: r.Enabled, Official: r.Official, Namespace: catalogNamespaceOf(r.Official),
+		TimeLimit:    r.TimeLimit.String(), When: r.When, Type: r.Type, CopyOf: r.CopyOf, Enabled: r.Enabled, Official: r.Official, Namespace: catalogNamespaceOf(r.Official),
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 }
 
@@ -149,6 +150,7 @@ type createCorrelationRuleInput struct {
 		Relationship correlationRelationshipBody `json:"relationship,omitempty" required:"false" doc:"What joins the two events' components. A related_to rule may leave it out, which is side same_system"`
 		TimeLimit    string                      `json:"time_limit" minLength:"1" doc:"The longest time allowed between the two events, from 1m to 168h, such as 10m. An event may also be noticed up to five minutes before its cause, and never more than this"`
 		Type         string                      `json:"type" minLength:"1" doc:"What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification"`
+		CopyOf       string                      `json:"copy_of,omitempty" required:"false" doc:"The rule that ships with Omniglass that this one is copied from, by name. It is what turn_off_original switches off"`
 		Enabled      bool                        `json:"enabled,omitempty" required:"false" doc:"Leave it out: a new rule starts off, and true is a 422. Preview it, then switch it on with an update"`
 		When         string                      `json:"when,omitempty" required:"false" doc:"An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value[\"battery-charge\"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits"`
 	}
@@ -166,10 +168,12 @@ type CorrelationRuleChanges struct {
 	Type         *string                      `json:"type,omitempty" required:"false" doc:"What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification"`
 	Enabled      *bool                        `json:"enabled,omitempty" required:"false" doc:"Whether the rule is on"`
 	When         *string                      `json:"when,omitempty" required:"false" doc:"The expression that narrows what the other fields picked (empty clears it)"`
+	// TurnOffOriginal is no field of the rule: it is the second half of switching a copy on.
+	TurnOffOriginal bool `json:"turn_off_original,omitempty" required:"false" doc:"Also switch off the shipped rule this one was copied from (copy_of), in the same write, so that both are never on or off by a failure between two. It goes with a change that leaves this rule on, on a rule that is a copy (a 422 otherwise)"`
 }
 
 func (b CorrelationRuleChanges) patch() (storage.CorrelationRulePatch, error) {
-	patch := storage.CorrelationRulePatch{Label: b.Label, Description: b.Description, When: b.When, Type: b.Type, Enabled: b.Enabled,
+	patch := storage.CorrelationRulePatch{Label: b.Label, Description: b.Description, When: b.When, Type: b.Type, Enabled: b.Enabled, TurnOffOriginal: b.TurnOffOriginal,
 		Event: eventSpecs(b.Event), Related: relatedSpecs(b.RelatedEvent)}
 	if b.Relationship != nil {
 		patch.Relationship = new(b.Relationship.spec())
@@ -265,7 +269,7 @@ func registerCorrelationRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		r, err := gw.CreateCorrelationRule(ctx, actorID(ctx), storage.CorrelationRuleSpec{
 			Name: in.Body.Name, Label: in.Body.Label, Description: in.Body.Description,
 			Event: eventSpecs(in.Body.Event), Related: relatedSpecs(in.Body.RelatedEvent), Relationship: in.Body.Relationship.spec(),
-			TimeLimit: limit, When: in.Body.When, Type: in.Body.Type, Enabled: in.Body.Enabled,
+			TimeLimit: limit, When: in.Body.When, Type: in.Body.Type, Enabled: in.Body.Enabled, CopyOf: in.Body.CopyOf,
 		}, a.scopeFor(ctx, "rule", "create"), a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, mapCorrelationRuleErr(err)

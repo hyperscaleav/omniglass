@@ -67,7 +67,8 @@
       "relationship": {
         "side": "upstream",
         "protocols": [
-          "ac_power"
+          "ac_power",
+          "poe"
         ]
       },
       "time_limit": "10m",

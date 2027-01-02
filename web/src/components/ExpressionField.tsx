@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createSignal, createUniqueId, onCleanup, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import InfoTip from "./InfoTip";
+import { Check, X } from "./icons";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import { caretOf, validateExpression, type ExpressionBinding, type ExpressionCheck, type ValidateExpression } from "../lib/expressions";
@@ -61,6 +62,12 @@ export default function ExpressionField(p: {
   starters?: { label: string; text: string; cursor: number; title: string }[];
   // Bind a name the expression uses that nothing binds.
   onBind?: (name: string) => void;
+  // Offer what can be added in the field itself, as it is clicked into or
+  // tabbed into empty, and list nothing under it (#3759, #4590).
+  offer?: boolean;
+  // With offer, how much longer than a check a failed one waits to show, so
+  // nothing turns red while someone is still typing (ms).
+  settle?: number;
 }): JSX.Element {
   const [check, setCheck] = createSignal<ExpressionCheck | null>(null);
   const [failed, setFailed] = createSignal<string | null>(null);
@@ -77,6 +84,7 @@ export default function ExpressionField(p: {
   let vocabTimer: ReturnType<typeof setTimeout> | undefined;
   let seq = 0;
   let vocabSeq = 0;
+  let settling: ReturnType<typeof setTimeout> | undefined;
   // The source the current check answered, so its faults are placed in that
   // text and not in whatever has been typed since.
   let checked = "";
@@ -120,7 +128,10 @@ export default function ExpressionField(p: {
     () => [p.value, p.sampleKey, JSON.stringify(p.inputs ?? null), p.tier, p.site] as const,
     ([source, key]) => {
       clearTimeout(timer);
+      clearTimeout(settling);
       const n = ++seq;
+      // A fault on show is about text that has since changed.
+      if (p.offer && untrack(check)?.ok === false) setCheck(null);
       if ((!key && !p.keyless) || !source.trim()) {
         setCheck(null);
         setFailed(null);
@@ -132,10 +143,18 @@ export default function ExpressionField(p: {
         try {
           const r = await validateExpression(request(source, key));
           if (n !== seq) return;
-          setFailed(null);
-          checked = source;
-          setCheck(r);
-          verdict(r.ok);
+          const show = () => {
+            setFailed(null);
+            checked = source;
+            setCheck(r);
+            verdict(r.ok);
+          };
+          if (r.ok || !p.offer) {
+            show();
+            return;
+          }
+          setCheck(null);
+          settling = setTimeout(show, p.settle ?? 900);
         } catch (e) {
           if (n !== seq) return;
           setCheck(null);
@@ -155,6 +174,7 @@ export default function ExpressionField(p: {
     },
   );
   onCleanup(() => {
+    clearTimeout(settling);
     clearTimeout(timer);
     clearTimeout(vocabTimer);
     // An answer in flight when the field goes is no one's: bumping the
@@ -163,10 +183,13 @@ export default function ExpressionField(p: {
     vocabSeq++;
   });
 
-  const diagnostics = () => check()?.diagnostics ?? [];
+  // A condition that compiles and answers with something else: the server
+  // refuses it in the compiler's words, which the second check says instead.
+  const returns = () => (p.offer ? (check()?.diagnostics ?? []).map((d) => NOT_BOOL.exec(d.message)?.[1]).find(Boolean) : undefined);
+  const diagnostics = () => (check()?.diagnostics ?? []).filter((d) => !(returns() && NOT_BOOL.test(d.message)));
   // Only an error refuses the source; a warning or a hint rides along with
   // one that compiles, so it never marks the field invalid.
-  const refused = () => diagnostics().some((d) => d.severity === "error");
+  const refused = () => (check()?.diagnostics ?? []).some((d) => d.severity === "error");
 
   const host = (
     <div
@@ -206,6 +229,7 @@ export default function ExpressionField(p: {
             if (text !== p.value) p.onInput(text);
           },
           bindingCard,
+          offers: () => !!p.offer,
         }),
       );
       label?.addEventListener("click", focusEditor);
@@ -221,6 +245,8 @@ export default function ExpressionField(p: {
   createEffect(() => [editor(), p.value] as const, ([ed, value]) => { ed?.setDoc(value); });
   createEffect(() => [editor(), aria()] as const, ([ed, label]) => { ed?.setAria(label); });
   createEffect(() => p.placeholder ?? "", (ph) => { editor()?.setPlaceholder(ph); }, { defer: true });
+  // The words may land after the field already has the focus.
+  createEffect(() => [editor(), vocab()] as const, ([ed, v]) => { if (v) ed?.offer(); });
   // Each answer's faults underlined in the source it answered.
   createEffect(() => [editor(), diagnostics()] as const, ([ed, ds]) => {
     ed?.setDiagnostics(checked, ds, p.onBind);
@@ -256,6 +282,16 @@ export default function ExpressionField(p: {
           <span class="text-[11px] text-faint">{p.needsKey ?? "Choose what the rule reads to check this expression."}</span>
         </Show>
         <Show when={failed()}>{(m) => <span class="text-[11px] text-error">{m()}</span>}</Show>
+        <Show when={p.offer && check()}>
+          <ul aria-label="Checks" class="flex flex-col gap-0.5 text-[12px]" data-testid={check()!.ok ? "expression-ok" : "expression-checks"}>
+            <Condition state={check()!.ok || returns() ? "passed" : "failed"}>{check()!.ok || returns() ? "It compiles" : "It does not compile"}</Condition>
+            <Condition state={check()!.ok ? "passed" : returns() ? "failed" : "waiting"}>
+              <Show when={returns()} fallback={check()!.ok ? "It returns true or false" : "It returns true or false, not checked yet"}>
+                It does not return true or false. It returns {kindWord(returns()!)}: compare it with something, using == or {">"}.
+              </Show>
+            </Condition>
+          </ul>
+        </Show>
         <For each={diagnostics()}>
           {(d) => {
             const at = caretOf(checked, d.line, d.column);
@@ -280,7 +316,7 @@ export default function ExpressionField(p: {
                       <span class="font-semibold">{SEVERITY_WORD[d.severity]}: </span>
                     </Show>
                     {d.line > 0 ? `Line ${d.line}, column ${d.column}: ` : ""}
-                    {d.message}
+                    {p.offer ? plainly(d.message) : d.message}
                   </span>
                   <Show when={d.code}>
                     <Tooltip as="a" class="link font-data text-[11px] text-muted" href={diagnosticHref(d.code!)} target="_blank" rel="noreferrer"
@@ -306,11 +342,11 @@ export default function ExpressionField(p: {
             );
           }}
         </For>
-        <Show when={check()?.ok}>
+        <Show when={!p.offer && check()?.ok}>
           <span class="text-[11px] text-success" data-testid="expression-ok">Compiles; yields {check()!.result_type}.</span>
         </Show>
       </div>
-      <Show when={vocab()}>
+      <Show when={!p.offer && vocab()}>
         {(c) => (
           <div class="flex flex-col gap-1.5 rounded border border-base-300 px-2 py-1.5">
             <Eyebrow
@@ -338,6 +374,34 @@ export default function ExpressionField(p: {
         )}
       </Show>
     </>
+  );
+}
+
+const NOT_BOOL = /^expected bool, but got (\S+)$/;
+const kindWord = (got: string) => (got === "string" ? "text" : /^(u?int|float)/.test(got) ? "a number" : got);
+
+// The compiler's words for the two mistakes a person makes most, which name
+// its own tokens and types, said as what is wrong.
+const plainly = (message: string) => {
+  if (message === "unexpected token EOF") return "Something is missing at the end.";
+  const field = / has no field (\S+)$/.exec(message);
+  return field && message.startsWith("type ") ? `There is no field called ${field[1]}.` : message;
+};
+
+// One condition an expression has to meet, marked by shape and words as much
+// as by colour.
+function Condition(p: { state: "passed" | "failed" | "waiting"; children: JSX.Element }): JSX.Element {
+  return (
+    <li class={["flex items-start gap-1.5", { "text-success": p.state === "passed", "text-error": p.state === "failed", "text-faint": p.state === "waiting" }]}>
+      <span aria-hidden="true" class="mt-0.5 flex h-3.5 w-3.5 flex-none items-center justify-center">
+        <Show when={p.state !== "waiting"} fallback="–">
+          <Show when={p.state === "passed"} fallback={<X size={13} />}>
+            <Check size={13} />
+          </Show>
+        </Show>
+      </span>
+      <span>{p.children}</span>
+    </li>
   );
 }
 

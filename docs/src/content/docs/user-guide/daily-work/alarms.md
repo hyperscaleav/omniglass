@@ -198,7 +198,8 @@ pages once, and the caused alarm's timeline shows your notification as **held ba
 sent. If you cannot open the cause, you still hear about your own component or system, and the message ends
 with **Caused by** and the cause's name
 ([who is told](/concepts/health-and-alarms/alarms-actions/#who-is-told-about-a-caused-alarm)). Its side panel
-says what **caused** it, with a link to the component. If you may not open that component, it names it
+says what **caused** it, with a link to the component and the
+[correlation rule](/admin-guide/automation/rules/#correlation-rules) it went through. If you may not open that component, it names it
 as plain text, by its label (its name when it has none), with no link: you see what is hurting your system without seeing
 the rest of that component. An alarm whose cause is not on the page (filtered out, or past
 the lines loaded) is listed after the rest.
@@ -219,6 +220,13 @@ follows what the components are [connected to](/user-guide/basics/fleet/) or run
 - A component stops answering because of something else, such as a power strip that lost power, so the switch
   port it is plugged into goes dark.
 - A component stops answering, so what it sends a picture or sound to has no signal. A control link does not count.
+
+To learn why an open alarm was not grouped, open it and then **Not grouped**. Each rule about its event
+says the first thing that did not fit.
+
+Some events belong together without one causing the other. An alarm that a **Related to** rule linked lists
+them under **Related events**, apart from **Caused by**. Nothing is grouped or held back, and both alarms still notify. Where you cannot open the other
+end, you see only "an event on" its component or system.
 
 Every other alarm keeps its own line and is sent as usual. A worn lamp on a display behind a dead switch is
 still a worn lamp, and you are told. So is an alarm that opened more than five minutes before the outage: it was

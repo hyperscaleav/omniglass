@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, waitFor, screen, flush } from "../testing/render";
+import { render, waitFor, screen, flush, fireEvent } from "../testing/render";
 import { createSignal } from "solid-js";
 import { EditorView } from "@codemirror/view";
 import { currentCompletions, startCompletion } from "@codemirror/autocomplete";
@@ -24,7 +24,15 @@ function answer(source: string) {
   const bad = source.includes("humidity");
   const sum = source.startsWith("sum(");
   const decimal = source.includes("== 1.5");
-  const diagnostics = bad
+  // An expression that compiles to something other than true or false.
+  const other = /^"|^1 \+ 2$/.test(source) ? (source.startsWith('"') ? "string" : "int") : "";
+  // Two refusals whose compiler words say nothing to a reader.
+  const raw = source.endsWith("<") ? "unexpected token EOF" : source === "event.nope" ? 'type struct { Type string "expr:\\"type\\"" } has no field nope' : "";
+  const diagnostics = raw
+    ? [{ line: 1, column: 1, phase: "type", severity: "error", message: raw }]
+    : other
+    ? [{ line: 1, column: 1, phase: "type", severity: "error", message: `expected bool, but got ${other}` }]
+    : bad
     ? [{ line: 2, column: 3, phase: "type", severity: "error", message: "unknown name humidity", unbound: "humidity" }]
     : sum
       ? [{ line: 1, column: 1, phase: "type", severity: "error", code: "sum-of-bools", message: "sum adds numbers; to count matches use count(...)",
@@ -33,7 +41,7 @@ function answer(source: string) {
         ? [{ line: 1, column: 7, phase: "lint", severity: "warning", code: "float-equality", message: "a measured number seldom equals 1.5 exactly" }]
         : [];
   return {
-    ok: !bad && !sum, site: "criteria", value_type: "number", result_type: "bool", diagnostics,
+    ok: !bad && !sum && !other && !raw, site: "criteria", value_type: "number", result_type: "bool", diagnostics,
     bindings, builtins: ["abs", "len"], budget: { iterations: 10000, memory: 10000, deadline: "5ms" },
   };
 }
@@ -372,5 +380,95 @@ describe("ExpressionField's verdict", () => {
     const link = await screen.findByRole("link", { name: "sum-of-bools" });
     expect(link.getAttribute("href")).toBe("https://docs.omniglass.hyperscaleav.com/concepts/rules/expressions/#diagnostic-sum-of-bools");
     expect(link.getAttribute("target")).toBe("_blank");
+  });
+
+  describe("offering what can be added", () => {
+    const editor = () => screen.findByRole("textbox", { name: "Fires when" });
+    const offered = (ed: HTMLElement) => currentCompletions(EditorView.findFromDOM(ed)!.state).map((c) => c.label);
+
+    it("lists nothing under the field", async () => {
+      const { calls } = mount("value > 40", "temperature-c", false, { offer: true });
+      await waitFor(() => expect(calls.length).toBeGreaterThan(1));
+      await screen.findByTestId("expression-ok");
+      expect(screen.queryByTestId("expression-bindings")).toBeNull();
+      expect(screen.queryByTestId("expression-builtins")).toBeNull();
+    });
+
+    it("offers the names on a click or a focus in the empty field", async () => {
+      mount("", "temperature-c", false, { offer: true });
+      const ed = await editor();
+      ed.focus();
+      fireEvent.click(ed);
+      await waitFor(() => expect(offered(ed)).toContain("component.name"));
+      expect(offered(ed)).toContain("len");
+    });
+
+    it("offers nothing unasked on a field already written, nor where it isn't switched on", async () => {
+      mount("value > 40", "temperature-c", false, { offer: true });
+      const ed = await editor();
+      ed.focus();
+      fireEvent.click(ed);
+      await new Promise((r) => setTimeout(r, 150));
+      expect(offered(ed)).toEqual([]);
+    });
+  });
+
+  describe("while someone is typing", () => {
+    it("holds a failed check back until a pause, and drops it at the next keystroke", async () => {
+      // A pause no run outlasts while the fault must stay hidden, then a short one.
+      const held = 61_000;
+      let pause = held;
+      const timers = vi.spyOn(globalThis, "setTimeout");
+      const { setV, checks } = mount("value > 40", "temperature-c", false, { offer: true, get settle() { return pause; } });
+      await screen.findByTestId("expression-ok");
+      setV("value <");
+      // The answer is in once the field has booked the pause to show it after.
+      await waitFor(() => expect(timers).toHaveBeenCalledWith(expect.any(Function), held));
+      flush();
+      expect(document.body.textContent).not.toContain("does not compile");
+      expect(checks.at(-1)).toBeUndefined();
+      pause = 20;
+      setV("value < <");
+      await waitFor(() => expect(document.body.textContent).toContain("It does not compile"));
+      expect(checks.at(-1)).toBe(false);
+      setV("value < <<");
+      flush();
+      expect(document.body.textContent).not.toContain("does not compile");
+    });
+
+    it("shows a passing check at once", async () => {
+      mount("value > 40", "temperature-c", false, { offer: true, settle: 60_000 });
+      await screen.findByTestId("expression-ok");
+    });
+  });
+
+  describe("the two checks of a condition", () => {
+    const said = async () => (await screen.findByRole("list", { name: "Checks" })).textContent;
+    const checked = (source: string) => mount(source, "temperature-c", false, { offer: true, settle: 20 });
+
+    it("passes both", async () => {
+      checked("value > 40");
+      await waitFor(async () => expect(await said()).toBe("It compilesIt returns true or false"));
+      expect(screen.queryByText(/yields/)).toBeNull();
+    });
+
+    it("fails the first, says what to fix, and does not judge the second", async () => {
+      checked("humidity > 1");
+      await waitFor(async () => expect(await said()).toBe("It does not compile–It returns true or false, not checked yet"));
+      expect(screen.getByTestId("expression-diagnostic").textContent).toContain("unknown name humidity");
+    });
+
+    it.each([["value <", "Something is missing at the end."], ["event.nope", "There is no field called nope."]])("says %s in plain words", async (source, words) => {
+      checked(source);
+      await waitFor(() => expect(screen.getByTestId("expression-diagnostic").textContent).toContain(words));
+      expect(screen.getByTestId("expression-diagnostic").textContent).not.toMatch(/EOF|struct/);
+    });
+
+    it.each([['"a"', "text"], ["1 + 2", "a number"]])("fails the second for %s, and says what to fix", async (source, kind) => {
+      checked(source);
+      await waitFor(async () => expect(await said()).toBe(`It compilesIt does not return true or false. It returns ${kind}: compare it with something, using == or >.`));
+      // The compiler's own words would say it twice.
+      expect(screen.queryByTestId("expression-diagnostic")).toBeNull();
+    });
   });
 });

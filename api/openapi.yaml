@@ -4196,6 +4196,9 @@ components:
         from:
           $ref: "#/components/schemas/CorrelationEndBody"
           description: The root it is under now; absent when it stands alone
+        instance:
+          description: What the alarm is about within its component, such as the endpoint that stopped answering; absent when its rule names none
+          type: string
         message:
           type: string
         pair:
@@ -4206,6 +4209,9 @@ components:
           type: string
         severity:
           type: string
+        through:
+          $ref: "#/components/schemas/CorrelationThroughBody"
+          description: "The other rule that links it, when the one previewed does not: a change can move an alarm it never names, by giving a cause to one another rule reads"
         to:
           $ref: "#/components/schemas/CorrelationEndBody"
           description: The root it goes under; absent when it comes to stand alone
@@ -4337,6 +4343,9 @@ components:
           format: uri
           readOnly: true
           type: string
+        copy_of:
+          description: The rule that ships with Omniglass that this one was copied from, by name; absent for a rule written from nothing
+          type: string
         created_at:
           format: date-time
           type: string
@@ -4398,6 +4407,22 @@ components:
         - official
         - created_at
         - updated_at
+      type: object
+    CorrelationThroughBody:
+      additionalProperties: false
+      properties:
+        cause:
+          $ref: "#/components/schemas/CorrelationEndBody"
+          description: The alarm that rule has as the direct cause
+        rule:
+          description: The other rule, by name
+          type: string
+        rule_label:
+          description: Its label
+          type: string
+      required:
+        - rule
+        - cause
       type: object
     CorrelationToldBody:
       additionalProperties: false
@@ -4824,6 +4849,9 @@ components:
             - /api/v1/schemas/CreateCorrelationRuleInputBody.json
           format: uri
           readOnly: true
+          type: string
+        copy_of:
+          description: The rule that ships with Omniglass that this one is copied from, by name. It is what turn_off_original switches off
           type: string
         description:
           description: What it says happened, and why
@@ -14639,6 +14667,9 @@ components:
           format: uri
           readOnly: true
           type: string
+        copy_of:
+          description: For a new rule, the shipped rule it is copied from, by name, so that turn_off_original can be previewed before it is saved
+          type: string
         delete:
           description: Preview deleting the saved rule
           type: boolean
@@ -14672,6 +14703,9 @@ components:
         time_limit:
           description: The longest time allowed between the two events, from 1m to 168h, such as 10m
           type: string
+        turn_off_original:
+          description: Also switch off the shipped rule this one was copied from (copy_of), in the same write, so that both are never on or off by a failure between two. It goes with a change that leaves this rule on, on a rule that is a copy (a 422 otherwise)
+          type: boolean
         type:
           description: "What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification"
           type: string
@@ -16252,6 +16286,9 @@ components:
         rule_id:
           description: The rule's uuid; the rule may since have been changed or deleted
           type: string
+        rule_label:
+          description: The rule's label as it is now, its name when it has none; absent once the rule is deleted
+          type: string
         severity:
           description: That alarm's severity level
           type: string
@@ -16303,7 +16340,7 @@ components:
       type: object
     RelationshipBody:
       additionalProperties: false
-      description: How two things in the fleet are joined, such as a UCC platform that manages a system.
+      description: How two things in the fleet are joined, such as a PDU that powers a display, or a platform that manages a codec.
       properties:
         $schema:
           description: A URL to the JSON Schema for this object.
@@ -22159,6 +22196,9 @@ components:
         time_limit:
           description: The longest time allowed between the two events, from 1m to 168h, such as 10m
           type: string
+        turn_off_original:
+          description: Also switch off the shipped rule this one was copied from (copy_of), in the same write, so that both are never on or off by a failure between two. It goes with a change that leaves this rule on, on a rule that is a copy (a 422 otherwise)
+          type: boolean
         type:
           description: "What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification"
           type: string

@@ -97,49 +97,70 @@
       "label": "AC power",
       "fact": "power",
       "fact_key": "outlet-state",
-      "takes_down": "power"
+      "takes_down": "power",
+      "source": "a power source",
+      "reaches": "a device it powers",
+      "plugged_into": "the outlet it is plugged into"
     },
     {
       "name": "audio",
       "label": "Audio",
       "fact": "",
       "fact_key": "",
-      "takes_down": ""
+      "takes_down": "",
+      "source": "an audio source",
+      "reaches": "a device it sends audio to",
+      "plugged_into": ""
     },
     {
       "name": "host",
       "label": "Host",
       "fact": "",
       "fact_key": "",
-      "takes_down": "reboot"
+      "takes_down": "reboot",
+      "source": "a host",
+      "reaches": "a device running on it",
+      "plugged_into": ""
     },
     {
       "name": "network",
       "label": "Network",
       "fact": "link",
       "fact_key": "link-state",
-      "takes_down": ""
+      "takes_down": "",
+      "source": "a network device",
+      "reaches": "a device on its network",
+      "plugged_into": "the switch port it is plugged into"
     },
     {
       "name": "poe",
       "label": "PoE",
       "fact": "power",
       "fact_key": "port-poe-power",
-      "takes_down": ""
+      "takes_down": "",
+      "source": "a PoE switch",
+      "reaches": "a device it powers over PoE",
+      "plugged_into": "the switch port that powers it"
     },
     {
       "name": "rs232_control",
       "label": "RS-232 control",
       "fact": "",
       "fact_key": "",
-      "takes_down": ""
+      "takes_down": "",
+      "source": "a controller",
+      "reaches": "a device it controls over RS-232",
+      "plugged_into": ""
     },
     {
       "name": "video",
       "label": "Video",
       "fact": "",
       "fact_key": "",
-      "takes_down": ""
+      "takes_down": "",
+      "source": "a video source",
+      "reaches": "a device it sends video to",
+      "plugged_into": ""
     }
   ],
   "media": [

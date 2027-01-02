@@ -96,6 +96,10 @@ type Protocol struct {
 	Fact      string `yaml:"fact" json:"fact"`
 	FactKey   string `yaml:"fact_key" json:"fact_key"`
 	TakesDown string `yaml:"takes_down" json:"takes_down"`
+	// The words for each end, which the console's forms read.
+	Source      string `yaml:"source" json:"source"`
+	Reaches     string `yaml:"reaches" json:"reaches"`
+	PluggedInto string `yaml:"plugged_into" json:"plugged_into"`
 }
 
 // Medium is what a connection is made of.

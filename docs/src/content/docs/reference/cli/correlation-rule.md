@@ -23,6 +23,7 @@ Adds a rule that says one event caused another, on a component joined to its own
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--copy-of` | string | (none) | The rule that ships with Omniglass that this one is copied from, by name. It is what turn_off_original switches off |
 | `--description` | string | (none) | What it says happened, and why |
 | `--enabled` | bool | `false` | Leave it out: a new rule starts off, and true is a 422. Preview it, then switch it on with an update |
 | `--event` | string | (none) | The events being explained: any one of them pairs with any one related_event. At least one; the order has no meaning (a JSON array) |
@@ -106,6 +107,7 @@ Shows what a change to a correlation rule would do, writing nothing: a saved rul
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--copy-of` | string | (none) | For a new rule, the shipped rule it is copied from, by name, so that turn_off_original can be previewed before it is saved |
 | `--delete` | bool | `false` | Preview deleting the saved rule |
 | `--description` | string | (none) | What it says happened, and why |
 | `--enabled` | bool | `false` | Whether the rule is on |
@@ -115,6 +117,7 @@ Shows what a change to a correlation rule would do, writing nothing: a saved rul
 | `--related-event` | string | (none) | The events that explain them (replaces the whole list) (a JSON array) |
 | `--relationship` | string | (none) | What joins the two events' components (replaces it) |
 | `--time-limit` | string | (none) | The longest time allowed between the two events, from 1m to 168h, such as 10m |
+| `--turn-off-original` | bool | `false` | Also switch off the shipped rule this one was copied from (copy_of), in the same write, so that both are never on or off by a failure between two. It goes with a change that leaves this rule on, on a rule that is a copy (a 422 otherwise) |
 | `--type` | string | (none) | What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification |
 | `--when` | string | (none) | The expression that narrows what the other fields picked (empty clears it) |
 
@@ -145,6 +148,7 @@ Patches a rule (an absent field is unchanged; event, related_event and relations
 | `--related-event` | string | (none) | The events that explain them (replaces the whole list) (a JSON array) |
 | `--relationship` | string | (none) | What joins the two events' components (replaces it) |
 | `--time-limit` | string | (none) | The longest time allowed between the two events, from 1m to 168h, such as 10m |
+| `--turn-off-original` | bool | `false` | Also switch off the shipped rule this one was copied from (copy_of), in the same write, so that both are never on or off by a failure between two. It goes with a change that leaves this rule on, on a rule that is a copy (a 422 otherwise) |
 | `--type` | string | (none) | What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification |
 | `--when` | string | (none) | The expression that narrows what the other fields picked (empty clears it) |
 

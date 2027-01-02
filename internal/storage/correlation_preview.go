@@ -51,6 +51,12 @@ type CorrelationRuleChange struct {
 // CorrelationEnd is an alarm another is grouped under, and its component.
 type CorrelationEnd struct{ AlarmID, ComponentID, ComponentName, ComponentLabel string }
 
+// CorrelationThrough is how a rule other than the one previewed links an alarm.
+type CorrelationThrough struct {
+	RuleName, RuleLabel string
+	Cause               CorrelationEnd
+}
+
 // CorrelationTold is one place an alarm's raise goes: a target, or a person when
 // Personal. A person the reader may not see is not named.
 type CorrelationTold struct {
@@ -72,15 +78,18 @@ const (
 // (queuePromotedTx), and AlreadyTold whether it has gone out to anyone.
 type CorrelationMove struct {
 	AlarmID, ComponentID, ComponentName, ComponentLabel string
-	Severity, Message                                   string
+	Severity, Message, Instance                         string
 	RaisedAt                                            time.Time
 	Change                                              string
 	From, To                                            *CorrelationEnd
 	// EventKey and RelatedKey are the pair a rule would link it by, "" when it
 	// comes to stand alone.
 	EventKey, RelatedKey string
-	Told                 []CorrelationTold
-	AlreadyTold          bool
+	// Through is the other rule that links it, and the alarm that rule has as its
+	// direct cause; nil where the rule previewed does, or it comes to stand alone.
+	Through     *CorrelationThrough
+	Told        []CorrelationTold
+	AlreadyTold bool
 }
 
 // CorrelationOutcome is what a change does to one set of alarms. Evaluated is how
@@ -111,8 +120,25 @@ type CorrelationRulePreview struct {
 	Failed           string
 }
 
-// newRuleID stands for a rule not saved yet.
-const newRuleID = "00000000-0000-0000-0000-000000000000"
+// ruleChange is one rule as a write finds it and as it leaves it: before nil for a
+// new rule, after nil for a deleted one.
+type ruleChange struct{ before, after *CorrelationRule }
+
+// withAll is the set as it would be once every change is made.
+func (s *ruleSet) withAll(ctx context.Context, q querier, changes []ruleChange) (*ruleSet, error) {
+	next := s
+	for _, c := range changes {
+		var err error
+		if next, err = next.with(ctx, q, c.before, c.after); err != nil {
+			return nil, err
+		}
+	}
+	return next, nil
+}
+
+// newRuleID stands for a rule not saved yet. It sorts after every saved id, as the
+// id the rule gets will, since the id settles a tie between two rules.
+const newRuleID = "ffffffff-ffff-ffff-ffff-ffffffffffff"
 
 // with is the set as it would be with the rule before replaced by after, nil for
 // gone, for every alarm.
@@ -232,9 +258,9 @@ type changeOutcome struct {
 	run   *whenRun
 }
 
-// openOutcome works out what replacing before with after does to the open alarms.
-func (p *PG) openOutcome(ctx context.Context, tx pgx.Tx, now *ruleSet, before, after *CorrelationRule, read scope.Set) (*changeOutcome, error) {
-	next, err := now.with(ctx, tx, before, after)
+// openOutcome works out what changes do to the open alarms.
+func (p *PG) openOutcome(ctx context.Context, tx pgx.Tx, now *ruleSet, changes []ruleChange, read scope.Set) (*changeOutcome, error) {
+	next, err := now.withAll(ctx, tx, changes)
 	if err != nil {
 		return nil, err
 	}
@@ -281,20 +307,22 @@ func rootsAdmitted(ctx context.Context, tx pgx.Tx, round correlate.Round, read s
 
 // mark names what a change does, so that an apply can tell it is still what the
 // person was shown: the rule as it would be, and every alarm it moves.
-func (o *changeOutcome) mark(after *CorrelationRule) (string, error) {
+func (o *changeOutcome) mark(changes []ruleChange) (string, error) {
 	type row struct{ Alarm, Root, Cause, Via, Protocol, Port, Event, Related string }
 	var rows []row
 	for _, id := range slices.Sorted(maps.Keys(o.move)) {
 		x := o.move[id]
 		rows = append(rows, row{id, x.Root, x.Alarm, x.Via, x.Protocol, x.Port, x.Event, x.Related})
 	}
-	var form any
-	if after != nil {
-		r := *after
-		r.ID, r.Label, r.Description, r.CreatedAt, r.UpdatedAt = "", "", "", time.Time{}, time.Time{}
-		form = r
+	forms := make([]any, len(changes))
+	for i, c := range changes {
+		if c.after != nil {
+			r := *c.after
+			r.ID, r.Label, r.Description, r.CreatedAt, r.UpdatedAt = "", "", "", time.Time{}, time.Time{}
+			forms[i] = r
+		}
 	}
-	text, err := json.Marshal([]any{form, rows})
+	text, err := json.Marshal([]any{forms, rows})
 	if err != nil {
 		return "", fmt.Errorf("storage: mark a preview: %w", err)
 	}
@@ -313,7 +341,7 @@ type openAlarmsIncluded struct {
 // moves, nil for none asked. It is all of what
 // the preview showed or nothing: when something moved since, or an alarm is held
 // by another transaction, the change is refused and the person previews again.
-func (p *PG) includeOpenAlarms(ctx context.Context, tx pgx.Tx, before, after *CorrelationRule, include CorrelationInclude) (func() (*openAlarmsIncluded, error), error) {
+func (p *PG) includeOpenAlarms(ctx context.Context, tx pgx.Tx, changes []ruleChange, include CorrelationInclude) (func() (*openAlarmsIncluded, error), error) {
 	if !include.OpenAlarms {
 		return func() (*openAlarmsIncluded, error) { return nil, nil }, nil
 	}
@@ -324,11 +352,11 @@ func (p *PG) includeOpenAlarms(ctx context.Context, tx pgx.Tx, before, after *Co
 	if err != nil {
 		return nil, err
 	}
-	o, err := p.openOutcome(ctx, tx, now, before, after, include.Read)
+	o, err := p.openOutcome(ctx, tx, now, changes, include.Read)
 	if err != nil {
 		return nil, err
 	}
-	mark, err := o.mark(after)
+	mark, err := o.mark(changes)
 	if err != nil {
 		return nil, err
 	}
@@ -395,11 +423,21 @@ func (p *PG) PreviewCorrelationRule(ctx context.Context, change CorrelationRuleC
 			}
 		}
 	}
+	changes := []ruleChange{{before, after}}
+	if change.Patch.TurnOffOriginal {
+		original, err := originalTurnedOff(ctx, tx, after, false)
+		if err != nil {
+			return nil, err
+		}
+		if original != nil {
+			changes = append(changes, *original)
+		}
+	}
 	now, err := readRuleSet(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-	o, err := p.openOutcome(ctx, tx, now, before, after, read)
+	o, err := p.openOutcome(ctx, tx, now, changes, read)
 	if err != nil {
 		return nil, err
 	}
@@ -413,7 +451,7 @@ func (p *PG) PreviewCorrelationRule(ctx context.Context, change CorrelationRuleC
 		name = after.Name
 	}
 	if read.All && change.New == nil {
-		if out.Mark, err = o.mark(after); err != nil {
+		if out.Mark, err = o.mark(changes); err != nil {
 			return nil, err
 		}
 	}
@@ -422,11 +460,11 @@ func (p *PG) PreviewCorrelationRule(ctx context.Context, change CorrelationRuleC
 		from[a.ID] = a.Root
 	}
 	out.Open = CorrelationOutcome{Evaluated: len(o.round.Raised), NotSaved: len(o.run.unsaved[id])}
-	if err := p.describeMoves(ctx, tx, &out.Open, from, o.move, people); err != nil {
+	if err := p.describeMoves(ctx, tx, &out.Open, from, o.move, people, id); err != nil {
 		return nil, err
 	}
 	closed := newWhenRun()
-	if err := p.closedOutcome(ctx, tx, out, now.now(), before, after, read, closed); err != nil {
+	if err := p.closedOutcome(ctx, tx, out, now.now(), changes, read, closed); err != nil {
 		return nil, err
 	}
 	if err := errors.Join(o.run.failed[name], closed.failed[name]); err != nil {
@@ -438,7 +476,7 @@ func (p *PG) PreviewCorrelationRule(ctx context.Context, change CorrelationRuleC
 // describeMoves counts the moves and reads what a person needs to know of the
 // first of them. from is the root each alarm is under today. With people it says
 // who is told of each when it stands alone.
-func (p *PG) describeMoves(ctx context.Context, tx pgx.Tx, out *CorrelationOutcome, from map[string]string, move map[string]correlate.Rooting, people *RecipientView) error {
+func (p *PG) describeMoves(ctx context.Context, tx pgx.Tx, out *CorrelationOutcome, from map[string]string, move map[string]correlate.Rooting, people *RecipientView, previewed string) error {
 	out.Total, out.By = len(move), map[string]int{}
 	what := func(id string) string {
 		switch was, to := from[id], move[id].Root; {
@@ -452,15 +490,19 @@ func (p *PG) describeMoves(ctx context.Context, tx pgx.Tx, out *CorrelationOutco
 		return CorrelationMoved
 	}
 	ids := slices.Sorted(maps.Keys(move))
-	var roots []string
+	var roots, others []string
 	for _, id := range ids {
 		out.By[what(id)]++
 		roots = append(roots, from[id], move[id].Root)
+		if by := move[id].Rule; by != "" && by != previewed {
+			others = append(others, by)
+			roots = append(roots, move[id].Alarm)
+		}
 	}
 	if len(ids) == 0 {
 		return nil
 	}
-	rows, err := tx.Query(ctx, `select a.id::text, c.id::text, c.name, coalesce(c.label, ''), a.severity, a.message, a.raised_at,
+	rows, err := tx.Query(ctx, `select a.id::text, c.id::text, c.name, coalesce(c.label, ''), a.severity, a.message, `+ruleKeyInstanceSQL("a.dedup_key")+`, a.raised_at,
 			exists (select 1 from notification n where n.alarm_id = a.id and n.transition = 'raised' and n.status = 'sent')
 		from alarm a join component c on c.id = a.component_id where a.id = any($1::uuid[])
 		order by coalesce(a.event_at, a.raised_at) desc, a.id limit $2`, ids, maxPreviewMoves)
@@ -468,12 +510,15 @@ func (p *PG) describeMoves(ctx context.Context, tx pgx.Tx, out *CorrelationOutco
 		return fmt.Errorf("storage: read the alarms a change moves: %w", err)
 	}
 	var m CorrelationMove
-	if _, err := pgx.ForEachRow(rows, []any{&m.AlarmID, &m.ComponentID, &m.ComponentName, &m.ComponentLabel, &m.Severity, &m.Message, &m.RaisedAt, &m.AlreadyTold}, func() error {
+	if _, err := pgx.ForEachRow(rows, []any{&m.AlarmID, &m.ComponentID, &m.ComponentName, &m.ComponentLabel, &m.Severity, &m.Message, &m.Instance, &m.RaisedAt, &m.AlreadyTold}, func() error {
 		out.Moves = append(out.Moves, m)
 		return nil
 	}); err != nil {
 		return fmt.Errorf("storage: read the alarms a change moves: %w", err)
 	}
+	// The join needs no read scope of its own. A move's cause is an alarm of the
+	// round, which holds only what the reader may open, whatever cause the alarm
+	// records today, and rootsAdmitted took out the roots they may not open.
 	ends := map[string]*CorrelationEnd{}
 	rows, err = tx.Query(ctx, `select a.id::text, c.id::text, c.name, coalesce(c.label, '') from alarm a join component c on c.id = a.component_id where a.id = any($1::uuid[])`,
 		uuidRoots(distinctIDs(roots)))
@@ -488,11 +533,30 @@ func (p *PG) describeMoves(ctx context.Context, tx pgx.Tx, out *CorrelationOutco
 	}); err != nil {
 		return fmt.Errorf("storage: read the roots a change names: %w", err)
 	}
+	through := map[string]CorrelationThrough{}
+	rows, err = tx.Query(ctx, `select id::text, name, coalesce(label, '') from correlation_rule where id = any($1::uuid[])`, distinctIDs(others))
+	if err != nil {
+		return fmt.Errorf("storage: read the rules a change goes through: %w", err)
+	}
+	var ruleID string
+	var t CorrelationThrough
+	if _, err := pgx.ForEachRow(rows, []any{&ruleID, &t.RuleName, &t.RuleLabel}, func() error {
+		through[ruleID] = t
+		return nil
+	}); err != nil {
+		return fmt.Errorf("storage: read the rules a change goes through: %w", err)
+	}
 	var asks []notifyAsk
 	for i := range out.Moves {
 		x := &out.Moves[i]
 		x.Change, x.From, x.To = what(x.AlarmID), ends[from[x.AlarmID]], ends[move[x.AlarmID].Root]
 		x.EventKey, x.RelatedKey = move[x.AlarmID].Event, move[x.AlarmID].Related
+		if by, ok := through[move[x.AlarmID].Rule]; ok {
+			if cause := ends[move[x.AlarmID].Alarm]; cause != nil {
+				by.Cause = *cause
+				x.Through = &by
+			}
+		}
 		if people == nil {
 			x.AlreadyTold = false
 		} else if x.Change == CorrelationGrouped || x.Change == CorrelationApart {
@@ -545,24 +609,29 @@ type closedAlarm struct {
 // closedOutcome is what the change would have done to the alarms that cleared
 // lately, each asked over the alarms that were open when it happened and the
 // connections there were then, by the rules as they stand and as they would be.
-func (p *PG) closedOutcome(ctx context.Context, tx pgx.Tx, out *CorrelationRulePreview, now *ruleSet, before, after *CorrelationRule, read scope.Set, run *whenRun) error {
-	next, err := now.with(ctx, tx, before, after)
+func (p *PG) closedOutcome(ctx context.Context, tx pgx.Tx, out *CorrelationRulePreview, now *ruleSet, changes []ruleChange, read scope.Set, run *whenRun) error {
+	next, err := now.withAll(ctx, tx, changes)
 	if err != nil {
 		return err
 	}
+	// The first change is the rule previewed; the rest turn an original off.
 	id := newRuleID
-	if before != nil {
+	if before := changes[0].before; before != nil {
 		id = before.ID
+	}
+	changed := []string{id}
+	for _, c := range changes[1:] {
+		changed = append(changed, c.before.ID)
 	}
 	both := append(slices.Clone(now.rules), next.rules...)
 	keys := map[string]bool{}
 	for key, at := range asked(both) {
-		if slices.ContainsFunc(at.event, func(f correlationForm) bool { return f.rule == id }) {
+		if slices.ContainsFunc(at.event, func(f correlationForm) bool { return slices.Contains(changed, f.rule) }) {
 			keys[key] = true
 		}
 	}
 	for _, r := range both {
-		if r.ID == id && slices.Contains(r.Protocols, connection.ProtocolHost) {
+		if slices.Contains(changed, r.ID) && slices.Contains(r.Protocols, connection.ProtocolHost) {
 			out.HostLinksUnknown = true
 		}
 	}
@@ -685,7 +754,7 @@ func (p *PG) closedOutcome(ctx context.Context, tx pgx.Tx, out *CorrelationRuleP
 			out.Closed.NotSaved++
 		}
 	}
-	return p.describeMoves(ctx, tx, &out.Closed, from, move, nil)
+	return p.describeMoves(ctx, tx, &out.Closed, from, move, nil, id)
 }
 
 // pastEdges is the connections there were at some moment since from, and the host

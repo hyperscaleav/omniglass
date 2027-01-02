@@ -4466,6 +4466,7 @@ func generatedCommands() []*cobra.Command {
 		}
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
+				var fCopyOf string
 				var fDescription string
 				var fEnabled bool
 				var fEvent string
@@ -4486,6 +4487,9 @@ func generatedCommands() []*cobra.Command {
 					RunE: func(cmd *cobra.Command, args []string) error {
 						path := fmt.Sprintf("/api/v1/correlation-rules")
 						body := map[string]any{}
+						if cmd.Flags().Changed("copy-of") {
+							body["copy_of"] = fCopyOf
+						}
 						if cmd.Flags().Changed("description") {
 							body["description"] = fDescription
 						}
@@ -4522,6 +4526,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
+				cmd.Flags().StringVar(&fCopyOf, "copy-of", "", "The rule that ships with Omniglass that this one is copied from, by name. It is what turn_off_original switches off")
 				cmd.Flags().StringVar(&fDescription, "description", "", "What it says happened, and why")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Leave it out: a new rule starts off, and true is a 422. Preview it, then switch it on with an update")
 				cmd.Flags().StringVar(&fEvent, "event", "", "The events being explained: any one of them pairs with any one related_event. At least one; the order has no meaning (a JSON array)")
@@ -4617,6 +4622,7 @@ func generatedCommands() []*cobra.Command {
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
+				var fCopyOf string
 				var fDelete bool
 				var fDescription string
 				var fEnabled bool
@@ -4626,6 +4632,7 @@ func generatedCommands() []*cobra.Command {
 				var fRelatedEvent string
 				var fRelationship string
 				var fTimeLimit string
+				var fTurnOffOriginal bool
 				var fType string
 				var fWhen string
 				cmd := &cobra.Command{
@@ -4637,6 +4644,9 @@ func generatedCommands() []*cobra.Command {
 					RunE: func(cmd *cobra.Command, args []string) error {
 						path := fmt.Sprintf("/api/v1/correlation-rules:preview")
 						body := map[string]any{}
+						if cmd.Flags().Changed("copy-of") {
+							body["copy_of"] = fCopyOf
+						}
 						if cmd.Flags().Changed("delete") {
 							body["delete"] = fDelete
 						}
@@ -4664,6 +4674,9 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("time-limit") {
 							body["time_limit"] = fTimeLimit
 						}
+						if cmd.Flags().Changed("turn-off-original") {
+							body["turn_off_original"] = fTurnOffOriginal
+						}
 						if cmd.Flags().Changed("type") {
 							body["type"] = fType
 						}
@@ -4673,6 +4686,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
+				cmd.Flags().StringVar(&fCopyOf, "copy-of", "", "For a new rule, the shipped rule it is copied from, by name, so that turn_off_original can be previewed before it is saved")
 				cmd.Flags().BoolVar(&fDelete, "delete", false, "Preview deleting the saved rule")
 				cmd.Flags().StringVar(&fDescription, "description", "", "What it says happened, and why")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule is on")
@@ -4682,6 +4696,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fRelatedEvent, "related-event", "", "The events that explain them (replaces the whole list) (a JSON array)")
 				cmd.Flags().StringVar(&fRelationship, "relationship", "", "What joins the two events' components (replaces it)")
 				cmd.Flags().StringVar(&fTimeLimit, "time-limit", "", "The longest time allowed between the two events, from 1m to 168h, such as 10m")
+				cmd.Flags().BoolVar(&fTurnOffOriginal, "turn-off-original", false, "Also switch off the shipped rule this one was copied from (copy_of), in the same write, so that both are never on or off by a failure between two. It goes with a change that leaves this rule on, on a rule that is a copy (a 422 otherwise)")
 				cmd.Flags().StringVar(&fType, "type", "", "What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification")
 				cmd.Flags().StringVar(&fWhen, "when", "", "The expression that narrows what the other fields picked (empty clears it)")
 				return cmd
@@ -4699,6 +4714,7 @@ func generatedCommands() []*cobra.Command {
 				var fRelatedEvent string
 				var fRelationship string
 				var fTimeLimit string
+				var fTurnOffOriginal bool
 				var fType string
 				var fWhen string
 				cmd := &cobra.Command{
@@ -4741,6 +4757,9 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("time-limit") {
 							body["time_limit"] = fTimeLimit
 						}
+						if cmd.Flags().Changed("turn-off-original") {
+							body["turn_off_original"] = fTurnOffOriginal
+						}
 						if cmd.Flags().Changed("type") {
 							body["type"] = fType
 						}
@@ -4759,6 +4778,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fRelatedEvent, "related-event", "", "The events that explain them (replaces the whole list) (a JSON array)")
 				cmd.Flags().StringVar(&fRelationship, "relationship", "", "What joins the two events' components (replaces it)")
 				cmd.Flags().StringVar(&fTimeLimit, "time-limit", "", "The longest time allowed between the two events, from 1m to 168h, such as 10m")
+				cmd.Flags().BoolVar(&fTurnOffOriginal, "turn-off-original", false, "Also switch off the shipped rule this one was copied from (copy_of), in the same write, so that both are never on or off by a failure between two. It goes with a change that leaves this rule on, on a rule that is a copy (a 422 otherwise)")
 				cmd.Flags().StringVar(&fType, "type", "", "What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification")
 				cmd.Flags().StringVar(&fWhen, "when", "", "The expression that narrows what the other fields picked (empty clears it)")
 				return cmd

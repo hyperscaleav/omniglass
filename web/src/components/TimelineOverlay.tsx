@@ -65,6 +65,7 @@ import {
   type TimeWindow,
   type ValueSpan,
 } from "../lib/timeline_lanes";
+import EventsRelated from "./EventsRelated";
 import UpstreamLink from "./UpstreamLink";
 import Tooltip from "./ui/Tooltip";
 import { withBase } from "../lib/base";
@@ -842,7 +843,7 @@ export default function TimelineOverlay(props: {
 
       <Show when={selected()}>
         {(sel) => (
-          <Detail
+          <Detail kind={props.kind} id={props.id}
             sel={sel()}
             onClose={() => setSelected(undefined)}
             fmt={fmt}
@@ -923,6 +924,8 @@ function KeyPicker(props: {
 // Detail is what a click opens under the lanes: an alarm's own history, or the
 // rows a marker stands for.
 function Detail(props: {
+  kind: TimelineKind;
+  id: string;
   sel: Selected;
   onClose: () => void;
   fmt: (iso: string) => string;
@@ -955,18 +958,16 @@ function Detail(props: {
       </Show>
       <Show when={s().kind === "events" && (s() as { rows: TimelineEvent[] }).rows}>
         {(rows) => (
-          <ul class="flex max-h-64 flex-col gap-0.5 overflow-auto text-[11.5px]">
-            <For each={rows()}>
-              {(e) => (
-                <li class="flex gap-2">
-                  <span class="shrink-0 tabular-nums text-faint">{props.fmt(e.ts)}</span>
-                  <span class="shrink-0 font-data">{e.key}</span>
-                  <span class="min-w-0 truncate text-base-content/70">{e.message}</span>
-                  <UpstreamLink of={e} />
-                </li>
-              )}
-            </For>
-          </ul>
+          <EventsRelated kind={props.kind} id={props.id} rows={rows()}>
+            {(e) => (
+              <span class="flex gap-2">
+                <span class="shrink-0 tabular-nums text-faint">{props.fmt(e.ts)}</span>
+                <span class="shrink-0 font-data">{e.key}</span>
+                <span class="min-w-0 truncate text-base-content/70">{e.message}</span>
+                <UpstreamLink of={e} />
+              </span>
+            )}
+          </EventsRelated>
         )}
       </Show>
       <Show when={s().kind === "logs" && (s() as { rows: TimelineLog[] }).rows}>

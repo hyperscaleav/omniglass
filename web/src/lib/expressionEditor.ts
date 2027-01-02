@@ -178,6 +178,9 @@ export type ExpressionFix = NonNullable<ExpressionDiagnostic["fix"]>;
 // The docs' generated diagnostics table (make gen), one anchor per code.
 const DIAGNOSTICS_DOC = "https://docs.omniglass.hyperscaleav.com/concepts/rules/expressions/";
 
+// The page that teaches the language, for a field's help link.
+export const EXPRESSION_HELP = DIAGNOSTICS_DOC;
+
 // diagnosticHref is a registered diagnostic's entry in the docs.
 export const diagnosticHref = (code: string) => `${DIAGNOSTICS_DOC}#diagnostic-${code}`;
 

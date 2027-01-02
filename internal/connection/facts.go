@@ -37,6 +37,16 @@ func WordsTS() []byte {
 	for _, p := range Protocols() {
 		fmt.Fprintf(&b, "  %s: %q,\n", p.Name, p.Label)
 	}
+	b.WriteString("};\n\n// What is at each end of a protocol, and for one a port reports on, the key it\n// reports under and how the port an end is plugged into reads.\n")
+	b.WriteString("export type ProtocolEnds = { source: string; reaches: string; factKey?: string; pluggedInto?: string };\n\n")
+	b.WriteString("export const PROTOCOL_ENDS: Record<string, ProtocolEnds> = {\n")
+	for _, p := range Protocols() {
+		fmt.Fprintf(&b, "  %s: { source: %q, reaches: %q", p.Name, p.Source, p.Reaches)
+		if p.FactKey != "" {
+			fmt.Fprintf(&b, ", factKey: %q, pluggedInto: %q", p.FactKey, p.PluggedInto)
+		}
+		b.WriteString(" },\n")
+	}
 	b.WriteString("};\n")
 	return []byte(b.String())
 }

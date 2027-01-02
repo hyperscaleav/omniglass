@@ -9004,6 +9004,13 @@
       "name": "related_events",
       "type": "jsonb",
       "nullable": false
+     },
+     {
+      "name": "copied_from",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "correlation_rule.id"
      }
     ],
     "checks": [

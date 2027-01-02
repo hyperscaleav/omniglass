@@ -1,4 +1,5 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { type ComboboxRootItemComponentProps, type ComboboxRootSectionComponentProps, Content, Control, Input, Item, ItemDescription, ItemLabel, Listbox, Portal, Root, Section, Trigger } from "@kobalte/core/combobox";
 import { ChevronDown, Plus, X } from "../icons";
 import ListProblems, { noneWords, type Listed } from "../ListProblems";
@@ -33,6 +34,8 @@ export interface PickerOption {
   value: string;
   label: string;
   detail?: string;
+  // An icon beside the label in the list, drawn fresh for each row.
+  mark?: () => JSX.Element;
   disabled?: boolean;
   // A heading the option sits under. Options sharing a group are drawn together
   // beneath it, groups in the order first met; an option with none stays above
@@ -52,6 +55,9 @@ interface PickerCommon {
   onCreate?: (text: string) => void;
   createLabel?: (text: string) => string;
   emptyText?: string;
+  // Keep the list as wide as its field, for options whose detail is a sentence:
+  // it wraps, where the list would otherwise grow to hold it on one line.
+  fit?: boolean;
   // The lists the options come from: one that could not load is named under
   // the field with a Retry, and the empty list never says there is nothing
   // (#4490).
@@ -160,9 +166,12 @@ export default function Picker(props: PickerProps) {
             </ItemLabel>
           }
         >
-          <ItemLabel>{p.item.rawValue.label}</ItemLabel>
+          <ItemLabel class="flex items-center gap-1.5">
+            {p.item.rawValue.label}
+            {p.item.rawValue.mark?.()}
+          </ItemLabel>
           <Show when={p.item.rawValue.detail}>
-            <ItemDescription class="text-xs font-normal text-muted">{p.item.rawValue.detail}</ItemDescription>
+            <ItemDescription class="line-clamp-2 text-xs font-normal text-muted">{p.item.rawValue.detail}</ItemDescription>
           </Show>
         </Show>
       </Item>
@@ -187,7 +196,7 @@ export default function Picker(props: PickerProps) {
   );
   const list = () => (
     <Portal>
-      <Content class="z-100 rounded-box border border-base-300 bg-base-100 shadow-lg">
+      <Content class={["z-100 rounded-box border border-base-300 bg-base-100 shadow-lg", { "w-[var(--kb-popper-anchor-width)]": props.fit }]}>
         <Show when={leaves().some((r) => matches(r, text()) || r.create)} fallback={<p class="px-3 py-2 text-sm text-faint">{noneWords(props.read ?? [], props.emptyText ?? "No matches")}</p>}>
           <Listbox class="max-h-72 overflow-y-auto p-1 focus:outline-none" />
         </Show>

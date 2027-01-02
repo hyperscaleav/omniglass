@@ -53,7 +53,7 @@ correlation_rules:
     description: A component stopped answering, so a component it gives power to stopped answering.
     event: [{ sample_key: endpoint-reachable }]
     related_event: [{ sample_key: endpoint-reachable, alarm_effect: outage }]
-    relationship: { side: upstream, protocols: [ac_power] }
+    relationship: { side: upstream, protocols: [ac_power, poe] }
     time_limit: 10m
     type: caused_by
 

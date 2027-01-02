@@ -21,7 +21,8 @@ type previewCorrelationRuleInput struct {
 	Body struct {
 		Name string `json:"name,omitempty" required:"false" doc:"The saved rule to preview a change to, by name or uuid: its own fields stand in for any the body leaves out, enabled among them. Absent for a new rule, which is previewed as switched on"`
 		CorrelationRuleChanges
-		Delete bool `json:"delete,omitempty" required:"false" doc:"Preview deleting the saved rule"`
+		Delete bool   `json:"delete,omitempty" required:"false" doc:"Preview deleting the saved rule"`
+		CopyOf string `json:"copy_of,omitempty" required:"false" doc:"For a new rule, the shipped rule it is copied from, by name, so that turn_off_original can be previewed before it is saved"`
 	}
 }
 
@@ -29,6 +30,12 @@ type correlationEndBody struct {
 	AlarmID     string `json:"alarm_id"`
 	Component   string `json:"component" doc:"The component the alarm is on, by name"`
 	ComponentID string `json:"component_id"`
+}
+
+type correlationThroughBody struct {
+	Rule      string             `json:"rule" doc:"The other rule, by name"`
+	RuleLabel string             `json:"rule_label,omitempty" doc:"Its label"`
+	Cause     correlationEndBody `json:"cause" doc:"The alarm that rule has as the direct cause"`
 }
 
 type correlationToldBody struct {
@@ -40,18 +47,20 @@ type correlationToldBody struct {
 }
 
 type correlationMoveBody struct {
-	AlarmID     string                `json:"alarm_id"`
-	Component   string                `json:"component" doc:"The component the alarm is on, by name"`
-	ComponentID string                `json:"component_id"`
-	Severity    string                `json:"severity"`
-	Message     string                `json:"message"`
-	RaisedAt    time.Time             `json:"raised_at"`
-	Change      string                `json:"change" enum:"grouped,apart,moved,relinked" doc:"What happens to it. grouped: it stands alone and goes under a root. apart: it is under a root and stands alone. moved: it goes under another root. relinked: it stays under its root, by another cause"`
-	From        *correlationEndBody   `json:"from,omitempty" doc:"The root it is under now; absent when it stands alone"`
-	To          *correlationEndBody   `json:"to,omitempty" doc:"The root it goes under; absent when it comes to stand alone"`
-	Pair        *correlationPairBody  `json:"pair,omitempty" doc:"The entry of each side of the rule that would link it; absent when it comes to stand alone"`
-	Told        []correlationToldBody `json:"told,omitempty" doc:"For an open alarm that is grouped or comes apart: who the notification rules tell of it while it stands alone. Once grouped, those of them who can open the root are not told. Once apart, they are told, except the people who were told before"`
-	AlreadyTold bool                  `json:"already_told" doc:"Whether somebody has been told of it already"`
+	AlarmID     string                  `json:"alarm_id"`
+	Component   string                  `json:"component" doc:"The component the alarm is on, by name"`
+	ComponentID string                  `json:"component_id"`
+	Severity    string                  `json:"severity"`
+	Message     string                  `json:"message"`
+	Instance    string                  `json:"instance,omitempty" doc:"What the alarm is about within its component, such as the endpoint that stopped answering; absent when its rule names none"`
+	RaisedAt    time.Time               `json:"raised_at"`
+	Change      string                  `json:"change" enum:"grouped,apart,moved,relinked" doc:"What happens to it. grouped: it stands alone and goes under a root. apart: it is under a root and stands alone. moved: it goes under another root. relinked: it stays under its root, by another cause"`
+	From        *correlationEndBody     `json:"from,omitempty" doc:"The root it is under now; absent when it stands alone"`
+	To          *correlationEndBody     `json:"to,omitempty" doc:"The root it goes under; absent when it comes to stand alone"`
+	Pair        *correlationPairBody    `json:"pair,omitempty" doc:"The entry of each side of the rule that would link it; absent when it comes to stand alone"`
+	Through     *correlationThroughBody `json:"through,omitempty" doc:"The other rule that links it, when the one previewed does not: a change can move an alarm it never names, by giving a cause to one another rule reads"`
+	Told        []correlationToldBody   `json:"told,omitempty" doc:"For an open alarm that is grouped or comes apart: who the notification rules tell of it while it stands alone. Once grouped, those of them who can open the root are not told. Once apart, they are told, except the people who were told before"`
+	AlreadyTold bool                    `json:"already_told" doc:"Whether somebody has been told of it already"`
 }
 
 type CorrelationOutcomeBody struct {
@@ -92,9 +101,12 @@ func toCorrelationOutcomeBody(o storage.CorrelationOutcome) CorrelationOutcomeBo
 	out := CorrelationOutcomeBody{Evaluated: o.Evaluated, NotSaved: o.NotSaved, Grouped: o.By[storage.CorrelationGrouped], Apart: o.By[storage.CorrelationApart],
 		Moved: o.By[storage.CorrelationMoved], Relinked: o.By[storage.CorrelationRelinked], Alarms: make([]correlationMoveBody, 0, len(o.Moves))}
 	for _, m := range o.Moves {
-		b := correlationMoveBody{AlarmID: m.AlarmID, Component: m.ComponentName, ComponentID: m.ComponentID, Severity: m.Severity, Message: m.Message,
+		b := correlationMoveBody{AlarmID: m.AlarmID, Component: m.ComponentName, ComponentID: m.ComponentID, Severity: m.Severity, Message: m.Message, Instance: m.Instance,
 			RaisedAt: m.RaisedAt, Change: m.Change, From: end(m.From), To: end(m.To), AlreadyTold: m.AlreadyTold,
 			Pair: toPairBody(m.EventKey, m.RelatedKey)}
+		if x := m.Through; x != nil {
+			b.Through = &correlationThroughBody{Rule: x.RuleName, RuleLabel: x.RuleLabel, Cause: *end(&x.Cause)}
+		}
 		for _, t := range m.Told {
 			b.Told = append(b.Told, correlationToldBody(t))
 		}
@@ -126,7 +138,7 @@ func registerCorrelationRulePreviewRoute(api huma.API, a *authenticator, gw stor
 				return nil, huma.Error422UnprocessableEntity("delete needs name, the saved rule to delete", &huma.ErrorDetail{Location: "body.name", Message: "required with delete"})
 			}
 			change.New = &storage.CorrelationRuleSpec{Event: patch.Event, Related: patch.Related, Relationship: deref(patch.Relationship),
-				TimeLimit: deref(patch.TimeLimit), When: deref(patch.When), Type: deref(patch.Type)}
+				TimeLimit: deref(patch.TimeLimit), When: deref(patch.When), Type: deref(patch.Type), CopyOf: b.CopyOf}
 		}
 		var people *storage.RecipientView
 		if a.allows(ctx, "notification", "read") {

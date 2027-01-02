@@ -1,3 +1,4 @@
+import CorrelationUses from "../components/CorrelationUses";
 import { For, Show, createEffect, createMemo, createSignal, untrack, useContext } from "solid-js";
 import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
@@ -790,6 +791,8 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
 
           <RuleBindings kind="component-event" rule={{ namespace: r().namespace, name: r().name }} label={entityLabel(r())} />
 
+          {/* Only a rule with a severity raises an alarm to link. */}
+          <Show when={r().severity}><CorrelationUses sampleKey={r().sample_key} /></Show>
 
           <Show when={state.error && !state.data}>
             <LoadFailed what="what this rule is doing" error={state.error} retrying={state.isFetching} onRetry={() => state.refetch()} />

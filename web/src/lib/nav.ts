@@ -217,6 +217,7 @@ export const OFF_RAIL: { path: string; label: string; hint: string; resource?: s
   { path: "/schedules", label: "Schedules", resource: "schedule", hint: "The schedules: a time zone, the hours of each weekday and the dates that differ." },
   { path: "/severity-levels", label: "Severity levels", resource: "severity_level", hint: "The severity levels: how bad an alarm is, ranked, each with its color and whether it takes its component out." },
   { path: "/notifications", label: "Notifications", resource: "notification_type", hint: "The notification types: what a message about an alarm says, as a subject and a text, previewed against a real alarm." },
+  { path: "/correlation-rules", label: "Correlation rules", resource: "rule", hint: "The correlation rules: which alarm can cause which, across a connection, so the alarms group under the cause." },
   { path: "/action-rules", label: "Action rules", resource: "rule", hint: "The action rules: when a message about an alarm is sent, on which transitions, under which predicate, and to which targets." },
   { path: "/notification-targets", label: "Notification targets", resource: "notification_target", hint: "The notification targets: where a message about an alarm goes, a webhook, a mailbox, a user group or a person. Admin-only." },
   // Capacity (#3281): reached from Platform health, which the sidebar door names.

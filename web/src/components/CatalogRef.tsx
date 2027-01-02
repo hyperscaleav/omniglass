@@ -17,6 +17,7 @@ import { notificationTypesQuery } from "../lib/notification_types";
 import { eventRulesQuery } from "../lib/event_rules";
 import { calcRulesQuery } from "../lib/calc_rules";
 import { actionRulesQuery } from "../lib/action_rules";
+import { correlationRulesQuery } from "../lib/correlation_rules";
 import { metricTypesQuery } from "../lib/metric_types";
 import { propertiesQuery } from "../lib/properties";
 import { eventTypesQuery } from "../lib/event_types";
@@ -53,6 +54,7 @@ const CATALOGS: Partial<Record<DrawerKind, Catalog>> = {
   calc_rule: { read: calcRulesQuery, match: tierOf("component") },
   system_calc_rule: { read: calcRulesQuery, match: tierOf("system") },
   action_rule: { read: actionRulesQuery },
+  correlation_rule: { read: correlationRulesQuery },
   metric: { read: metricTypesQuery },
   property: { read: propertiesQuery },
   command_type: { read: commandTypesQuery },

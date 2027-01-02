@@ -2,6 +2,7 @@ import { entityLabel } from "../lib/entities";
 import { For, Show, createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { UpstreamComponentBody } from "../api/api.gen";
+import { can, useMe } from "../lib/auth";
 import { componentAlarmsLive, isSystemAlarm, slotMember, systemAlarmsLive, type Alarm, type AlarmSlot } from "../lib/alarms";
 import { withBase } from "../lib/base";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
@@ -17,9 +18,11 @@ import AlarmInstance from "./AlarmInstance";
 import AlarmTimeline from "./AlarmTimeline";
 import KVStacked from "./KVStacked";
 import LocationPath from "./LocationPath";
+import RelatedList from "./RelatedList";
 import SeverityBadge from "./SeverityBadge";
 import { SnoozedBadge } from "./SnoozeButton";
 import Time from "./Time";
+import WhyNotGrouped from "./WhyNotGrouped";
 
 // AlarmDetail (#3671) is an alarm in the side panel, the same from the Alarms
 // page and from the Alarms box on a system's or a component's page: what it says
@@ -87,6 +90,7 @@ export default function AlarmDetail(props: {
   surface: string;
 }): JSX.Element {
   const scale = useSeverity();
+  const me = useMe();
   const now = createClock(CLOCK_TICK_MS);
   const sys = () => isSystemAlarm(props.alarm);
   // A failed read leaves what the row knew.
@@ -103,6 +107,8 @@ export default function AlarmDetail(props: {
     return r ? { above, systems, system_ids, ...r } : props.alarm;
   });
   const root = () => a().root_alarm;
+  // The rule that linked it to its cause, by name; gone once that rule is deleted.
+  const through = () => (a().cause?.rule ? a().cause : undefined);
 
   return (
     <div data-testid="alarm-detail" class="flex flex-col gap-4">
@@ -169,6 +175,14 @@ export default function AlarmDetail(props: {
                   </Show>
                 )}
               </Show>
+              <Show when={through()}>
+                {(c) => (
+                  <span data-testid="alarm-rule">
+                    {", through "}
+                    <Name href={can(me.data, "rule", "read") && c().rule_id ? drawerHref("correlation_rule", c().rule_id!) : undefined}>{c().rule_label || c().rule}</Name>
+                  </span>
+                )}
+              </Show>
             </span>
           } />
         </Show>
@@ -179,6 +193,11 @@ export default function AlarmDetail(props: {
           {(r) => <KVStacked label="Was caused by" value={<span class="text-xs">{r().component_label || r().component || r().message}, still failing after it cleared</span>} />}
         </Show>
       </div>
+      <RelatedList related={a().related} />
+      {/* A system's alarm has no such read, and a caused or cleared one nothing to explain. */}
+      <Show when={!sys() && a().component_id && !a().caused && !a().cleared_at}>
+        <WhyNotGrouped alarm={a()} />
+      </Show>
       {/* The history route is a component's; a system's alarm has none yet. */}
       <Show when={!sys() && a().component_id}>
         <KVStacked label="Timeline" value={<AlarmTimeline component={a().component_id} alarmId={a().id} label={`Timeline of ${a().message}`} />} />
