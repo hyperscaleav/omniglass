@@ -6,6 +6,7 @@ sidebar:
 ---
 
 import SeededSet from '../../../../components/SeededSet.astro';
+import CorrelationRuleWhen from '../../../../components/CorrelationRuleWhen.astro';
 
 **Catalog, under Actions: Event rules** (with `rule:read`) is where alarms come from when nobody raises
 them by hand, and where what happened is recorded when nobody needs paging. An **event rule** watches
@@ -772,7 +773,8 @@ omniglass correlation-rule create --name battery-ran-out --label "Battery ran ou
 ```
 
 A camera last read at 80% stands alone and people are told. One last read at 4% is grouped under the outlet.
-The shipped `upstream-power-lost` and `upstream-down` do not ask about batteries of your own keys. Switch them off, or they still group both. Alarms
+The shipped `upstream-power-lost` and `upstream-down` do not check whether this camera's battery is empty. They
+only leave battery devices out of what the outlet powers. Switch them off, or they still group both cameras. Alarms
 behind a dead switch, or on a host that is down, have shipped rules of their own and are still grouped.
 
 `when` only narrows. The other fields pick the two alarms, and `when` can then say no. It reads the two
@@ -781,17 +783,14 @@ field, under `correlation`.
 
 - **A rule can read what is connected to a component.** `event` and `related_event` each have a `component`,
   and under it `upstream`, what the component depends on, and `downstream`, what depends on it. Under each you name what the connection
-  carries: `network`, `ac_power`, `poe`, `host`, `video`, `audio`, `rs232_control`, or `power` for `ac_power` and
-  `poe` together. So `related_event.component.downstream.poe` is what a switch powers over PoE. Each is a list with one
+  carries: a protocol of the [connection catalog](/concepts/fleet/core-entities/#connections-and-hosts-what-a-component-needs), such as `network` or `poe`, or
+  `power` for `ac_power` and `poe` together. So `related_event.component.downstream.poe` is what a switch powers over PoE. Each is a list with one
   entry for each connection, so a component on two power cords is listed twice under what it depends on. An entry
   has `down`, `answers`, `has["<key>"]` (it reports that key), and `upstream` and `downstream` of its own. Two
   steps is the most. A third step, or a name that is spelt wrong, is refused when you save the rule.
 - **The shipped power rules are written this way.** `upstream-power-lost` is:
 
-  ```
-  let fed = filter(related_event.component.downstream.power, len(.upstream.power) == 1 && !.has["battery-charge"]);
-  any(fed, .down) && all(fed, .down) && any(related_event.component.upstream.network, any(.downstream.network, .answers))
-  ```
+  <CorrelationRuleWhen name="upstream-power-lost" />
 
   It takes what runs on the cause's power alone. If all of that stopped answering, and something else on the
   cause's switch still answers, power was lost. Copy it and change it to write your own. Of two rules that fit
