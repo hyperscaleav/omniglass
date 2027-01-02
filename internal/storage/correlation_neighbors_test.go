@@ -288,8 +288,8 @@ func TestAPromotionReadsTheListsOnceForItsBatch(t *testing.T) {
 			t.Fatalf("%s after the UPS cleared: %q, want it grouped under pdu-1", name, got)
 		}
 	}
-	if reads := counter.count("d.protocol = p.first and d.provider_component_id = any"); reads > 1 {
-		t.Errorf("the sweep that promoted the alarms read the lists %d times, want once at most", reads)
+	if reads := counter.count("d.protocol = p.first and d.provider_component_id = any"); reads > 2 {
+		t.Errorf("the sweep that promoted the alarms read the lists %d times, want twice at most: once to check reasons again, once for the promotions", reads)
 	}
 }
 
