@@ -229,6 +229,35 @@ func TestARuleThatNeedsTheListsReadGroupsOnTheSweep(t *testing.T) {
 	}
 }
 
+// A person's rule that reads a list is asked again of an alarm a shipped rule
+// that reads none grouped as it opened, and named once it fits.
+func TestAPersonsListRuleSharpensAnAlarmAShippedRuleGrouped(t *testing.T) {
+	t.Parallel()
+	r := newRack(t)
+	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", storage.CorrelationRuleSpec{Name: "own-switch-down", Label: "Own switch down",
+		Event:        []storage.CorrelationEvent{reachEvent()},
+		Related:      []storage.CorrelationRelated{{CorrelationEvent: reachEvent(), AlarmEffect: "outage"}},
+		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"network"}},
+		TimeLimit:    10 * time.Minute, Type: "caused_by", When: `any(related_event.component.downstream.network, .down)`}, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.enable(t, "own-switch-down", true)
+	r.stops(t, "core-1", 40*time.Second)
+	pdu := r.stops(t, "pdu-1", 30*time.Second)
+	if got := r.reason(t, pdu); got != "core-1 upstream-network-lost" {
+		t.Fatalf("as it opened: %q, want core-1 upstream-network-lost", got)
+	}
+	// The PDU is read again by its next poll.
+	r.answered(t, "pdu-1", "down", time.Now())
+	r.sweep(t)
+	if got := r.reason(t, pdu); got != "core-1 own-switch-down" {
+		t.Errorf("after the sweep: %q, want core-1 own-switch-down", got)
+	}
+	if told := r.sent(t); told[pdu.ID] != 0 {
+		t.Errorf("the PDU was told %d times, want nobody told: the reason only got sharper", told[pdu.ID])
+	}
+}
+
 // A server that has just started has read no rules yet, and still checks the
 // reasons of the alarms that are open.
 func TestAServerJustStartedChecksReasonsAgain(t *testing.T) {

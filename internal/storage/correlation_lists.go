@@ -334,20 +334,31 @@ func (s *ruleSet) sharpenRules() (ids []string, limits []time.Duration, keys []s
 	return ids, limits, keys, within
 }
 
-// sharpenDueSQL is the open alarms grouped by one of the rules $1, each within
-// that rule's time limit ($2) of opening, at $3, and with its direct cause
-// still open: past that the reason stays as it is. And, for each value $4 a
-// person's rule with a list explains, the open alarms on it with no cause that
-// opened within that rule's time limit ($5).
-const sharpenDueSQL = `select a.id::text from unnest($1::uuid[], $2::interval[]) as r(id, within)
-	join alarm a on a.correlation_rule_id = r.id and a.cleared_at is null and a.promoted_at is null and a.root_alarm_id is not null
-		and coalesce(a.event_at, a.raised_at) > $3::timestamptz - r.within
+// sharpenDueSQL is the open alarms that opened, at $3, within the time limit of a
+// rule that reads a list (after $6, the earliest of those), read through
+// alarm_opened_idx: past that the reason
+// stays as it is. Of those, each one grouped by one of the rules $1 within that
+// rule's time limit ($2), with its direct cause still open. And, for each value
+// $4 a person's rule with a list explains, each one on it that opened within
+// that rule's time limit ($5): with no cause, or grouped by any rule with its
+// direct cause still open, since a rule that reads no list may have grouped it
+// as it opened, before the person's rule could fit.
+const sharpenDueSQL = `with recent as materialized (
+		select a.id, a.correlation_rule_id, a.raised_by_rule_id, a.root_alarm_id, a.root_gone, a.cause_alarm_id,
+			coalesce(a.event_at, a.raised_at) as opened
+		from alarm a
+		where a.cleared_at is null and a.promoted_at is null
+			and coalesce(a.event_at, a.raised_at) > $6::timestamptz
+	)
+	select a.id::text from unnest($1::uuid[], $2::interval[]) as r(id, within)
+	join recent a on a.correlation_rule_id = r.id and a.root_alarm_id is not null and a.opened > $3::timestamptz - r.within
 	join alarm c on c.id = a.cause_alarm_id and c.cleared_at is null
 	union
 	select a.id::text from unnest($4::text[], $5::interval[]) as r(key, within)
 	join component_event_rule e on e.sample_key = r.key
-	join alarm a on a.raised_by_rule_id = e.id and a.cleared_at is null and a.promoted_at is null and a.root_alarm_id is null and not a.root_gone
-		and coalesce(a.event_at, a.raised_at) > $3::timestamptz - r.within
+	join recent a on a.raised_by_rule_id = e.id and a.opened > $3::timestamptz - r.within
+	left join alarm c on c.id = a.cause_alarm_id
+	where (a.root_alarm_id is null and not a.root_gone) or (a.root_alarm_id is not null and c.cleared_at is null and c.id is not null)
 	order by 1`
 
 // sharpenReasons asks again, by what other components show by now, the alarms a
@@ -392,7 +403,7 @@ func (p *PG) sharpenReasons(ctx context.Context, now time.Time) error {
 			return nil
 		}
 	}
-	due, err := collectStrings(ctx, tx, sharpenDueSQL, ids, limits, now, keys, within)
+	due, err := collectStrings(ctx, tx, sharpenDueSQL, ids, limits, now, keys, within, now.Add(-slices.Max(append(slices.Clone(limits), within...))))
 	if err != nil {
 		return fmt.Errorf("storage: alarms whose reason may change: %w", err)
 	}

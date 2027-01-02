@@ -24,7 +24,8 @@ refs: [4578, 4174, 4197]
   4. **The reason is checked again** while the alarm is within the rule's time limit and the cause is open, by the rule
      sweep. It only gets sharper, and nobody is told again. An alarm that no rule fits any more comes apart and is told.
      The lists are not read as an alarm opens: `upstream-power-lost` claims nothing from an empty one,
-     `upstream-down` fits it, and a person's rule that reads one waits for the sweep.
+     `upstream-down` fits it, and a person's rule that reads one waits for the sweep, also where a rule that reads
+     none grouped the alarm as it opened.
   5. **The lists are read live, not saved.** This is the exception to [ADR-4197](/developer/architecture/decisions/adr-4197/)
      point 6. That point keeps a value from changing what a rule said of an alarm. Here what other components show is
      the thing being asked, and it arrives after the alarm opens. They are read once for a whole check, only the steps and

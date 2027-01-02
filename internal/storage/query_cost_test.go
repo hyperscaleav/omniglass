@@ -308,6 +308,8 @@ func TestQueryCostOfCheckingReasonsAgain(t *testing.T) {
 	// Each leaf has stopped and answered again many times: what it shows now is
 	// one row, read by a probe, not its whole history sorted (queries.md Q5).
 	const history = 40
+	// old is how many alarms, for each item, have been open for a day.
+	const old = 5
 	r := querycost.Check(t, querycost.Path{
 		Name:         "check again the reasons of the alarms under one strip",
 		LogEveryPlan: true,
@@ -334,6 +336,11 @@ func TestQueryCostOfCheckingReasonsAgain(t *testing.T) {
 					root_alarm_id = s.id, cause_alarm_id = s.id
 				from correlation_rule r, alarm s join component sc on sc.id = s.component_id and sc.name = 'strip'
 				where r.name = 'upstream-down' and alarm.id <> s.id`)
+			// Many more alarms have been open for a day, past every rule's time
+			// limit: the sweep finds the recent few without reading those.
+			db.Exec(t, `insert into component (name, product_id) select 'old-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, old*items)
+			db.Exec(t, unreachableSQL, `old-%`)
+			db.Exec(t, `update alarm set raised_at = now() - interval '1 day' from component c where c.id = alarm.component_id and c.name like 'old-%'`)
 			// Newest last, and down: none of them answers now.
 			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, value, provenance, source)
 				select now() - n * interval '1 minute', 'component', c.id, t.id, to_jsonb(case when n % 2 = 0 then 'up' else 'down' end), 'observed', ''
@@ -356,6 +363,12 @@ func TestQueryCostOfCheckingReasonsAgain(t *testing.T) {
 		},
 	})
 	for sql, c := range r.Large.Costs {
+		if strings.Contains(sql, "with recent as materialized") {
+			if read := querycost.RowsRead(c.Plan); read > 3*int64(r.Large.Items) {
+				t.Errorf("finding the alarms to ask again read %d rows for %d recent alarms among %d open: it reads every open alarm\n%s", read, r.Large.Items, (old+1)*r.Large.Items, c.Plan)
+			}
+			continue
+		}
 		if !strings.Contains(sql, "path as materialized (") {
 			continue
 		}
