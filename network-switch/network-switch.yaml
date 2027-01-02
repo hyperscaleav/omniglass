@@ -1,5 +1,5 @@
-title: Network switch component type
-description: Network switch ships under Network Device, and the lab's switches use it.
+title: Network Switch component type
+description: Network Switch ships under Network Device, and the lab's switches use it.
 steps:
   - goto: /component-types
     caption: Open component types.
@@ -9,9 +9,13 @@ steps:
     caption: Switch sits under Device.
   - goto: /products
     caption: Now open products.
+  - type: { target: 'input[placeholder*="filter"]', text: gantry }
+    caption: Look for Gantry.
+  - press: Enter
+    caption: Its three PoE switches.
   - click: 'text=Gantry PoE 8'
-    caption: Open a PoE switch.
-  - wait: { text: Network switch }
-    caption: It is a Network switch.
+    caption: Open one of them.
+  - wait: { text: Network Switch }
+    caption: Its type is Network Switch.
     hold: 1500
     poster: true

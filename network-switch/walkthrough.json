@@ -1,7 +1,7 @@
 {
   "id": "network-switch",
-  "title": "Network switch component type",
-  "description": "Network switch ships under Network Device, and the lab's switches use it.",
+  "title": "Network Switch component type",
+  "description": "Network Switch ships under Network Device, and the lab's switches use it.",
   "steps": [
     {
       "n": 1,
@@ -29,22 +29,34 @@
     },
     {
       "n": 5,
-      "kind": "click",
-      "caption": "Open a PoE switch.",
+      "kind": "type",
+      "caption": "Look for Gantry.",
       "still": "step-05.png"
     },
     {
       "n": 6,
-      "kind": "wait",
-      "caption": "It is a Network switch.",
+      "kind": "press",
+      "caption": "Its three PoE switches.",
       "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "click",
+      "caption": "Open one of them.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "wait",
+      "caption": "Its type is Network Switch.",
+      "still": "step-08.png"
     }
   ],
-  "poster": "step-06.png",
+  "poster": "step-08.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 35.3,
-    "bytes": 441993,
-    "previewBytes": 340242
+    "seconds": 34.6,
+    "bytes": 394161,
+    "previewBytes": 367272
   }
 }
