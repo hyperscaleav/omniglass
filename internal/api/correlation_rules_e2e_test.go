@@ -60,7 +60,7 @@ func TestAnAlarmSaysWhyItIsGroupedOrNotOverHTTP(t *testing.T) {
 			t.Errorf("upstream-power-lost looked along %+v, want ac_power from pdu-1's 3", r.Relationship)
 		}
 	}
-	if want := map[string]string{"connected-component-down": "event", "upstream-power-lost": "related_event", "upstream-network-lost": "relationship", "host-down": "relationship", "switch-port-down": "relationship", "source-down": "event"}; alone.Caused || alone.Cause != nil || !maps.Equal(said, want) {
+	if want := map[string]string{"connected-component-down": "event", "upstream-power-lost": "related_event", "upstream-network-lost": "relationship", "host-down": "relationship", "switch-port-down": "relationship", "source-down": "event", "outlet-switched-off": "related_event", "outlet-off-battery-empty": "related_event"}; alone.Caused || alone.Cause != nil || !maps.Equal(said, want) {
 		t.Errorf("an alarm that stands alone says %+v, want %v", alone, want)
 	}
 	hidden := func(raw string, names bool) {
@@ -197,7 +197,7 @@ func TestCorrelationRulesOverHTTP(t *testing.T) {
 	for _, r := range list.Rules {
 		on[r.Name] = r.Enabled
 	}
-	if want := map[string]bool{"connected-component-down": true, "not-a-shipped-rule": true, "source-down": true, "switch-port-down": true, "upstream-power-lost": false, "upstream-network-lost": true, "host-down": true}; !maps.Equal(on, want) {
+	if want := map[string]bool{"connected-component-down": true, "not-a-shipped-rule": true, "source-down": true, "switch-port-down": true, "upstream-power-lost": false, "upstream-network-lost": true, "host-down": true, "outlet-switched-off": true, "outlet-off-battery-empty": true}; !maps.Equal(on, want) {
 		t.Errorf("rules on = %v, want %v", on, want)
 	}
 	f.c.do(f.owner, http.MethodDelete, rules+"/local/not-a-shipped-rule", nil, http.StatusNoContent)

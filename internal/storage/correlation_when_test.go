@@ -54,6 +54,21 @@ func (r *causeRig) cameras(t *testing.T, charge map[string]float64) {
 		}
 	}
 	r.enable(t, "upstream-power-lost", false)
+	// The shipped outlet rules read battery-charge too, and these tests are
+	// about what one rule of the operator's reads.
+	r.enable(t, "outlet-switched-off", false)
+	r.enable(t, "outlet-off-battery-empty", false)
+	r.dropPastRules(t)
+}
+
+// dropPastRules drops the forms kept of rules just switched off, as the sweep
+// does ten minutes later when no open alarm needs them, so that their whens are
+// no longer saved for.
+func (r *causeRig) dropPastRules(t *testing.T) {
+	t.Helper()
+	if _, err := r.conn.Exec(r.ctx, `delete from past_correlation_rule`); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (r *causeRig) charge(t *testing.T, comp, instance string, c float64) {

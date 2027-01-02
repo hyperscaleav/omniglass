@@ -602,7 +602,7 @@ func TestEveryShippedCorrelationRuleNamesShippedValues(t *testing.T) {
 			}
 		}
 	}
-	if want := []string{"connected-component-down", "host-down", "source-down", "switch-port-down", "upstream-network-lost", "upstream-power-lost"}; !slices.Equal(names, want) {
+	if want := []string{"connected-component-down", "host-down", "outlet-off-battery-empty", "outlet-switched-off", "source-down", "switch-port-down", "upstream-network-lost", "upstream-power-lost"}; !slices.Equal(names, want) {
 		t.Errorf("shipped rules = %v, want %v", names, want)
 	}
 }
@@ -613,6 +613,12 @@ func TestEveryShippedCorrelationRuleNamesShippedValues(t *testing.T) {
 func TestAnOutageTakesInAlarmsWithNoSharedRowLock(t *testing.T) {
 	t.Parallel()
 	r := newCauseRig(t)
+	// A rule that reads a value saves it on each alarm as it is raised, in a
+	// savepoint, which locks that alarm's row by itself. The shipped battery
+	// rule is one (#4175), so it is off: this is about the alarms taken in.
+	r.enable(t, "outlet-switched-off", false)
+	r.enable(t, "outlet-off-battery-empty", false)
+	r.dropPastRules(t)
 	below := []*storage.Alarm{r.down(t, "display-1"), r.down(t, "decoder-1")}
 	r.down(t, "switch-1")
 	for _, a := range below {

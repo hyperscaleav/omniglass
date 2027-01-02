@@ -81,12 +81,12 @@ func outletHeld(ctx context.Context, q querier, r EventRule, pduID, outlet strin
 			select c.dispatched_at, c.id, c.params ->> 'state' = '`+supplyCarriers[CommandPowerCycle].cycle+`' as cycle
 			from command c join command_type ct on ct.id = c.command_type_id
 			where c.component_id = $1::uuid and c.ts > $3::timestamptz - interval '1 day' and c.instance = $2 and c.via_component_id is null
-			  and ct.official and ct.name = '`+supplyCarriers[CommandPowerCycle].command+`' and `+holdRunningSQL("$3::timestamptz")+`
+			  and ct.official and ct.namespace = 'builtin' and ct.name = '`+supplyCarriers[CommandPowerCycle].command+`' and `+holdRunningSQL("$3::timestamptz")+`
 			union all
 			select c.dispatched_at, c.id, true
 			from command c join command_type ct on ct.id = c.command_type_id
 			where c.via_component_id = $1::uuid and c.ts > $3::timestamptz - interval '1 day' and c.target_instance = $2
-			  and ct.official and ct.name = '`+CommandPowerCycle+`' and `+holdRunningSQL("$3::timestamptz")+`
+			  and ct.official and ct.namespace = 'builtin' and ct.name = '`+CommandPowerCycle+`' and `+holdRunningSQL("$3::timestamptz")+`
 		) sent order by dispatched_at desc, id desc limit 1`, pduID, outlet, now).Scan(&cycle)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
