@@ -59,6 +59,8 @@
 // cleared before the camera rolls) also puts a state, waits until a read holds
 // a text, and pauses while time passes, all off camera:
 //
+//     - patch: /correlation-rules/local/<name>      # a PATCH, any 2xx is done
+//       body: { enabled: true }
 //     - put: /components/<addr>/impairment          # a PUT, any 2xx is done
 //     - patch: /correlation-rules/<ns>/<name>      # a PATCH, the same
 //       body: { unplugged: true }

@@ -8,7 +8,8 @@ refs: [4591, 4174, 4197, 4198, 3759]
 
 - **Date:** 2027-01-01 | **Status:** Accepted | **Pages:** [rules and severity](/admin-guide/automation/rules/#several-events-in-one-rule), [alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)
 - **Decision:** (#4591)
-  1. **Each side is a list** with at least one entry. Any event on one side pairs with any event on the other. The order
+  1. **Each side is a list** with at least one entry, and no most: every entry of one is paired with every entry of
+     the other. Any event on one side pairs with any event on the other. The order
      of a list means nothing, and an event is listed once on a side.
   2. **A setting about one event stays on its entry:** `alarm_effect`, `caused` and `same_port`. `same_port` leaves
      `relationship`: it goes on the entry for the component at the upstream end of the connection, where the port is.
@@ -23,7 +24,9 @@ refs: [4591, 4174, 4197, 4198, 3759]
   took several rules.
 - **Limit:** the one `when` is asked of every pair and cannot tell which event of a list happened. Two events that need
   different checks still need two rules.
-- **Upgrade:** each saved rule, each earlier form of a rule and each rule in the audit history becomes a list of one.
-  Grouped alarms get the pair their rule named. Going back keeps the first entry of each list.
+- **Upgrade:** each saved rule and each earlier form of a rule becomes a list of one. The audit log is not rewritten: a row
+  written before the upgrade keeps the shape a rule had then.
+  An open grouped alarm gets the pair its rule named where that pair is what it and its cause are about, else none.
+  A cleared one keeps none. Going back keeps the first entry of each list.
 - **Rejected:** a list of pairs, which makes the writer spell out every combination. A name for the event in `when`, which
   is a change to the expression language and can be added later without changing the lists.
