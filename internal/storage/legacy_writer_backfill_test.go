@@ -73,8 +73,6 @@ const rekeyEmptyInstanceMigration = "20261129014821_observed_values_move_to_the_
 const metricTrendFirstLastFile = "20261204202502_metric_trend_first_last_ts.sql"
 
 // metricSeriesRecordFile gives a metric series the record it is about (#3820).
-const goneValuesFile = "20270101221437_rules_look_again_at_gone_values.sql"
-
 const metricSeriesRecordFile = "20261223183001_metric_series_names_its_record.sql"
 
 // metricSeriesDoubtFile takes back the ones the upgrade could not know (#4186).
@@ -95,6 +93,9 @@ const typeDeleteFile, typeDeleteValidateFile = "20270101153656_type_delete_keeps
 // endedRowsFile notes what ended table rows took (#4548), which it reads from
 // metric_series too.
 const endedRowsFile = "20270101194044_ended_rows_look_again.sql"
+
+// goneValuesFile adds why a value is gone to the record file's queue (#4547).
+const goneValuesFile = "20270101221437_rules_look_again_at_gone_values.sql"
 
 // belowNarrowMetric stands a fixture's database just below the narrow metric
 // lane (#1275): the backfill is frozen at the wide metric table it ran
