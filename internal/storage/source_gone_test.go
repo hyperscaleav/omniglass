@@ -1,6 +1,11 @@
 package storage_test
 
-import "testing"
+import (
+	"testing"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/rules"
+)
 
 // A stored value counts only while something still gives it (#4583, #4598),
 // whether or not something else gives the same value. What is left is what a
@@ -209,5 +214,32 @@ func TestAQuietEndpointsReadingStillCounts(t *testing.T) {
 				})
 			})
 		}
+	}
+}
+
+// A window reads history, so a deleted endpoint's earlier readings stay in it
+// until they age out (ADR-3820, and #4583's ruling).
+func TestAWindowStillCountsADeletedEndpointsEarlierReadings(t *testing.T) {
+	t.Parallel()
+	for _, c := range []endedCase{
+		{name: "property", key: "power-state", calc: `any(n, .value == "off") ? 1.0 : 0.0`},
+		{name: "metric", key: "participant-count", calc: `any(n, .value > 50) ? 1.0 : 0.0`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bothWays(t, func(t *testing.T, single bool) {
+				r := newEndedRig(t)
+				r.single = single
+				r.snmp("codec-1")
+				r.calcAlarmOn(c.calc, rules.CalcInput{Alias: "n", Key: c.key, Window: 60})
+				r.reads("codec-1", "snmp", 90, "off")
+				r.wantAlarm("read", true)
+				r.deleteSNMP("codec-1")
+				r.wantAlarm("the window still holds the reading", true)
+				r.clock(r.at.Add(10 * time.Minute))
+				r.settled()
+				r.wantEnded("the window ran out")
+			})
+		})
 	}
 }

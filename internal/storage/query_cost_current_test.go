@@ -34,11 +34,11 @@ func polledFleet(t testing.TB, db *querycost.DB, items int, kind string) *storag
 		select 'snmp', 'snmp', c.id, (select id from driver where name = 'probe'), '{}' from component c where c.name like 'codec-%'`)
 	if kind == rules.OwnerSystem {
 		db.Exec(t, `insert into system (name) select 'room-' || n from generate_series(1, $1::int) n`, items)
-		db.Exec(t, `insert into membership_relationship (upstream_component_id, downstream_system_id)
-			select c.id, s.id from generate_series(1, $1::int) n join component c on c.name = 'codec-' || n join system s on s.name = 'room-' || n`, items)
-		db.Exec(t, `insert into system_slot (system_id, name, label) select id, 'seat', 'Seat' from system`)
-		db.Exec(t, `insert into slot_fill (system_id, slot_id, membership_relationship_id)
-			select m.downstream_system_id, s.id, m.id from membership_relationship m join system_slot s on s.system_id = m.downstream_system_id`)
+		db.Exec(t, `insert into membership_relationship (upstream_component_id, downstream_system_id, by)
+			select c.id, s.id, 'hand' from generate_series(1, $1::int) n join component c on c.name = 'codec-' || n join system s on s.name = 'room-' || n`, items)
+		db.Exec(t, `insert into system_slot (owner_kind, system_id, name, label) select 'system', id, 'seat', 'Seat' from system`)
+		db.Exec(t, `insert into slot_fill (system_id, slot_id, membership_relationship_id, position)
+			select m.downstream_system_id, s.id, m.id, 1 from membership_relationship m join system_slot s on s.system_id = m.downstream_system_id`)
 	}
 	for _, r := range []struct{ name, in, reduce, out string }{
 		{"count", "participant-count", "max(x)", "most"},
@@ -163,7 +163,7 @@ func TestQueryCostOfReadingSystemsOwnValues(t *testing.T) {
 				select p.ts - h * interval '1 minute', p.owner_kind, p.system_id, p.record_id, p.property_type_id, p.instance,
 					to_jsonb(case when h % 2 = 0 then 'idle' else 'active' end), p.provenance, p.source, p.upstream_component_id
 				from property p cross join generate_series(1, 20) h where p.system_id is not null and p.provenance = 'observed'`)
-			rows, err := db.Conn.Query(ctx, `select id::text from system`)
+			rows, err := db.Conn.Query(ctx, `select distinct system_id::text from property where system_id is not null and provenance = 'observed'`)
 			if err != nil {
 				t.Fatal(err)
 			}

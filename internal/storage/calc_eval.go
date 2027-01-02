@@ -1536,6 +1536,10 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 	}
 	got, cached := calcPrefetchFrom(ctx).input(calcInputKey{owner: owner.id, keyID: in.KeyID, instance: in.Instance, one: one != ""})
 	if !cached {
+		// As in prefetchInput.
+		if err := noJIT(ctx, tx); err != nil {
+			return calcRead{}, err
+		}
 		rows, err := tx.Query(ctx, sql, args...)
 		if err != nil {
 			return calcRead{}, fmt.Errorf("storage: read calc input %s: %w", in.Key, err)

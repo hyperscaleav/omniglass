@@ -1815,6 +1815,11 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 	for _, o := range owners {
 		pf.inputs[calcInputKey{owner: o, keyID: keyID, instance: instance, one: one}] = nil
 	}
+	// Postgres prices the liveness checks far above what they cost and would
+	// compile the read each time.
+	if err := noJIT(ctx, tx); err != nil {
+		return err
+	}
 	rows, err := tx.Query(ctx, sql, args...)
 	if err != nil {
 		return fmt.Errorf("storage: prefetch calc input: %w", err)
