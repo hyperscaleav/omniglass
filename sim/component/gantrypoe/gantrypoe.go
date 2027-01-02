@@ -276,7 +276,7 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Gantry", Model: "PoE", ComponentType: "network-device",
+			Manufacturer: "Gantry", Model: "PoE", ComponentType: "network-switch",
 			Summary: "Gantry PoE managed PoE switch",
 		},
 		// A model's state is its own ports list and the name it reports.
