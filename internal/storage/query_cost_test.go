@@ -344,6 +344,53 @@ func TestQueryCostOfCheckingReasonsAgain(t *testing.T) {
 	})
 }
 
+// A scoped reader's alarm list asks which reasons were read off components they
+// may not open, over every form of the rules behind them (#4578). The type
+// catalog those forms compile against is read once, however many forms there are.
+func TestQueryCostOfCheckingWhichReasonsAReaderMaySee(t *testing.T) {
+	t.Parallel()
+	var alarm string
+	querycost.Check(t, querycost.Path{
+		Name: "a scoped reader's alarm list checks which reasons they may see",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'strip', (select id from product limit 1)`)
+			db.Exec(t, `insert into component (name, product_id) select 'leaf', (select id from product limit 1)`)
+			db.Exec(t, unreachableSQL, `strip`)
+			db.Exec(t, unreachableSQL, `leaf`)
+			db.Exec(t, `update alarm set correlation_rule_id = r.id, cause_protocol = 'ac_power',
+					root_alarm_id = s.id, cause_alarm_id = s.id, cause_component_id = s.component_id
+				from correlation_rule r, alarm s join component sc on sc.id = s.component_id and sc.name = 'strip'
+				where r.name = 'upstream-power-lost' and alarm.id <> s.id`)
+			// Each past form says something of its own, so none is the same text.
+			db.Exec(t, `insert into past_correlation_rule (rule_id, rule_name, events, related_events, side, protocols, time_limit, "when", rule_official, since, until, replaced_at)
+				select r.id, r.name, r.events, r.related_events, r.side, r.protocols, r.time_limit, r."when" || ' && ' || n || ' > 0', r.official, n, n + 1, now() - interval '1 day'
+				from correlation_rule r, generate_series(1, $1::int) n where r.name = 'upstream-power-lost'`, items)
+			if err := db.Conn.QueryRow(ctx, `select a.id::text from alarm a join component c on c.id = a.component_id where c.name = 'leaf'`).Scan(&alarm); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `vacuum analyze`)
+			return func() error {
+				_, err := gw.ReasonReads(ctx, []string{alarm}, scope.Set{})
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var forms int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from past_correlation_rule`).Scan(&forms); err != nil {
+				t.Fatal(err)
+			}
+			if forms != items {
+				t.Errorf("%d earlier forms, want %d: the path had nothing to compile", forms, items)
+			}
+		},
+	})
+}
+
 // The sweep looks after fifty earlier forms of rules, each kept for one open alarm of
 // thousands (#4197). It reads the open alarms once, not once for each form.
 func TestQueryCostOfKeepingEarlierFormsOfRules(t *testing.T) {

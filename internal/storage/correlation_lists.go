@@ -503,10 +503,18 @@ func (p *PG) ReasonReads(ctx context.Context, alarmIDs []string, read scope.Set)
 	if _, err := pgx.ForEachRow(rows, []any{&id, &text}, func() error { forms = append(forms, [2]string{id, text}); return nil }); err != nil {
 		return nil, fmt.Errorf("storage: the rules behind the reasons of %d alarms: %w", len(alarmIDs), err)
 	}
+	if len(forms) == 0 {
+		return map[string]bool{}, nil
+	}
+	// One read of the catalog for every form, however many there are.
+	catalog, err := catalogEnvSpec(ctx, p.pool, nil)
+	if err != nil {
+		return nil, err
+	}
 	var reads listReads
 	var listed []string
 	for _, f := range forms {
-		w, err := compiledWhen(ctx, p.pool, f[1])
+		w, err := whenIn(catalog, f[1])
 		switch {
 		case err != nil:
 			reads.everyPath() // what it read cannot be told, so take all it could

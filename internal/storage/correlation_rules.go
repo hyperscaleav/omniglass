@@ -448,6 +448,12 @@ func compiledWhen(ctx context.Context, q querier, when string) (*rules.Correlati
 	if err != nil {
 		return nil, err
 	}
+	return whenIn(catalog, when)
+}
+
+// whenIn compiles when against a type catalog already read, for a caller with
+// many to compile. Pure.
+func whenIn(catalog rules.StandardEnvSpec, when string) (*rules.CorrelationWhen, error) {
 	return rules.CompileCorrelation(rules.CorrelationEnvSpec{Property: catalog.Property, Metric: catalog.Metric}, when)
 }
 
