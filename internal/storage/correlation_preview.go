@@ -136,8 +136,9 @@ func (s *ruleSet) withAll(ctx context.Context, q querier, changes []ruleChange) 
 	return next, nil
 }
 
-// newRuleID stands for a rule not saved yet.
-const newRuleID = "00000000-0000-0000-0000-000000000000"
+// newRuleID stands for a rule not saved yet. It sorts after every saved id, as the
+// id the rule gets will, since the id settles a tie between two rules.
+const newRuleID = "ffffffff-ffff-ffff-ffff-ffffffffffff"
 
 // with is the set as it would be with the rule before replaced by after, nil for
 // gone, for every alarm.

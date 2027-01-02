@@ -241,7 +241,7 @@ func relatedRules(ctx context.Context, q querier) ([]*relatedRule, error) {
 		var r relatedRule
 		c := &r.CorrelationRule
 		err := row.Scan(&c.ID, &c.Name, &c.Label, &c.Description, &c.Event, &c.Related, &c.Relationship.Side, &c.Relationship.Protocols,
-			&c.TimeLimit, &c.When, &c.Type, &c.Enabled, &c.Official, &c.CreatedAt, &c.UpdatedAt, &c.since, &r.linkedSince)
+			&c.TimeLimit, &c.When, &c.Type, &c.Enabled, &c.Official, &c.CreatedAt, &c.UpdatedAt, &c.since, &c.CopyOf, &r.linkedSince)
 		return &r, err
 	})
 	if err != nil {
