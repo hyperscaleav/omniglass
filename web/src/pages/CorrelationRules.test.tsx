@@ -326,7 +326,8 @@ describe("the new rule form", () => {
     expect(within(form).getByRole("region", { name: "Then any of these roll up under it" }).textContent).toContain("on any device it powers");
     expect(said()).toContain("such as ups-1");
     expect(said()).toContain("AC power within 10 minutes");
-    expect(said()).toContain("display-1");
+    expect(said()).toContain("ComponentPower off");
+    expect(said()).not.toContain("display-1");
     expect(said()).toContain("Power off on any device it powers");
     expect(within(form).getByTestId("correlation-name").textContent).toBe("UPS on battery on a power source");
     // The API lists no connections fleet-wide, so nothing is said of which exist.
@@ -358,8 +359,8 @@ describe("the new rule form", () => {
     await fill();
     await previewed();
     expect(within(form).getByTestId("correlation-preview").textContent).toContain("caused by display-1 (Connected component down)");
-    expect(said()).toContain("display-1");
-    expect(said()).not.toContain("switch-1");
+    // The top box and one under it: the other rule's alarm is not drawn.
+    expect(within(within(form).getByTestId("correlation-picture")).getAllByRole("img", { name: "in alarm" }).length).toBe(2);
   });
 
   it("draws labels, each device's own event, and which endpoint each row is", async () => {
@@ -373,10 +374,9 @@ describe("the new rule form", () => {
     const rows = within(form).getByTestId("correlation-preview").textContent!;
     expect(rows).toContain("Video Bar Reachability lost, https");
     expect(rows).toContain("Video Bar Reachability lost, wss");
-    expect(said()).toContain("Video BarReachability lost");
-    // The name is on hover or focus.
-    fireEvent.focus(within(within(form).getByTestId("correlation-picture")).getByText("Video Bar"));
-    await waitFor(() => expect(screen.getByRole("tooltip").textContent).toBe("bar-1"));
+    // The boxes underneath say what kind of thing; the names stay in the list.
+    expect(said()).toContain("ComponentReachability lost");
+    expect(said()).not.toContain("Video Bar");
     expect(within(within(form).getByTestId("correlation-picture")).getAllByRole("img", { name: "in alarm" }).length).toBe(2);
   });
 

@@ -13,7 +13,7 @@ import {
   dropRelation,
   triggerBox,
   triggerWhere,
-  pictureExamples, shortNames,
+  pictureExamples,
   previewFacts,
   whyNothing,
 } from "./correlation_story";
@@ -119,14 +119,6 @@ describe("the picture's example", () => {
     ]);
   });
 
-  it("drops from a box the start of a name that every box shares", () => {
-    const top = "hq-conference-1-power-1";
-    expect(shortNames(top, ["hq-conference-1-amplifier-1", "hq-conference-1-codec-1"])).toEqual(["amplifier-1", "codec-1"]);
-    // Not down to a bare number, nor for one shared word, nor when one box differs.
-    expect(shortNames("room-2-display-1", ["room-2-display-2"])).toEqual(["display-2"]);
-    expect(shortNames("pdu-1", ["pdu-2"])).toEqual(["pdu-2"]);
-    expect(shortNames(top, ["hq-conference-1-amplifier-1", "lab-codec-1"])).toEqual(["hq-conference-1-amplifier-1", "lab-codec-1"]);
-  });
 });
 
 const end = (id: string) => ({ alarm_id: id, component: id, component_id: id });

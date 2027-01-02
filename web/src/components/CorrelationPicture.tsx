@@ -6,7 +6,7 @@ import { resolveIcon } from "./icons";
 import Tooltip from "./ui/Tooltip";
 import { entityLabel } from "../lib/entities";
 import { eventLabel, spoken, type EventOption } from "../lib/correlation_form";
-import { chosen, followWhere, linesOf, triggerWhere, shortNames, type Example, type Part } from "../lib/correlation_story";
+import { chosen, followWhere, linesOf, triggerWhere, type Example, type Part } from "../lib/correlation_story";
 import type { CorrelationDraft } from "../lib/correlation_rules";
 
 // A correlation rule drawn (#3759): what sets it off on top, what follows
@@ -77,14 +77,9 @@ export default function CorrelationPicture(p: {
   const relation = () => either(chosen(p.draft).map((r) => r.label));
   const top = () => first(triggerWhere(p.draft) || (p.draft.type === "caused_by" ? "what sets it off" : "one event"));
   const bottom = () => first(followWhere(p.draft) || (p.draft.type === "caused_by" ? "what rolls up under it" : "the other event"));
-  // The boxes under the top one: a label, or a name without what all share.
-  const kids = () => {
-    const ex = example();
-    if (!ex) return [];
-    const shown = ex.kids.slice(0, SHOWN);
-    const short = shortNames(ex.name, shown.map((k) => k.name));
-    return shown.map((k, i) => ({ ...k, title: entityLabel({ name: short[i]!, label: k.label }) }));
-  };
+  // The boxes under the top one stand for what follows: the names are in the
+  // preview's list.
+  const kids = () => example()?.kids.slice(0, SHOWN) ?? [];
   const more = () => Math.max(0, (example()?.kids.length ?? 0) - SHOWN);
   const branches = () => kids().length + (more() ? 1 : 0);
   const icon = (id: string) => p.icons?.get(id) ?? "box";
@@ -131,13 +126,18 @@ export default function CorrelationPicture(p: {
         }
       >
         <span aria-hidden="true" class="h-3 w-0.5 bg-primary" />
+        {/* On a narrow screen the line turns from the middle to the run beside the stack. */}
+        <span aria-hidden="true" class="relative h-3 w-full sm:hidden">
+          <span class="absolute left-1.5 right-[calc(50%-1px)] top-0 h-0.5 bg-primary" />
+          <span class="absolute bottom-0 left-1.5 top-0 w-0.5 bg-primary" />
+        </span>
         {/* One line that branches into every box: across them, or down the stack. */}
         <ul class="flex w-full flex-col sm:flex-row sm:justify-center">
           <For each={kids()} keyed={false}>
             {(k, i) => (
               <li class="relative flex min-w-0 pb-2 pl-5 sm:max-w-40 sm:flex-1 sm:px-1 sm:pb-0 sm:pt-4">
                 <Branch first={i === 0} last={i === branches() - 1} />
-                <Node stacked icon={icon(k().id)} title={k().title} full={k().name} event={k().events.join(" and ")} alarm />
+                <Node stacked icon={icon(k().id)} title="Component" event={k().events.join(" and ")} alarm />
               </li>
             )}
           </For>

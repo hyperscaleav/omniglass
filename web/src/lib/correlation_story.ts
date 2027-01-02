@@ -163,20 +163,6 @@ export function pictureExamples(moves: readonly Move[]): Example[] {
   return out.sort((a, b) => b.kids.length - a.kids.length || a.name.localeCompare(b.name));
 }
 
-// shortNames is the names under top without the leading words all of them and
-// top share. It keeps them where that would leave a bare number, or drop a
-// single word.
-export function shortNames(top: string, names: readonly string[]): string[] {
-  const parts = [top, ...names].map((n) => n.split("-"));
-  let n = 0;
-  while (parts.every((p) => n < p.length - 1 && p[n] === parts[0]![n])) n++;
-  for (; n > 1; n--) {
-    const short = parts.slice(1).map((p) => p.slice(n).join("-"));
-    if (short.every((x) => /[a-z]/i.test(x))) return short;
-  }
-  return [...names];
-}
-
 // ---- the preview -----------------------------------------------------------
 
 type Moved = NonNullable<CorrelationOutcome["alarms"]>[number];
