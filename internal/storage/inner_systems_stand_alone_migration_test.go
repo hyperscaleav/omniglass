@@ -23,7 +23,7 @@ const innerSystemsVersion = "20261231230525"
 
 // dropSystemParentVersion is the upgrade that drops a system's parent
 // (#4588). Rolling it back brings the column back.
-const dropSystemParentVersion = "20270101204506"
+const dropSystemParentVersion = "20270102015748"
 
 // runMigrationUp runs one migration's up statements again, by hand.
 func runMigrationUp(t *testing.T, conn *pgx.Conn, version string) {
