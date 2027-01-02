@@ -60,6 +60,9 @@ charge left (clearing past a fifth, so a pack at the line does not flap), `stora
 on a component whose own storage is past 95% full, `recorder-failed` a high one on a capture appliance
 whose recorder reports failed, `lamp-out` an average one on a component whose own lamp reports failed,
 and `agent-stale` a warning on a component whose management agent has not beaten for five minutes.
+`outlet-off` opens an `average` alarm on a PDU about one outlet when that outlet has read off for 15 s and a
+component is plugged into it, and clears when the outlet reads on or nothing is plugged into it
+([what it explains](/concepts/health-and-alarms/alarms-actions/#an-outlet-switched-off)).
 A component's alarm states a truth of that one box; a
 condition across components (no picture on the input a system expects, a routing mismatch) is evaluated by
 a [system event rule](/admin-guide/catalog/standards/#system-event-rules) over the system's slots, and its alarm is
@@ -772,7 +775,8 @@ omniglass correlation-rule create --name battery-ran-out --label "Battery ran ou
 
 A camera last read at 80% stands alone and people are told. One last read at 4% is grouped under the outlet.
 The shipped `upstream-power-lost` does not ask about batteries. Switch it off, or it still groups both. Alarms
-behind a dead switch, or on a host that is down, have shipped rules of their own and are still grouped.
+behind a dead switch, or on a host that is down, have shipped rules of their own and are still grouped. For
+an outlet that was switched off, the two shipped outlet rules ask about `battery-charge` themselves.
 
 `when` only narrows. The other fields pick the two alarms, and `when` can then say no. It reads the two
 events and the connection between them. The [table of expressions](/concepts/rules/expressions/) lists each

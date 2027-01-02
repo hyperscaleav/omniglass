@@ -18,6 +18,8 @@ refs: [4411, 4369, 2895]
   the clear criteria keeps its job: an alarm on another port that is between its two limits stays, and
   connecting a link closes nothing early. The due mark names the ports that lost a link, so a lost wake still
   closes it.
+  **Amended (#4175):** a power cord that is taken away counts as a network link does, since a rule reads the
+  outlets too ([ADR-4175](/developer/architecture/decisions/adr-4175/)).
   A test reads the source and fails when a write of a link reaches no rerun and is not listed with the reason no
   rule reads it.
 - **Context:** each writer had its own call to the rules, and a writer that forgot one left an alarm that no

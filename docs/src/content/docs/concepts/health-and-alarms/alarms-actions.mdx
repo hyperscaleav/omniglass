@@ -852,6 +852,16 @@ rule says what it is about.
   a port already dark raises the alarm after the sustain, and removing the last one clears it. The
   match is exact: a connection's port must be spelled as the switch names it (`ge2`, its `ifName`), the
   spelling a discovery proposal carries.
+- <a id="an-outlet-switched-off"></a>**An outlet switched off speaks for what is plugged into it.** One event
+  rule ships for it: **`outlet-off`** fires when an outlet a power cord comes from reads `off` for 15 s, raising
+  one `average` alarm on the PDU about that outlet. An outlet with nothing plugged in raises nothing. The
+  alarm closes when the outlet reads on, or when nothing is plugged into it any more. Two shipped rules make it
+  the cause of the component on that outlet, and of no other. `outlet-switched-off` covers a component that
+  reports no battery, whose alarm opens within 10 minutes. `outlet-off-battery-empty` covers one read at 10%
+  charge or less when its alarm opens, within 24 hours. A component with charge left stands alone. So does one
+  that fails long after an outlet was left off, and people are told
+  ([ADR-4175](/developer/architecture/decisions/adr-4175/)). The rule's criteria read
+  `connection_ports.ac_power.source`, the outlets the component's power cords come from.
 - **A dark device can be why its port is dark.** When a power strip loses power, everything it feeds goes
   dark, and so does each switch port those devices are plugged into. The shipped `connected-component-down`
   puts those port alarms under the strip too, so people are told once. It asks two things of the device
@@ -994,7 +1004,8 @@ would otherwise never hear that their own room is down
   even someone who cannot open the new one.
 
 A planned disruption (a reboot, an outlet cycle) raises no alarm while its hold stands, the
-`port-link-down` alarm of the switch port its device is plugged into included,
+`port-link-down` alarm of the switch port its device is plugged into included, and the `outlet-off` alarm of
+the outlet being cycled,
 so it never roots one: correlation is for the outages nobody planned.
 
 A `caused_by` rule says what can cause what. The rest is the same for every such rule and is not one: walking from one
@@ -1230,7 +1241,7 @@ with the targets it sends to and its opt-outs, and the `notification` delivery r
 ## Limits today
 
 - **Related events are shown by the API and the CLI.** The alarm and event pages do not show them yet ([#3759](https://github.com/hyperscaleav/omniglass/issues/3759)).
-- **A second way up is not weighed.** A display with two power supplies is grouped under a PDU that failed in the last ten minutes even when the other still feeds it, and a display is grouped under a failed core switch even when the switch between them still answers. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
+- **A second way up is not weighed.** A display with two power supplies is grouped under a PDU that failed, or an outlet that was switched off, in the last ten minutes even when the other still feeds it, and a display is grouped under a failed core switch even when the switch between them still answers. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
 - **A second power feed that is dead but not seen leaves an extra root.** A display has two power strips and both are dead, but nothing reports the second one. The display's switch port then keeps an alarm of its own beside the first strip's. Tracked in [#3637](https://github.com/hyperscaleav/omniglass/issues/3637).
 - **A port keeps its cause when a second power strip comes back.** A display's two strips both die, then one returns and the display stays dark. The display's switch port stays grouped under the other strip, and people are not told about it, until that strip is back too. A new connection does not have open alarms checked again either. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
 - **No flows or lineage guard.** An action rule runs one `notify` step. There are no multi-step flows (notify, wait, re-check, escalate), no action runs a command, and there is no lineage guard that would suppress an action whose own command caused the event it reacts to. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344).

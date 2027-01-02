@@ -146,6 +146,56 @@
       },
       "time_limit": "10m",
       "type": "caused_by"
+    },
+    {
+      "name": "outlet-switched-off",
+      "label": "Outlet switched off",
+      "description": "An outlet was switched off, so the component plugged into it stopped answering.",
+      "event": [
+        {
+          "sample_key": "endpoint-reachable"
+        }
+      ],
+      "related_event": [
+        {
+          "sample_key": "outlet-state",
+          "same_port": true
+        }
+      ],
+      "relationship": {
+        "side": "upstream",
+        "protocols": [
+          "ac_power"
+        ]
+      },
+      "time_limit": "10m",
+      "when": "!event.has[\"battery-charge\"]",
+      "type": "caused_by"
+    },
+    {
+      "name": "outlet-off-battery-empty",
+      "label": "Battery ran out on a switched off outlet",
+      "description": "An outlet was switched off, and the component plugged into it ran on its battery until it was flat, then stopped answering.",
+      "event": [
+        {
+          "sample_key": "endpoint-reachable"
+        }
+      ],
+      "related_event": [
+        {
+          "sample_key": "outlet-state",
+          "same_port": true
+        }
+      ],
+      "relationship": {
+        "side": "upstream",
+        "protocols": [
+          "ac_power"
+        ]
+      },
+      "time_limit": "24h",
+      "when": "event.value[\"battery-charge\"] <= 0.1",
+      "type": "caused_by"
     }
   ],
   "notice_gap": "5m"

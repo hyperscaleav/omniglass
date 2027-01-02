@@ -25,8 +25,8 @@
 #                  the very port the connection comes from (always so with side:
 #                  downstream)
 #   time_limit     the longest time between the two events
-#   when           left out here: an expression that narrows what the fields above
-#                  picked (#4197)
+#   when           an expression that narrows what the fields above
+#                  picked (#4197); left out for most rules
 #   type           caused_by: the related event caused the event
 # host is not a connection's protocol until #3635 moves it.
 correlation_rules:
@@ -82,4 +82,30 @@ correlation_rules:
     related_event: [{ sample_key: endpoint-reachable, alarm_effect: outage, caused: true }]
     relationship: { side: downstream, protocols: [network] }
     time_limit: 10m
+    type: caused_by
+
+  # An outlet switched off is why what it feeds stopped answering (#4175). The
+  # outlet's alarm is about the very outlet the power cord comes from, so the
+  # other components on the PDU are not grouped. A component that reports a
+  # battery runs on until it is flat, so it is grouped only when its battery was
+  # read at a tenth or less, and then for a day. A time limit keeps an outlet
+  # left off for good from explaining what fails later.
+  - name: outlet-switched-off
+    label: Outlet switched off
+    description: An outlet was switched off, so the component plugged into it stopped answering.
+    event: [{ sample_key: endpoint-reachable }]
+    related_event: [{ sample_key: outlet-state, same_port: true }]
+    relationship: { side: upstream, protocols: [ac_power] }
+    time_limit: 10m
+    when: '!event.has["battery-charge"]'
+    type: caused_by
+
+  - name: outlet-off-battery-empty
+    label: Battery ran out on a switched off outlet
+    description: An outlet was switched off, and the component plugged into it ran on its battery until it was flat, then stopped answering.
+    event: [{ sample_key: endpoint-reachable }]
+    related_event: [{ sample_key: outlet-state, same_port: true }]
+    relationship: { side: upstream, protocols: [ac_power] }
+    time_limit: 24h
+    when: 'event.value["battery-charge"] <= 0.1'
     type: caused_by

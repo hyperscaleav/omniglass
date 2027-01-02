@@ -440,7 +440,12 @@
       {
        "name": "component.connection_ports.network.source",
        "type": "[]string",
-       "doc": "The component's ports that a network link leaves from (a switch port a codec is plugged into), sorted; empty when none. instance in component.connection_ports.network.source reads only the ports something is connected to"
+       "doc": "The component's ports that a connection of this kind leaves from (a switch port a codec is plugged into, a PDU outlet a display is), sorted; empty when none. instance in component.connection_ports.network.source reads only the ports something is connected to"
+      },
+      {
+       "name": "component.connection_ports.ac_power.source",
+       "type": "[]string",
+       "doc": "The component's ports that a connection of this kind leaves from (a switch port a codec is plugged into, a PDU outlet a display is), sorted; empty when none. instance in component.connection_ports.network.source reads only the ports something is connected to"
       },
       {
        "name": "var",
@@ -506,7 +511,12 @@
       {
        "name": "component.connection_ports.network.source",
        "type": "[]string",
-       "doc": "The component's ports that a network link leaves from (a switch port a codec is plugged into), sorted; empty when none. instance in component.connection_ports.network.source reads only the ports something is connected to"
+       "doc": "The component's ports that a connection of this kind leaves from (a switch port a codec is plugged into, a PDU outlet a display is), sorted; empty when none. instance in component.connection_ports.network.source reads only the ports something is connected to"
+      },
+      {
+       "name": "component.connection_ports.ac_power.source",
+       "type": "[]string",
+       "doc": "The component's ports that a connection of this kind leaves from (a switch port a codec is plugged into, a PDU outlet a display is), sorted; empty when none. instance in component.connection_ports.network.source reads only the ports something is connected to"
       },
       {
        "name": "var",
@@ -552,7 +562,12 @@
       {
        "name": "component.connection_ports.network.source",
        "type": "[]string",
-       "doc": "The component's ports that a network link leaves from (a switch port a codec is plugged into), sorted; empty when none. instance in component.connection_ports.network.source reads only the ports something is connected to"
+       "doc": "The component's ports that a connection of this kind leaves from (a switch port a codec is plugged into, a PDU outlet a display is), sorted; empty when none. instance in component.connection_ports.network.source reads only the ports something is connected to"
+      },
+      {
+       "name": "component.connection_ports.ac_power.source",
+       "type": "[]string",
+       "doc": "The component's ports that a connection of this kind leaves from (a switch port a codec is plugged into, a PDU outlet a display is), sorted; empty when none. instance in component.connection_ports.network.source reads only the ports something is connected to"
       },
       {
        "name": "var",

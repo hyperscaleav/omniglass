@@ -42,3 +42,5 @@ refs: [2927, 1651, 1648, 2915, 2895]
   reachability value (`held`) beside up and down: every reader of the key would learn it;
   raising the alarm and marking it consequential (#2895's correlation): that epic is for
   unplanned outages, and a planned one should page nobody, not page quietly.
+- **Amended (#4175):** the `outlet-off` fire of the outlet a cycle names is held too, while the cycle's hold lasts
+  ([ADR-4175](/developer/architecture/decisions/adr-4175/)).

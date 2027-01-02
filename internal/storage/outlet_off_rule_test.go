@@ -131,8 +131,8 @@ func TestAnOutletSwitchedOffIsTheCauseOfWhatItFeeds(t *testing.T) {
 	if a := r.alarm(t, "display-1", display.ID); a.RootAlarmID != outlet.ID {
 		t.Fatalf("display-1 = root %q, want the outlet alarm %s", a.RootAlarmID, outlet.ID)
 	}
-	if n := r.live(t, outlet.ID, display.ID); n != 1 {
-		t.Errorf("%d live notifications, want 1, the outlet's", n)
+	if n := r.live(t, display.ID); n != 0 {
+		t.Errorf("display-1 wrote %d live notifications, want none: the outlet's alarm tells people", n)
 	}
 	// Only the component on that outlet: display-2 fails by itself.
 	other := r.down(t, "display-2")
@@ -234,7 +234,16 @@ func TestAPowerCordMadeOrTakenAwayChecksTheOutletAgain(t *testing.T) {
 func TestASpareOutletLeftOffExplainsNothingLater(t *testing.T) {
 	t.Parallel()
 	r := newOffRig(t)
-	r.plug(t, "display-1", "5")
+	// Two supplies, each into an input of its own.
+	if err := storagetest.Disconnect(r.ctx, r.gw, "", "display-1", connection.KindPowerCord, pdu, r.all); err != nil {
+		t.Fatal(err)
+	}
+	for outlet, input := range map[string]string{"3": "psu1", "5": "psu2"} {
+		if _, _, err := r.gw.ExportWriteConnection(r.ctx, "", storage.ExportConnection{Kind: connection.KindPowerCord,
+			From: r.comps[pdu], FromPort: outlet, To: r.comps["display-1"], ToPort: input, By: "hand"}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	r.off(t, "5")
 	spare := r.oneOutletAlarm(t, "5")
 	if _, err := r.conn.Exec(r.ctx, `update alarm set raised_at = raised_at - interval '90 days', event_at = event_at - interval '90 days' where id = $1`, spare.ID); err != nil {
@@ -244,8 +253,8 @@ func TestASpareOutletLeftOffExplainsNothingLater(t *testing.T) {
 	if a := r.alarm(t, "display-1", display.ID); a.RootAlarmID != "" {
 		t.Errorf("display-1 = root %q, want none: the outlet went off 90 days ago", a.RootAlarmID)
 	}
-	if n := r.live(t, display.ID); n != 1 {
-		t.Errorf("display-1 wrote %d live notifications, want 1: people are told", n)
+	if n := r.live(t, display.ID); n == 0 || n != len(r.rows(t, display.ID)) {
+		t.Errorf("display-1 wrote %d live notifications of %d, want them all: people are told", n, len(r.rows(t, display.ID)))
 	}
 }
 
