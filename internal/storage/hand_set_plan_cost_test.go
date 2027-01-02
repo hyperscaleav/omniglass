@@ -61,8 +61,8 @@ func TestQueryCostOfAPlanOfValuesSetByHand(t *testing.T) {
 	})
 }
 
-// The upgrade finds whose value set by hand stands with one probe a property,
-// however often each was set and however much was observed.
+// The upgrade finds whose value was set by hand with one probe an owner,
+// however often it was set and however much was observed.
 func TestQueryCostOfTheUpgradeThatFindsValuesSetByHand(t *testing.T) {
 	t.Parallel()
 	raw, err := db.FS.ReadFile("migrations/" + handSetLookAgainFile)
@@ -70,14 +70,19 @@ func TestQueryCostOfTheUpgradeThatFindsValuesSetByHand(t *testing.T) {
 		t.Fatal(err)
 	}
 	up, _, _ := strings.Cut(string(raw), "-- migrate:down")
-	const name = "upgrade over a long history of a value set by hand"
-	r := querycost.Check(t, querycost.Path{
+	const name = "upgrade over many owners of a value set by hand, one with a long history"
+	querycost.Check(t, querycost.Path{
 		Name:         name,
 		LogEveryPlan: true,
-		// Items is the values tv has had of each kind.
-		Items: 20000,
+		// Items is the values tv has had of each kind, and the other
+		// components, each with one value set by hand and 20 observed.
+		Items: 2000,
 		Setup: func(t testing.TB, d *querycost.DB, items int) func() error {
 			handSetRack(t, d, items)
+			d.Exec(t, `insert into property (owner_kind, component_id, property_type_id, instance, value, provenance, source)
+				select 'component', c.id, t.id, '', '"on"', 'declared', 'operator' from component c, property_type t
+				where c.name like 'other-%' and t.name = 'power-state'`)
+			d.Exec(t, `analyze`)
 			pool := d.Pool(t)
 			return func() error {
 				for _, statement := range strings.Split(up, ";\n") {
@@ -91,16 +96,11 @@ func TestQueryCostOfTheUpgradeThatFindsValuesSetByHand(t *testing.T) {
 				return nil
 			}
 		},
-		Verify: func(t testing.TB, d *querycost.DB, _ int) {
+		Verify: func(t testing.TB, d *querycost.DB, items int) {
 			var n int
-			if err := d.Conn.QueryRow(context.Background(), `select count(*) from record_value_move`).Scan(&n); err != nil || n != 1 {
-				t.Errorf("%d owners written down (%v), want tv alone", n, err)
+			if err := d.Conn.QueryRow(context.Background(), `select count(*) from record_value_move`).Scan(&n); err != nil || n != items+1 {
+				t.Errorf("%d owners written down (%v), want %d", n, err, items+1)
 			}
 		},
 	})
-	for _, c := range r.Large.Costs {
-		if strings.Contains(c.SQL, "record_value_move") {
-			t.Logf("rows read %d\n%s", c.Read, c.Plan)
-		}
-	}
 }
