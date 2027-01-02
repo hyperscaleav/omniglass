@@ -57,7 +57,7 @@ const NO_SIGNAL: Outage = (need, feed) =>
   `${capital(feed)} sends ${need} its picture or sound. If ${feed} stops answering, it is shown as the cause when ${need} has no signal. Checks on ${need} go on.`;
 const OUTAGES: Record<string, Outage> = {
   host: (need, feed) => `${capital(need)} runs on ${feed}, so a restart of ${feed} takes it down too. If ${feed} stops answering, it is shown as the cause when ${need} does too.`,
-  "power-cord": (need, feed, port) => `${capital(need)} gets its power from ${port ? `${port} of ` : ""}${feed}. If ${feed} stops answering, it is shown as the cause when ${need} does too.`,
+  "power-cord": (need, feed, port) => `${capital(need)} gets its power from ${port ? `${port} of ` : ""}${feed}. If ${port ? `the outlet is switched off or ` : ""}${feed} stops answering, that is shown as the cause when ${need} stops answering.`,
   "network-link": (need, feed, port) =>
     `${capital(need)} gets its network from ${port ? `${port} of ` : ""}${feed}. If ${port ? "the port goes down or " : ""}${feed} stops answering, that is shown as the cause when ${need} stops answering. While ${feed} does not answer, checks on ${need} from the same outpost pause.`,
   "hdmi-cable": NO_SIGNAL,

@@ -79,7 +79,8 @@ describe("joinRows", () => {
         const at = `${way.name}, ${side}`;
         expect(/shown as the cause/.test(hint), `${at}: names a cause`).toBe(along.length > 0);
         expect(/signal/.test(hint), `${at}: no signal`).toBe(along.some((r) => r.event.some((e) => e.sample_key === "signal-state")));
-        expect(/the port goes down/.test(hint), `${at}: a dark port`).toBe(along.some((r) => r.related_event.some((e) => e.same_port === true)));
+        expect(/the port goes down/.test(hint), `${at}: a dark port`).toBe(along.some((r) => r.related_event.some((e) => e.same_port === true && e.sample_key === "link-state")));
+        expect(/the outlet is switched off/.test(hint), `${at}: an outlet off`).toBe(along.some((r) => r.related_event.some((e) => e.same_port === true && e.sample_key === "outlet-state")));
         expect(/cause of the dark port/.test(hint), `${at}: what is plugged in explains the port`).toBe(side === "down" && plugged);
         expect(/checks on .* pause/.test(hint), `${at}: polls wait`).toBe(way.waits);
         expect(/restart/.test(hint), `${at}: a restart`).toBe(restarts);
@@ -98,7 +99,7 @@ describe("joinRows", () => {
     expect(say("network-link", "down")).toBe(
       "Network Switch gets its network from this component. If this component stops answering, that is shown as the cause when Network Switch stops answering. While this component does not answer, checks on Network Switch from the same outpost pause.",
     );
-    expect(say("power-cord", "up", "3")).toBe("This component gets its power from outlet 3 of Network Switch. If Network Switch stops answering, it is shown as the cause when this component does too.");
+    expect(say("power-cord", "up", "3")).toBe("This component gets its power from outlet 3 of Network Switch. If the outlet is switched off or Network Switch stops answering, that is shown as the cause when this component stops answering.");
   });
 
   it("says what ending a connection changes, and nothing of a cause that stays", () => {
