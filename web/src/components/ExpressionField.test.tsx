@@ -415,16 +415,22 @@ describe("ExpressionField's verdict", () => {
 
   describe("while someone is typing", () => {
     it("holds a failed check back until a pause, and drops it at the next keystroke", async () => {
-      const { setV, checks } = mount("value > 40", "temperature-c", false, { offer: true, settle: 150 });
+      // A pause no run outlasts while the fault must stay hidden, then a short one.
+      let pause = 60_000;
+      const { setV, calls, checks } = mount("value > 40", "temperature-c", false, { offer: true, get settle() { return pause; } });
       await screen.findByTestId("expression-ok");
       setV("value <");
-      await new Promise((r) => setTimeout(r, 60));
+      await waitFor(() => expect(calls.some((c) => c.source === "value <")).toBe(true));
+      await new Promise((r) => setTimeout(r, 20)); // its answer lands
       expect(document.body.textContent).not.toContain("does not compile");
-      expect(checks[checks.length - 1]).toBeUndefined();
-      await waitFor(() => expect(document.body.textContent).toContain("It does not compile"));
-      expect(checks[checks.length - 1]).toBe(false);
+      expect(checks.at(-1)).toBeUndefined();
+      pause = 20;
       setV("value < <");
-      await waitFor(() => expect(document.body.textContent).not.toContain("does not compile"));
+      await waitFor(() => expect(document.body.textContent).toContain("It does not compile"));
+      expect(checks.at(-1)).toBe(false);
+      setV("value < <<");
+      flush();
+      expect(document.body.textContent).not.toContain("does not compile");
     });
 
     it("shows a passing check at once", async () => {
