@@ -1,7 +1,7 @@
 import { PROTOCOL_ENDS } from "./connections.gen";
 import { PROTOCOLS, protocolWord, type Box, type CorrelationDraft, type CorrelationOutcome, type CorrelationPreview, type CorrelationType, type Line } from "./correlation_rules";
 import { addLine, eventLabel, removeLine, type EventOption } from "./correlation_form";
-import { deriveName } from "./entities";
+import { deriveName, entityLabel } from "./entities";
 
 // The correlation rule form is told from the event that sets things off
 // (#3759): the trigger, then what follows it. This is the pure half of that
@@ -138,25 +138,43 @@ export function freeName(label: string, taken: readonly string[]): string {
 // An open alarm as the form reads it: its component, the value it is about and
 // whether it is already under another.
 export type OpenAlarm = { component: string; key: string; rolledUp?: boolean };
-// A move the server's preview made: the alarm on component goes under one on under.
-export type Move = { component: string; name: string; under: string; underName: string };
+// A move the server's preview made: the alarm on component goes under the
+// alarm underAlarm, on under.
+export type Move = { component: string; name: string; label: string; message: string; under: string; underName: string; underLabel: string; underAlarm: string };
 
-export type ExampleKid = { id: string; name: string };
-export type Example = { id: string; name: string; kids: ExampleKid[] };
+export type ExampleKid = { id: string; name: string; label: string; events: string[] };
+export type Example = { id: string; name: string; label: string; alarm: string; kids: ExampleKid[] };
 
 // pictureExamples is the rule's ends as the fleet has them, taken from the
 // server's preview alone: the API lists no connections fleet-wide, so nothing
-// else says which two things are joined. Those with most under them come first.
+// else says which two things are joined. Every box is in alarm. Those with most
+// under them come first.
 export function pictureExamples(moves: readonly Move[]): Example[] {
   const by = new Map<string, Example>();
   for (const m of moves) {
-    const ex = by.get(m.under) ?? { id: m.under, name: m.underName, kids: [] };
-    if (!ex.kids.some((k) => k.id === m.component)) ex.kids.push({ id: m.component, name: m.name });
+    const ex = by.get(m.under) ?? { id: m.under, name: m.underName, label: m.underLabel, alarm: m.underAlarm, kids: [] };
+    let kid = ex.kids.find((k) => k.id === m.component);
+    if (!kid) ex.kids.push((kid = { id: m.component, name: m.name, label: m.label, events: [] }));
+    if (!kid.events.includes(m.message)) kid.events.push(m.message);
     by.set(m.under, ex);
   }
   const out = [...by.values()];
-  for (const x of out) x.kids.sort((a, b) => a.name.localeCompare(b.name));
+  for (const x of out) x.kids.sort((a, b) => entityLabel(a).localeCompare(entityLabel(b)));
   return out.sort((a, b) => b.kids.length - a.kids.length || a.name.localeCompare(b.name));
+}
+
+// shortNames is the names under top without the leading words all of them and
+// top share. It keeps them where that would leave a bare number, or drop a
+// single word.
+export function shortNames(top: string, names: readonly string[]): string[] {
+  const parts = [top, ...names].map((n) => n.split("-"));
+  let n = 0;
+  while (parts.every((p) => n < p.length - 1 && p[n] === parts[0]![n])) n++;
+  for (; n > 1; n--) {
+    const short = parts.slice(1).map((p) => p.slice(n).join("-"));
+    if (short.every((x) => /[a-z]/i.test(x))) return short;
+  }
+  return [...names];
 }
 
 // ---- the preview -----------------------------------------------------------
@@ -196,6 +214,7 @@ export function whyNothing(p: { draft: CorrelationDraft; events: readonly EventO
   const held = follow.filter((a) => a.rolledUp).length;
   if (held === follow.length) return `The open ${name("follow")} alarms are already rolled up.`;
   if (held > 0) return `${held} open ${name("follow")} ${held === 1 ? "alarm is" : "alarms are"} already rolled up. No other would move.`;
+  if (chosen(p.draft)[0]?.port) return "No two of them fit: the device must be taken down by something else first.";
   const limit = /^(\d+)([hms])$/.exec(p.draft.timeLimit);
   const unit = { h: "hour", m: "minute", s: "second" }[limit?.[2] ?? "m"];
   return `No two of them are joined by ${rel} and ${limit?.[1] ?? "?"} ${unit}${limit?.[1] === "1" ? "" : "s"} apart or less${p.draft.when.trim() ? ", with the expression true" : ""}.`;

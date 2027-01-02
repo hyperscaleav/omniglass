@@ -3,6 +3,8 @@ import type { JSX } from "@solidjs/web";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import InfoTip from "./InfoTip";
+import Tooltip from "./ui/Tooltip";
+import { entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 import { previewCorrelationRule, type CorrelationPreview as Answer } from "../lib/correlation_rules";
 import { previewFacts, type PreviewFacts } from "../lib/correlation_story";
@@ -15,34 +17,53 @@ export const PREVIEW_PAUSE_MS = 600;
 
 export type Live = { state: "idle" | "asking" | "done" | "failed"; answer?: Answer; without?: Answer; error?: string };
 
-// useLivePreview asks about body once it has stayed the same for a pause, and
-// drops the answer to a question since changed. undefined asks nothing.
+// useLivePreview asks about body once it has stayed the same for a pause. One
+// question is out at a time: a newer one waits for it, and an answer to a
+// question since changed is dropped. undefined asks nothing.
 export function useLivePreview(body: () => PreviewCorrelationRuleInputBody | undefined) {
   const [live, setLive] = createSignal<Live>({ state: "idle" });
   const [again, setAgain] = createSignal(0);
-  let asked = 0;
+  let latest = "";
+  let due = "";
+  let busy = false;
+  const ask = async (question: string) => {
+    const full = JSON.parse(question) as PreviewCorrelationRuleInputBody;
+    const { when, ...plain } = full;
+    try {
+      const answer = await previewCorrelationRule(full);
+      // With an expression, ask again without it, so what it leaves out shows.
+      const without = when && question === latest ? await previewCorrelationRule(plain) : undefined;
+      if (question === latest) setLive({ state: "done", answer, without });
+    } catch (e) {
+      if (question === latest) setLive({ state: "failed", error: describeError(e) });
+    }
+  };
+  const run = async () => {
+    if (busy) return;
+    busy = true;
+    while (due) {
+      const question = due;
+      due = "";
+      await ask(question);
+    }
+    busy = false;
+  };
   createEffect(
     () => {
       const b = body();
       return [b ? JSON.stringify(b) : "", again()] as const;
     },
     ([question]) => {
-      const mine = ++asked;
+      latest = question;
+      due = "";
       if (!question) {
         setLive({ state: "idle" });
         return;
       }
       setLive({ state: "asking" });
-      const t = setTimeout(async () => {
-        const full = JSON.parse(question) as PreviewCorrelationRuleInputBody;
-        const { when, ...plain } = full;
-        try {
-          // With an expression, ask again without it, so what it leaves out shows.
-          const [answer, without] = await Promise.all([previewCorrelationRule(full), when ? previewCorrelationRule(plain) : undefined]);
-          if (mine === asked) setLive({ state: "done", answer, without });
-        } catch (e) {
-          if (mine === asked) setLive({ state: "failed", error: describeError(e) });
-        }
+      const t = setTimeout(() => {
+        due = question;
+        void run();
       }, PREVIEW_PAUSE_MS);
       return () => clearTimeout(t);
     },
@@ -59,6 +80,8 @@ const plural = (n: number) => (n === 1 ? "this open alarm" : `these ${n} open al
 export default function CorrelationLivePreview(p: {
   live: Live;
   retry: () => void;
+  // Each component's label, by id, where it has one.
+  labels?: ReadonlyMap<string, string>;
   // Why nothing would move, asked only when nothing does.
   why: () => string;
   include: boolean;
@@ -107,7 +130,7 @@ export default function CorrelationLivePreview(p: {
                   <span class="badge badge-ghost">{f().leftOut.length} left out</span>
                 </Show>
               </div>
-              <Names facts={f()} />
+              <Names facts={f()} labels={p.labels} />
               <Show when={p.canInclude && f().rollUp + f().apart > 0}>
                 <label class="flex items-center gap-2 text-sm">
                   <input type="checkbox" class="checkbox checkbox-sm" checked={p.include} onChange={(e) => p.onInclude(e.currentTarget.checked)} />
@@ -127,8 +150,21 @@ export default function CorrelationLivePreview(p: {
   );
 }
 
+// A component by its label where it has one, its name on hover.
+function Who(p: { id: string; name: string; labels?: ReadonlyMap<string, string> }): JSX.Element {
+  const shown = () => entityLabel({ name: p.name, label: p.labels?.get(p.id) });
+  return (
+    <Show when={shown() !== p.name} fallback={p.name}>
+      <Tooltip as="span" tabIndex={0} content={p.name}>{shown()}</Tooltip>
+    </Show>
+  );
+}
+
+// What the alarm says, and which endpoint or port it is about.
+const about = (m: { message: string; instance?: string }) => (m.instance ? `${m.message}, ${m.instance}` : m.message);
+
 // The alarms by what they would go under.
-function Names(p: { facts: PreviewFacts }): JSX.Element {
+function Names(p: { facts: PreviewFacts; labels?: ReadonlyMap<string, string> }): JSX.Element {
   const roots = () => [...new Set(p.facts.up.map((m) => m.to!.alarm_id))].map((id) => p.facts.up.filter((m) => m.to!.alarm_id === id));
   return (
     <details class="rounded-box border border-base-300 text-sm">
@@ -137,15 +173,21 @@ function Names(p: { facts: PreviewFacts }): JSX.Element {
         <For each={roots()} keyed={false}>
           {(group) => (
             <li class="px-3 py-1.5">
-              <span class="font-medium">Under {group()[0]!.to!.component}</span>
+              <span class="font-medium">
+                Under <Who id={group()[0]!.to!.component_id} name={group()[0]!.to!.component} labels={p.labels} />
+              </span>
               <ul class="ml-3 border-l border-base-300 pl-2">
                 <For each={group()} keyed={false}>
                   {(m) => (
                     <li class="text-[13px]">
-                      {m().component} <span class="text-muted">{m().message}</span>
+                      <Who id={m().component_id} name={m().component} labels={p.labels} /> <span class="text-muted">{about(m())}</span>
                       {/* Another rule's doing: the one being written never names this alarm. */}
                       <Show when={m().through}>
-                        {(t) => <span class="text-muted">, caused by {t().cause.component} ({t().rule_label || t().rule})</span>}
+                        {(t) => (
+                          <span class="block text-[12px] text-faint">
+                            caused by <Who id={t().cause.component_id} name={t().cause.component} labels={p.labels} /> ({t().rule_label || t().rule})
+                          </span>
+                        )}
                       </Show>
                     </li>
                   )}
@@ -157,7 +199,10 @@ function Names(p: { facts: PreviewFacts }): JSX.Element {
         <For each={p.facts.leftOut} keyed={false}>
           {(m) => (
             <li class="px-3 py-1.5 text-[13px]" data-testid="correlation-left-out">
-              <span class="font-medium">{m().component}</span> <span class="text-muted">{m().message}</span>
+              <span class="font-medium">
+                <Who id={m().component_id} name={m().component} labels={p.labels} />
+              </span>{" "}
+              <span class="text-muted">{about(m())}</span>
               <span class="block text-[12px] text-muted">Stands alone. The expression is false for it</span>
             </li>
           )}

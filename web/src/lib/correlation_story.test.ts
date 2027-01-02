@@ -13,7 +13,7 @@ import {
   dropRelation,
   triggerBox,
   triggerWhere,
-  pictureExamples,
+  pictureExamples, shortNames,
   previewFacts,
   whyNothing,
 } from "./correlation_story";
@@ -108,12 +108,24 @@ describe("the name filled in", () => {
 });
 
 describe("the picture's example", () => {
-  const moved = (kid: string, top: string) => ({ component: uuidFor(kid), name: kid, under: uuidFor(top), underName: top });
+  const moved = (kid: string, top: string, message = "Reachability lost", label = "") => ({ component: uuidFor(kid), name: kid, label, message, under: uuidFor(top), underName: top, underLabel: "", underAlarm: uuidFor(`al-${top}`) });
 
   it("is made of the moves the server's preview made, and nothing else", () => {
     expect(pictureExamples([])).toEqual([]);
-    const got = pictureExamples([moved("amp", "pdu-2"), moved("display", "pdu-1"), moved("codec", "pdu-1"), moved("codec", "pdu-1")]);
-    expect(got.map((x) => [x.name, x.kids.map((k) => k.name)])).toEqual([["pdu-1", ["codec", "display"]], ["pdu-2", ["amp"]]]);
+    const got = pictureExamples([moved("amp", "pdu-2"), moved("display", "pdu-1", "Lamp out", "Main Display"), moved("codec", "pdu-1"), moved("codec", "pdu-1")]);
+    expect(got.map((x) => [x.name, x.alarm, x.kids.map((k) => [k.label || k.name, k.events])])).toEqual([
+      ["pdu-1", uuidFor("al-pdu-1"), [["codec", ["Reachability lost"]], ["Main Display", ["Lamp out"]]]],
+      ["pdu-2", uuidFor("al-pdu-2"), [["amp", ["Reachability lost"]]]],
+    ]);
+  });
+
+  it("drops from a box the start of a name that every box shares", () => {
+    const top = "hq-conference-1-power-1";
+    expect(shortNames(top, ["hq-conference-1-amplifier-1", "hq-conference-1-codec-1"])).toEqual(["amplifier-1", "codec-1"]);
+    // Not down to a bare number, nor for one shared word, nor when one box differs.
+    expect(shortNames("room-2-display-1", ["room-2-display-2"])).toEqual(["display-2"]);
+    expect(shortNames("pdu-1", ["pdu-2"])).toEqual(["pdu-2"]);
+    expect(shortNames(top, ["hq-conference-1-amplifier-1", "lab-codec-1"])).toEqual(["hq-conference-1-amplifier-1", "lab-codec-1"]);
   });
 });
 
@@ -143,6 +155,9 @@ describe("the preview", () => {
     expect(whyNothing({ ...base, open: both })).toBe("No two of them are joined by AC power and 10 minutes apart or less.");
     // Some are under another already: they may well be joined, so it isn't said they aren't.
     expect(whyNothing({ ...base, open: [...both, { ...both[1]!, rolledUp: true }] })).toBe("1 open Recorder failed alarm is already rolled up. No other would move.");
+    // The switch port rule also needs the device taken down by something else.
+    const port = pickRelation(started, "port:network");
+    expect(whyNothing({ ...base, draft: port, open: both })).toBe("No two of them fit: the device must be taken down by something else first.");
     // With an expression, it may be the expression that left them all out.
     expect(whyNothing({ ...base, draft: { ...d, when: "false" }, open: both })).toBe("No two of them are joined by AC power and 10 minutes apart or less, with the expression true.");
     expect(whyNothing({ ...base, open: both, answer: answer({ not_saved: 2 }) })).toBe("2 alarms were not checked: a value the expression reads wasn't saved when they opened.");

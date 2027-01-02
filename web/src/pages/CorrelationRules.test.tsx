@@ -266,6 +266,9 @@ describe("the new rule form", () => {
   const rolls = answer({ open_alarms: outcome({ grouped: 2, alarms: [move("display-1"), move("codec-1")] }), preview: "mark-9" });
   const fleet: Table = {
     "/severity-levels": levels,
+    "/components": { components: [] },
+    "/products": { products: [] },
+    "/component-types": { component_types: [] },
     "/event-types": { event_types: [{ name: "firmware-changed", label: "Firmware changed" }] },
     "/alarms": { alarms: [raised("ups-1", "UPS on battery"), raised("display-1", "Power off"), raised("codec-1", "Power off")] },
     "POST /expressions:validate": valid,
@@ -354,9 +357,27 @@ describe("the new rule form", () => {
     const { form, fill, previewed, said } = await open({ "POST /correlation-rules:preview": answer({ open_alarms: outcome({ grouped: 2, alarms: moves }) }) });
     await fill();
     await previewed();
-    expect(within(form).getByTestId("correlation-preview").textContent).toContain("switch-1 Power off, caused by display-1 (Connected component down)");
+    expect(within(form).getByTestId("correlation-preview").textContent).toContain("caused by display-1 (Connected component down)");
     expect(said()).toContain("display-1");
     expect(said()).not.toContain("switch-1");
+  });
+
+  it("draws labels, each device's own event, and which endpoint each row is", async () => {
+    const moves = [
+      { ...move("bar-1"), instance: "https", message: "Reachability lost" },
+      { ...move("bar-1"), alarm_id: uuidFor("al-bar-1-wss"), instance: "wss", message: "Reachability lost" },
+    ];
+    const { form, fill, previewed, said } = await open({ "/components": { components: [{ id: uuidFor("bar-1"), name: "bar-1", label: "Video Bar" }] }, "POST /correlation-rules:preview": answer({ open_alarms: outcome({ grouped: 2, alarms: moves }) }) });
+    await fill();
+    await previewed();
+    const rows = within(form).getByTestId("correlation-preview").textContent!;
+    expect(rows).toContain("Video Bar Reachability lost, https");
+    expect(rows).toContain("Video Bar Reachability lost, wss");
+    expect(said()).toContain("Video BarReachability lost");
+    // The name is on hover or focus.
+    fireEvent.focus(within(within(form).getByTestId("correlation-picture")).getByText("Video Bar"));
+    await waitFor(() => expect(screen.getByRole("tooltip").textContent).toBe("bar-1"));
+    expect(within(within(form).getByTestId("correlation-picture")).getAllByRole("img", { name: "in alarm" }).length).toBe(2);
   });
 
   it("says why nothing matches", async () => {

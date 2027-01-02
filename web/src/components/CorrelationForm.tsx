@@ -38,6 +38,9 @@ import {
   type CorrelationRule,
   type CorrelationType,
 } from "../lib/correlation_rules";
+import { componentTypeByName, componentTypesQuery, resolveComponentTypeIcon } from "../lib/component_types";
+import { componentsQuery } from "../lib/components";
+import { productsQuery } from "../lib/products";
 import { eventOptions, neverMatches, sameAs, withNames, type Known } from "../lib/correlation_form";
 import {
   autoName,
@@ -162,8 +165,23 @@ export default function CorrelationForm(p: {
   const preview = useLivePreview(asks);
   const answer = () => preview.live().answer;
   const moves = () =>
-    (answer()?.open_alarms.alarms ?? []).flatMap((m) => (m.to && !m.through ? [{ component: m.component_id, name: m.component, under: m.to.component_id, underName: m.to.component }] : []));
+    (answer()?.open_alarms.alarms ?? []).flatMap((m) =>
+      m.to && !m.through
+        ? [{ component: m.component_id, name: m.component, label: labels().get(m.component_id) ?? "", message: m.message, under: m.to.component_id, underName: m.to.component, underLabel: labels().get(m.to.component_id) ?? "", underAlarm: m.to.alarm_id }]
+        : [],
+    );
   const examples = createMemo(() => pictureExamples(moves()));
+  const components = useRead(componentsQuery, () => [] as const, { retry: false });
+  const products = useRead(productsQuery, () => [] as const, { retry: false });
+  const componentTypes = useRead(componentTypesQuery, () => [] as const, { retry: false });
+  const labels = createMemo(() => new Map((components.data ?? []).flatMap((c) => (c.label ? [[c.id, c.label] as const] : []))));
+  // Each component's type icon, as the rest of the console draws it.
+  const icons = createMemo(() => {
+    const product = new Map((products.data ?? []).map((x) => [x.name, x.component_type]));
+    const types = componentTypeByName(componentTypes.data ?? []);
+    return new Map((components.data ?? []).map((c) => [c.id, resolveComponentTypeIcon(c.product ? product.get(c.product) : undefined, types)]));
+  });
+  const said = createMemo(() => new Map((alarms.data?.alarms ?? []).map((a) => [a.id, a.message])));
   const why = () => {
     const a = answer();
     return a ? whyNothing({ draft: d(), events: events(), answer: a, open: open() }) : "";
@@ -255,7 +273,7 @@ export default function CorrelationForm(p: {
       {/* The rest of the form follows from the type. */}
       <Show when={picked()}>
         <div class="flex flex-col gap-4">
-          <CorrelationPicture draft={d()} events={events()} examples={examples()} />
+          <CorrelationPicture draft={d()} events={events()} examples={examples()} icons={icons()} alarmWords={said()} />
 
           <EventBlock part="trigger" draft={d()} known={known()} change={change} openCounts={openCounts()} named={usingExpression() || !!d().when} error={eventsMissing("trigger")} read={[["event rules", eventRules], ["event types", eventTypes]]} />
 
@@ -282,7 +300,7 @@ export default function CorrelationForm(p: {
             <Show when={d().type === "caused_by"} fallback={<p class="text-sm text-muted">No alarm rolls up or is held back. Links show once the rule is on.</p>}>
               <Show when={!dead()} fallback={<p class="text-sm font-semibold text-warning" data-testid="correlation-dead">This rule would never match.</p>}>
                 <Show when={!d().when.trim() || whenOk() !== false} fallback={<p class="text-sm text-muted">Fix the expression to see what rolls up.</p>}>
-                  <CorrelationLivePreview live={preview.live()} retry={preview.retry} why={why} include={include()} onInclude={setInclude} canInclude={canTurnOn()} />
+                  <CorrelationLivePreview live={preview.live()} retry={preview.retry} why={why} include={include()} onInclude={setInclude} labels={labels()} canInclude={canTurnOn()} />
                 </Show>
               </Show>
             </Show>
