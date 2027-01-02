@@ -43,7 +43,7 @@ func catalogOf(keys ...string) rules.CorrelationEnvSpec {
 	return rules.CorrelationEnvSpec{Property: func(k string) (string, bool) { return "string", slices.Contains(keys, k) }}
 }
 
-// holds asks src with related_event about the component cause.
+// holds asks src with event about the component cause.
 func holds(t *testing.T, g graph, src, cause string) bool {
 	t.Helper()
 	w, err := rules.CompileCorrelation(catalogOf("battery-charge", "firmware"), src)
@@ -52,20 +52,20 @@ func holds(t *testing.T, g graph, src, cause string) bool {
 	}
 	cache := rules.NeighborCache{}
 	got, err := w.Holds(rules.CorrelationPair{Around: [2]*rules.CorrelationAround{
-		w.Around(0, g, "leaf", time.Time{}, cache), w.Around(1, g, cause, time.Time{}, cache)}})
+		w.Around(0, g, cause, time.Time{}, cache), w.Around(1, g, "leaf", time.Time{}, cache)}})
 	if err != nil {
 		t.Fatalf("%s: %v", src, err)
 	}
 	return got
 }
 
-const fed = `let fed = filter(related_event.component.downstream.power, len(.upstream.power) == 1 && !.has["battery-charge"]); `
+const fed = `let fed = filter(event.component.downstream.power, len(.upstream.power) == 1 && !.has["battery-charge"]); `
 
-const powerLost = fed + `any(fed, .down) && all(fed, .down) && any(related_event.component.upstream.network, any(.downstream.network, .answers))`
+const powerLost = fed + `any(fed, .down) && all(fed, .down) && any(event.component.upstream.network, any(.downstream.network, .answers))`
 
 func TestAWhenReadsTwoStepsAroundAnEvent(t *testing.T) {
 	g := graph{links: []string{"core>network>sw", "sw>poe>cam", "sw>network>cam", "pdu>ac_power>sw"}, down: map[string]bool{"cam": true, "sw": true}}
-	if !holds(t, g, `any(related_event.component.downstream.power, .down && any(.upstream.network, .down))`, "sw") {
+	if !holds(t, g, `any(event.component.downstream.power, .down && any(.upstream.network, .down))`, "sw") {
 		t.Error("the camera the switch powers, down and on the network of a switch that is down, was not found")
 	}
 	for i := range 48 {
@@ -86,7 +86,7 @@ func TestAWhenReadsTwoStepsAroundAnEvent(t *testing.T) {
 
 func TestPowerIsMainsAndPoETogether(t *testing.T) {
 	g := graph{links: []string{"pdu>ac_power>a", "pdu>poe>b"}, down: map[string]bool{"a": true, "b": true}}
-	if !holds(t, g, `len(related_event.component.downstream.power) == 2 && len(related_event.component.downstream.ac_power) == 1 && len(related_event.component.downstream.poe) == 1`, "pdu") {
+	if !holds(t, g, `len(event.component.downstream.power) == 2 && len(event.component.downstream.ac_power) == 1 && len(event.component.downstream.poe) == 1`, "pdu") {
 		t.Error("power is not ac_power and poe together")
 	}
 }
@@ -103,7 +103,7 @@ func TestAWhenNamesEveryProtocolOfTheCatalog(t *testing.T) {
 
 func TestAWhenSaysWhetherAComponentReportsAKey(t *testing.T) {
 	g := graph{links: []string{"pdu>ac_power>a"}, has: map[string]map[string]bool{"a": {"firmware": true}}}
-	if !holds(t, g, `all(related_event.component.downstream.power, .has["firmware"] && !.has["battery-charge"])`, "pdu") {
+	if !holds(t, g, `all(event.component.downstream.power, .has["firmware"] && !.has["battery-charge"])`, "pdu") {
 		t.Error("has does not say what the component reports")
 	}
 }
@@ -112,22 +112,22 @@ func TestAWhenSaysWhetherAComponentReportsAKey(t *testing.T) {
 // saved: none of these compiles.
 func TestAWhenWithAWrongNameOrAThirdStepIsRefused(t *testing.T) {
 	for src, says := range map[string]string{
-		`any(related_event.component.upstream.netwrok, .down)`:                                                     "netwrok",
-		`any(related_event.upstrem.network, .down)`:                                                                "upstrem",
-		`any(related_event.component.upstream.network, any(.downstream.netwrok, .down))`:                           "netwrok",
-		`any(related_event.component.upstream.network, any(.downstream.network, .dwn))`:                            "dwn",
-		`any(related_event.component.upstream.network, any(.downstream.network, any(.upstream.network, .down)))`:   "two steps",
-		`let a = related_event.component.upstream.network; any(a, any(.upstream.power, len(.upstream.power) > 0))`: "two steps",
-		`any(related_event.component.downstream.power, .has["no-such-key"])`:                                       "no-such-key",
-		`any(related_event.component.downstream.power, "battery-charge" in .has)`:                                  "has",
-		`any(related_event.downstream.power, .down)`:                                                               "an event has no downstream: it has type, product, value, has and component",
-		`any(related_event.component.network, .down)`:                                                              "an event's component has no network: it has upstream and downstream",
-		`related_event.component == event.component`:                                                               "name upstream or downstream after component",
-		`any(related_event.component.upstream.network, any(.component.downstream.network, .down))`:                 "a connected component has no component",
-		`none({"down": related_event.component.upstream.network}.down, any(.downstream.network, .answers))`:        "into a map",
-		`none({"x": related_event.component.upstream.network}.x[0].downstream.network, .answers)`:                  "into a map",
-		`any(related_event.network_peers, .answers)`:                                                               "an event has no network_peers",
-		`any(related_event.component.upstream.network, .value["firmware"] == "1")`:                                 "a connected component has no value",
+		`any(event.component.upstream.netwrok, .down)`:                                                     "netwrok",
+		`any(event.upstrem.network, .down)`:                                                                "upstrem",
+		`any(event.component.upstream.network, any(.downstream.netwrok, .down))`:                           "netwrok",
+		`any(event.component.upstream.network, any(.downstream.network, .dwn))`:                            "dwn",
+		`any(event.component.upstream.network, any(.downstream.network, any(.upstream.network, .down)))`:   "two steps",
+		`let a = event.component.upstream.network; any(a, any(.upstream.power, len(.upstream.power) > 0))`: "two steps",
+		`any(event.component.downstream.power, .has["no-such-key"])`:                                       "no-such-key",
+		`any(event.component.downstream.power, "battery-charge" in .has)`:                                  "has",
+		`any(event.downstream.power, .down)`:                                                               "an event has no downstream: it has name, component and system",
+		`any(event.component.network, .down)`:                                                              "an event's component has no network: it has type, product, types, value, has, upstream and downstream",
+		`event.component == related_event.component`:                                                       "name what of the component you mean",
+		`any(event.component.upstream.network, any(.component.downstream.network, .down))`:                 "a connected component has no component",
+		`none({"down": event.component.upstream.network}.down, any(.downstream.network, .answers))`:        "into a map",
+		`none({"x": event.component.upstream.network}.x[0].downstream.network, .answers)`:                  "into a map",
+		`any(event.network_peers, .answers)`:                                                               "an event has no network_peers",
+		`any(event.component.upstream.network, .value["firmware"] == "1")`:                                 "a connected component has no value",
 	} {
 		_, err := rules.CompileCorrelation(catalogOf("battery-charge"), src)
 		if err == nil || !strings.Contains(err.Error(), says) {
@@ -143,19 +143,19 @@ func TestAWhenSaysWhichStepsAndKeysItReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []string
-	for _, p := range w.Paths(1) {
+	for _, p := range w.Paths(0) {
 		got = append(got, p.String())
 	}
 	want := []string{"downstream.power", "downstream.power.upstream.power", "upstream.network", "upstream.network.downstream.network"}
-	if !slices.Equal(got, want) || len(w.Paths(0)) != 0 || !slices.Equal(w.Has(), []string{"battery-charge"}) || w.Checks() != 2 {
-		t.Errorf("paths %v %v, has %v, checks %d; want %v on the related event, battery-charge, 2", w.Paths(0), got, w.Has(), w.Checks(), want)
+	if !slices.Equal(got, want) || len(w.Paths(1)) != 0 || !slices.Equal(w.Has(), []string{"battery-charge"}) || w.Checks() != 2 {
+		t.Errorf("paths %v %v, has %v, checks %d; want %v on the event, battery-charge, 2", w.Paths(1), got, w.Has(), w.Checks(), want)
 	}
 }
 
 // all() over an empty list is true, as everywhere: a rule that must not claim
 // on nothing says any() itself.
 func TestAllOfAnEmptyListIsTrue(t *testing.T) {
-	if !holds(t, graph{}, `all(related_event.component.downstream.power, .down)`, "pdu") {
+	if !holds(t, graph{}, `all(event.component.downstream.power, .down)`, "pdu") {
 		t.Error("all() of an empty list is false")
 	}
 	if holds(t, graph{}, powerLost, "pdu") {

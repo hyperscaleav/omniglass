@@ -15,16 +15,21 @@ import (
 )
 
 // A correlation rule's when (#4197, ADR-4197) narrows what the rule's fields
-// picked. It reads the two events and the relationship between their components:
+// picked. It reads the two events, event the one that sets things off and
+// related_event the one that follows (#4604, ADR-4604), and the relationship
+// between their components:
 //
-//	event.type, event.product               the component's type and product, by name
-//	event.value["<key>"]                    what it reported, as saved when the event happened
-//	event.value["<key>"]["<instance>"]      one part's value (a port, a battery)
-//	event.has["<key>"]                      whether it reported one, read the same two ways
-//	related_event...                        the same of the related event
-//	relationship.protocol                   what the connection carries
-//	relationship.event_port                 the port on the event's component, "" when not known
-//	relationship.related_event_port         and on the related event's
+//	event.name                                   the name of the event rule
+//	event.component.type, .product               by name
+//	event.component.types                        the type and every type above it
+//	event.component.value["<key>"]               what it reported, as saved when the event happened
+//	event.component.value["<key>"]["<instance>"] one part's value (a port, a battery)
+//	event.component.has["<key>"]                 whether it reported one, read the same two ways
+//	event.system.types                           the same of an event on a system
+//	related_event...                             the same of the related event
+//	relationship.protocol                        what the connection carries
+//	relationship.event_port                      the port on the event's component, "" when not known
+//	relationship.related_event_port              and on the related event's
 //
 // and what is around each event's component, component.upstream and
 // component.downstream (correlation_neighbors.go).
@@ -67,15 +72,22 @@ func (r CorrelationRead) Ref() string {
 }
 
 // CorrelationFacts is what is saved of an alarm's component when its event
-// happens, as the alarm row holds it. Values is every value a rule could read then,
-// by CorrelationRead.Ref: nil for one that was looked for and not reported. Several
+// happens, as the alarm row holds it. Name is the event rule's. Types is the
+// component's type and every type above it, nil when they were not saved. An
+// event on a system has no component: OnSystem is set, and SystemTypes is what
+// Types is to a component. Values is every value a rule could read then, by
+// CorrelationRead.Ref: nil for one that was looked for and not reported. Several
 // lists the keys read as a whole that had more than one value and none of their
 // own. A value in neither was never looked for.
 type CorrelationFacts struct {
-	Type    string             `json:"type,omitempty"`
-	Product string             `json:"product,omitempty"`
-	Values  map[string]*string `json:"values,omitempty"`
-	Several []string           `json:"several,omitempty"`
+	Name        string             `json:"name,omitempty"`
+	Type        string             `json:"type,omitempty"`
+	Product     string             `json:"product,omitempty"`
+	Types       []string           `json:"types"`
+	OnSystem    bool               `json:"on_system,omitempty"`
+	SystemTypes []string           `json:"system_types,omitempty"`
+	Values      map[string]*string `json:"values,omitempty"`
+	Several     []string           `json:"several,omitempty"`
 }
 
 // ParseCorrelationFacts reads facts as an alarm row holds them.
@@ -134,6 +146,10 @@ var (
 	// ErrValueNotReported is a value the component did not report, read with no
 	// has before it.
 	ErrValueNotReported = errors.New("the component did not report the value")
+	// ErrNoComponent is a component read of an event on a system.
+	ErrNoComponent = errors.New("the event is on a system, which has no component: read system")
+	// ErrNoSystem is a system read of an event on a component.
+	ErrNoSystem = errors.New("the event is on a component, which has no system: a component can be in several. Read component")
 )
 
 // CorrelationWhen is a compiled when. Safe for concurrent use.
@@ -151,6 +167,20 @@ type CorrelationWhen struct {
 	paths [2][]CorrelationPath
 	has   []string
 	rel   bool // it reads something of the relationship
+	// what of each side, beyond its values, the when reads: the rule's name, the
+	// component, the types above its type, and the system.
+	name, component, above, system [2]bool
+}
+
+// ComponentRead and SystemRead report which of the two events the when reads as
+// being on a component, and on a system.
+func (w *CorrelationWhen) ComponentRead() (event, related bool) {
+	return w.component[pairEvent] || len(w.paths[pairEvent]) > 0, w.component[pairRelated] || len(w.paths[pairRelated]) > 0
+}
+
+// SystemRead is as ComponentRead, of the system.
+func (w *CorrelationWhen) SystemRead() (event, related bool) {
+	return w.system[pairEvent], w.system[pairRelated]
 }
 
 // ReadsAroundAlone reports whether the when reads lists and nothing else, so its
@@ -193,8 +223,8 @@ func (w *CorrelationWhen) Reads() []CorrelationRead { return slices.Clone(w.read
 // components: not the relationship or a list alone.
 func (w *CorrelationWhen) ReadsFacts() bool { return w.facts[pairEvent] || w.facts[pairRelated] }
 
-// correlationUse is one place an expression reads a value: event.value["k"] or
-// event.has["k"], and by which instance.
+// correlationUse is one place an expression reads a value:
+// event.component.value["k"] or event.component.has["k"], and by which instance.
 type correlationUse struct {
 	read  CorrelationRead
 	node  *ast.Node // the whole read, for a when to guard
@@ -228,7 +258,7 @@ func readCorrelation(spec CorrelationEnvSpec, src string) (w *CorrelationWhen, r
 		dt, ok := spec.Property(r.Key)
 		if !ok {
 			if spec.Metric == nil || !spec.Metric(r.Key) {
-				return nil, nil, nil, posError(source, u.key, "%q is not a property or a metric in the catalog: a key is written by its exact name, for example %s.value[\"battery-charge\"]", r.Key, r.Side)
+				return nil, nil, nil, posError(source, u.key, "%q is not a property or a metric in the catalog: a key is written by its exact name, for example %s.component.value[\"battery-charge\"]", r.Key, r.Side)
 			}
 			dt, r.Metric = "number", true
 		}
@@ -240,7 +270,7 @@ func readCorrelation(spec CorrelationEnvSpec, src string) (w *CorrelationWhen, r
 		w.whole[at] = r.Instance == ""
 		if r.Instance == "" && spec.Several != nil {
 			if parts, several := spec.Several(r.Key); several {
-				return nil, nil, nil, posError(source, u.key, "a component can report several values of %q (%s): name one, for example %s.value[%q][\"%s\"]", r.Key, parts, r.Side, r.Key, strings.Split(parts, ", ")[0])
+				return nil, nil, nil, posError(source, u.key, "a component can report several values of %q (%s): name one, for example %s.component.value[%q][\"%s\"]", r.Key, parts, r.Side, r.Key, strings.Split(parts, ", ")[0])
 			}
 		}
 		if !slices.Contains(w.reads, *r) {
@@ -351,27 +381,51 @@ func (w *CorrelationWhen) uses(root *ast.Node, source string) (uses []correlatio
 			field, _, ok := member(0)
 			name, isName := field.(*ast.StringNode)
 			if !ok || !isName {
-				refuse(n, "%s is read by field: %s.type, %s.product, %s.value[\"<key>\"] or %s.has[\"<key>\"]", id.Value, id.Value, id.Value, id.Value, id.Value)
+				refuse(n, "%s is read by field: %s.name, %s.component or %s.system", id.Value, id.Value, id.Value, id.Value)
 				return
 			}
-			if name.Value == fieldComponent || name.Value == stepUpstream || name.Value == stepDownstream {
+			switch name.Value {
+			case "type", "product", "value", "has":
+				refuse(n, "%s.%s is now %s.component.%s. event is what sets things off, and related_event what follows", id.Value, name.Value, id.Value, name.Value)
+				return
+			case "name":
+				w.facts[side], w.name[side] = true, true
+				return
+			case fieldSystem:
+				w.facts[side], w.system[side] = true, true
+				return
+			case fieldComponent:
+			default:
+				return // trace says there is no such field
+			}
+			of, _, ok := member(1)
+			read, isRead := of.(*ast.StringNode)
+			if !ok || !isRead || read.Value == stepUpstream || read.Value == stepDownstream {
 				return // what is around it, which trace reads and checks
 			}
-			w.facts[side] = true
-			if name.Value != "value" && name.Value != "has" {
-				return // the type and the product are the checker's to know
+			switch read.Value {
+			case "type", "product":
+				w.facts[side], w.component[side] = true, true
+				return
+			case "types":
+				w.facts[side], w.component[side], w.above[side] = true, true, true
+				return
+			case "value", "has":
+				w.facts[side], w.component[side] = true, true
+			default:
+				return // trace says there is no such field
 			}
-			key, at, ok := member(1)
+			key, at, ok := member(2)
 			k, isKey := key.(*ast.StringNode)
 			if !ok || !isKey {
-				refuse(n, "name the key: %s.%s[\"<key>\"], by its exact name", id.Value, name.Value)
+				refuse(n, "name the key: %s.component.%s[\"<key>\"], by its exact name", id.Value, read.Value)
 				return
 			}
-			u := correlationUse{read: CorrelationRead{Side: id.Value, Key: k.Value}, node: at, key: key, value: name.Value == "value"}
-			if part, partAt, ok := member(2); ok {
+			u := correlationUse{read: CorrelationRead{Side: id.Value, Key: k.Value}, node: at, key: key, value: read.Value == "value"}
+			if part, partAt, ok := member(3); ok {
 				p, isPart := part.(*ast.StringNode)
 				if !isPart || p.Value == "" {
-					refuse(part, "name the part by a constant, for example %s.%s[%q][\"1\"]", id.Value, name.Value, k.Value)
+					refuse(part, "name the part by a constant, for example %s.component.%s[%q][\"1\"]", id.Value, read.Value, k.Value)
 					return
 				}
 				u.read.Instance, u.node = p.Value, partAt
@@ -462,12 +516,25 @@ const (
 )
 
 const (
-	sideType = iota
-	sideProduct
-	sideValue
-	sideHas
+	sideName = iota
 	sideComponent
+	sideSystem
 )
+
+// Fields of a side's component record. The lists come first: Around fills them.
+const (
+	componentUpstream = iota
+	componentDownstream
+	componentType
+	componentProduct
+	componentTypes
+	componentValue
+	componentHas
+)
+
+type correlationSystem struct {
+	Types []string `expr:"types" doc:"the system's type and every type above it, by name"`
+}
 
 type correlationRelationship struct {
 	Protocol         string `expr:"protocol" doc:"what the connection between the two components carries, for example ac_power"`
@@ -503,11 +570,18 @@ func (w *CorrelationWhen) envType(safe bool) reflect.Type {
 			values = append(values, field(fmt.Sprintf("V%d", len(values)), t, r.Key))
 			has = append(has, field(fmt.Sprintf("H%d", len(has)), h, r.Key))
 		}
-		return reflect.StructOf([]reflect.StructField{
+		lists := around().component
+		component := reflect.StructOf([]reflect.StructField{
+			lists.Field(componentUpstream), lists.Field(componentDownstream),
 			{Name: "Type", Type: reflect.TypeFor[string](), Tag: `expr:"type" doc:"the component's type, by name"`},
 			{Name: "Product", Type: reflect.TypeFor[string](), Tag: `expr:"product" doc:"the component's product, by name"`},
+			{Name: "Types", Type: reflect.TypeFor[[]string](), Tag: `expr:"types" doc:"the component's type and every type above it, by name"`},
 			field("Value", reflect.StructOf(values), "value"), field("Has", reflect.StructOf(has), "has"),
-			{Name: "Component", Type: around().component, Tag: `expr:"component" doc:"the component, and what is upstream and downstream of it"`},
+		})
+		return reflect.StructOf([]reflect.StructField{
+			{Name: "Name", Type: reflect.TypeFor[string](), Tag: `expr:"name" doc:"the name of the event rule"`},
+			{Name: "Component", Type: component, Tag: `expr:"component" doc:"the component the event is on, and what is upstream and downstream of it"`},
+			{Name: "System", Type: reflect.TypeFor[correlationSystem](), Tag: `expr:"system" doc:"the system the event is on, for an event on a system"`},
 		})
 	}
 	return reflect.StructOf([]reflect.StructField{
@@ -524,20 +598,37 @@ func (w *CorrelationWhen) Holds(p CorrelationPair) (bool, error) {
 	rel := correlationRelationship{p.Protocol, p.EventPort, p.RelatedPort}
 	in.Field(pairRelationship).Set(reflect.ValueOf(rel))
 	missing := false
+	sides := [...]string{pairEvent: SideEvent, pairRelated: SideRelatedEvent}
 	for i, facts := range []*CorrelationFacts{pairEvent: p.Event, pairRelated: p.Related} {
+		component := in.Field(i).Field(sideComponent)
 		if facts != nil {
-			in.Field(i).Field(sideType).SetString(facts.Type)
-			in.Field(i).Field(sideProduct).SetString(facts.Product)
+			switch {
+			case w.name[i] && facts.Name == "":
+				return false, fmt.Errorf("%s.name: %w", sides[i], ErrValueNotSaved)
+			case (w.component[i] || len(w.paths[i]) > 0) && facts.OnSystem:
+				return false, fmt.Errorf("%s.component: %w", sides[i], ErrNoComponent)
+			case w.system[i] && !facts.OnSystem:
+				return false, fmt.Errorf("%s.system: %w", sides[i], ErrNoSystem)
+			case w.above[i] && facts.Types == nil:
+				return false, fmt.Errorf("%s.component.types: %w", sides[i], ErrValueNotSaved)
+			case w.system[i] && facts.SystemTypes == nil:
+				return false, fmt.Errorf("%s.system.types: %w", sides[i], ErrValueNotSaved)
+			}
+			in.Field(i).Field(sideName).SetString(facts.Name)
+			component.Field(componentType).SetString(facts.Type)
+			component.Field(componentProduct).SetString(facts.Product)
+			component.Field(componentTypes).Set(reflect.ValueOf(facts.Types))
+			in.Field(i).Field(sideSystem).Set(reflect.ValueOf(correlationSystem{facts.SystemTypes}))
 		} else if w.facts[i] {
-			return false, fmt.Errorf("%s: %w", [...]string{pairEvent: SideEvent, pairRelated: SideRelatedEvent}[i], ErrValueNotSaved)
+			return false, fmt.Errorf("%s: %w", sides[i], ErrValueNotSaved)
 		}
 		if a := p.Around[i]; a != nil {
 			if a.upstream.IsValid() {
-				in.Field(i).Field(sideComponent).Field(0).Set(a.upstream)
-				in.Field(i).Field(sideComponent).Field(1).Set(a.downstream)
+				component.Field(componentUpstream).Set(a.upstream)
+				component.Field(componentDownstream).Set(a.downstream)
 			}
 		} else if len(w.paths[i]) > 0 {
-			return false, fmt.Errorf("%s: %w", [...]string{pairEvent: SideEvent, pairRelated: SideRelatedEvent}[i], ErrValueNotSaved)
+			return false, fmt.Errorf("%s: %w", sides[i], ErrValueNotSaved)
 		}
 	}
 	for _, r := range w.reads {
@@ -556,7 +647,8 @@ func (w *CorrelationWhen) Holds(p CorrelationPair) (bool, error) {
 			missing = true
 		}
 		at := w.field[[2]string{r.Side, r.Key}]
-		value, has := in.Field(i).Field(sideValue).Field(at), in.Field(i).Field(sideHas).Field(at)
+		component := in.Field(i).Field(sideComponent)
+		value, has := component.Field(componentValue).Field(at), component.Field(componentHas).Field(at)
 		held := reflect.Zero(reflect.PointerTo(goType(w.types[r.Key], false)))
 		if saved != nil {
 			v, err := typed(w.types[r.Key], *saved)

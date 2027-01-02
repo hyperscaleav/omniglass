@@ -11,7 +11,7 @@ import (
 // the docs, by hand (#4197). Each has to name every one there is.
 func TestEveryFieldOfACorrelationWhenIsDocumented(t *testing.T) {
 	t.Parallel()
-	w, err := CompileCorrelation(CorrelationEnvSpec{Property: func(string) (string, bool) { return "string", true }}, `event.has["k"] && related_event.has["k"]`)
+	w, err := CompileCorrelation(CorrelationEnvSpec{Property: func(string) (string, bool) { return "string", true }}, `related_event.component.has["k"] && event.component.has["k"]`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +24,13 @@ func TestEveryFieldOfACorrelationWhenIsDocumented(t *testing.T) {
 			t.Fatalf("%s is no record", f.Name)
 		}
 		for j := range f.Type.NumField() {
-			fields[f.Type.Field(j).Tag.Get("expr")] = true
+			of := f.Type.Field(j)
+			fields[of.Tag.Get("expr")] = true
+			if of.Type.Kind() == reflect.Struct {
+				for k := range of.Type.NumField() {
+					fields[of.Type.Field(k).Tag.Get("expr")] = true
+				}
+			}
 		}
 	}
 	if len(fields) < 10 {

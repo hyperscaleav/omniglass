@@ -30,6 +30,7 @@ const (
 	stepUpstream   = "upstream"
 	stepDownstream = "downstream"
 	fieldComponent = "component"
+	fieldSystem    = "system"
 	maxSteps       = 2
 )
 
@@ -221,14 +222,26 @@ func (w *CorrelationWhen) Has() []string { return slices.Clone(w.has) }
 
 // neighborRef is a value in a when that stands for an event, or a component
 // some steps from its component. component is set between naming an event's
-// component and naming upstream or downstream, dir between that and naming what
+// component and naming what of it, system likewise, dir between that and naming what
 // the relationship carries, and has between naming has and its key.
 type neighborRef struct {
 	side      int
 	steps     []CorrelationStep
 	component bool
+	system    bool
 	dir       string
 	has       bool
+}
+
+// offTheEvent reports whether n is an event's component or system as written:
+// event.component, not a name that was given to it.
+func offTheEvent(n ast.Node) bool {
+	m, ok := n.(*ast.MemberNode)
+	if !ok {
+		return false
+	}
+	id, ok := m.Node.(*ast.IdentifierNode)
+	return ok && (id.Value == SideEvent || id.Value == SideRelatedEvent)
 }
 
 // trace walks a when for the lists and keys it names, following them into the
@@ -254,7 +267,9 @@ func (w *CorrelationWhen) trace(root ast.Node, source string) (keys map[string]a
 				case r.dir != "":
 					refuse(c, "name what the connection carries after %s, for example %s.network", r.dir, r.dir)
 				case r.component:
-					refuse(c, "name upstream or downstream after component")
+					refuse(c, "name what of the component you mean: type, product, types, value, has, upstream or downstream")
+				case r.system:
+					refuse(c, "name what of the system you mean: types")
 				}
 			}
 			return out
@@ -305,19 +320,33 @@ func (w *CorrelationWhen) trace(root ast.Node, source string) (keys map[string]a
 				case !isName:
 					out = append(out, r) // one of a list, by its place
 				case r.component:
-					if name.Value != stepUpstream && name.Value != stepDownstream {
-						refuse(x.Property, "an event's component has no %s: it has upstream and downstream", name.Value)
-						continue
+					switch name.Value {
+					case stepUpstream, stepDownstream:
+						out = append(out, neighborRef{side: r.side, dir: name.Value})
+					case "type", "product", "types", "value", "has":
+						// uses reads these, and only as written straight off the event.
+						if !offTheEvent(x.Node) {
+							refuse(x.Property, "read %s straight from event.component or related_event.component", name.Value)
+						}
+					default:
+						refuse(x.Property, "an event's component has no %s: it has type, product, types, value, has, upstream and downstream", name.Value)
 					}
-					out = append(out, neighborRef{side: r.side, dir: name.Value})
+				case r.system:
+					if name.Value != "types" {
+						refuse(x.Property, "an event's system has no %s: it has types", name.Value)
+					} else if !offTheEvent(x.Node) {
+						refuse(x.Property, "read %s straight from event.system or related_event.system", name.Value)
+					}
 				case len(r.steps) == 0:
-					// An event itself: its saved values are read by uses.
+					// An event itself.
 					switch name.Value {
 					case fieldComponent:
 						out = append(out, neighborRef{side: r.side, component: true})
-					case "type", "product", "value", "has":
+					case fieldSystem:
+						out = append(out, neighborRef{side: r.side, system: true})
+					case "name", "type", "product", "value", "has": // uses reads or refuses these
 					default:
-						refuse(x.Property, "an event has no %s: it has type, product, value, has and component", name.Value)
+						refuse(x.Property, "an event has no %s: it has name, component and system", name.Value)
 					}
 				case name.Value == stepUpstream || name.Value == stepDownstream:
 					if len(r.steps) == maxSteps {
