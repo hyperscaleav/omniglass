@@ -222,7 +222,7 @@ follows what the components are [connected to](/user-guide/basics/fleet/) or run
 
 Every other alarm keeps its own line and is sent as usual. A worn lamp on a display behind a dead switch is
 still a worn lamp, and you are told. So is an alarm that opened more than five minutes before the outage: it was
-already wrong. So is one that opened more than ten minutes after it: something else happened. The full list, with the values each rule reads, is in
+already wrong. So is one that opened more than ten minutes after it (24 hours for a component that ran its battery flat on a switched off outlet): something else happened. The full list, with the values each rule reads, is in
 [alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms).
 
 ### A system's own alarm
@@ -360,6 +360,6 @@ with the switch are alarms it caused, grouped under it and held back from anyone
 
 ## Limits today
 
-- **A second way up is not weighed.** A display with two power supplies is grouped under a PDU that failed in the last ten minutes even when the other still feeds it. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
+- **A second way up is not weighed.** A display with two power supplies is grouped under a PDU that failed, or an outlet that was switched off, in the last ten minutes even when the other still feeds it. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
 - **A half-built system reads healthy.** A system with empty slots reads healthy while its Warning is open, and the Warning can notify anyone who asked to hear about Warnings. A "not in service" state will stop that. Tracked in [#3648](https://github.com/hyperscaleav/omniglass/issues/3648).
 - **No remediation flow or rollup.** An alarm notifies through its action rules but does not run a flow (remediate, wait, check again, escalate), and alarms sharing an owner, a tag or a correlation are not rolled up by location into one dispatch (an alarm an upstream outage caused has its notification held back, not merged). Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).

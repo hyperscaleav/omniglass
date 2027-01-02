@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/capacity"
@@ -111,6 +112,9 @@ func benchRatios(t *testing.T) ([]counted, []map[string]ratioCheck) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The bench counted before outlet-off shipped (#4175), so it never
+	// evaluated it: compare like with like.
+	snap.ComponentRules = slices.DeleteFunc(snap.ComponentRules, func(r capacity.SnapshotComponentRule) bool { return r.Name == "outlet-off" })
 	built := capacity.BuildCatalogStandards(snap)
 	o := capacity.CurrentCatalogOptions()
 	platform := capacity.EstimateCatalogWork(capacity.BuildPlatformStandard(snap), o)

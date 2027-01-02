@@ -2,6 +2,7 @@ package seed_test
 
 import (
 	"bytes"
+	"cmp"
 	"os"
 	"slices"
 	"strings"
@@ -13,9 +14,10 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// The rules that ship, each with a limit of ten minutes. The chooser's own
-// tests run on the same ones
-// (internal/correlate, shipped), so one that changes here changes there.
+// The rules that ship, each with a limit of ten minutes but the one for a
+// battery that ran flat. The chooser's own tests run on the ones about two
+// lost things (internal/correlate, shipped), so one that changes here changes
+// there.
 func TestTheShippedCorrelationRules(t *testing.T) {
 	t.Parallel()
 	got, err := seed.CorrelationRules()
@@ -30,6 +32,12 @@ func TestTheShippedCorrelationRules(t *testing.T) {
 		"source-down":           {Event: correlate.SignalKey, Related: correlate.ReachableKey, Effect: correlate.EffectOutage, Protocols: []string{"video", "audio"}},
 		"connected-component-down": {Event: correlate.LinkKey, Related: correlate.ReachableKey, Effect: correlate.EffectOutage, Protocols: []string{"network"},
 			Downstream: true, Caused: true, SamePort: true},
+		"outlet-switched-off":      {Event: correlate.ReachableKey, Related: outletKey, Protocols: []string{"ac_power"}, SamePort: true},
+		"outlet-off-battery-empty": {Event: correlate.ReachableKey, Related: outletKey, Protocols: []string{"ac_power"}, SamePort: true},
+	}
+	whens := map[string]string{
+		"outlet-switched-off":      `!event.has["battery-charge"]`,
+		"outlet-off-battery-empty": `event.value["battery-charge"] <= 0.1`,
 	}
 	if len(got) != len(want) {
 		t.Errorf("%d rules ship, want %d", len(got), len(want))
@@ -56,11 +64,16 @@ func TestTheShippedCorrelationRules(t *testing.T) {
 			AlarmEffect: w.Effect, Caused: caused}
 		if !slices.Equal(r.Event, []storage.CorrelationEvent{event}) || !slices.Equal(r.Related, []storage.CorrelationRelated{related}) ||
 			r.Relationship.Side != side || !slices.Equal(r.Relationship.Protocols, w.Protocols) ||
-			r.TimeLimit != 10*time.Minute || r.Type != "caused_by" || !r.Enabled || r.Label == "" || r.Description == "" {
-			t.Errorf("%s = %+v, want %+v, on, within ten minutes", r.Name, r, w)
+			r.TimeLimit != cmp.Or(limits[r.Name], 10*time.Minute) || r.When != whens[r.Name] || r.Type != "caused_by" || !r.Enabled || r.Label == "" || r.Description == "" {
+			t.Errorf("%s = %+v, want %+v, on, within its limit", r.Name, r, w)
 		}
 	}
 }
+
+const outletKey = "outlet-state"
+
+// limits are the shipped rules whose time limit is not ten minutes.
+var limits = map[string]time.Duration{"outlet-off-battery-empty": 24 * time.Hour}
 
 // The docs table is the seed's own list: make gen writes it.
 func TestDocsCorrelationRulesAreCurrent(t *testing.T) {
@@ -90,14 +103,14 @@ func TestThePagesSayTheCorrelationTimesThatShip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	limit := words[rules[0].TimeLimit]
+	limit := words[10*time.Minute]
 	for _, r := range rules {
-		if limit == "" || words[r.TimeLimit] != limit {
+		if limits[r.Name] == 0 && words[r.TimeLimit] != limit {
 			t.Fatalf("%s ships with %s and the pages give every shipped rule %q: change the pages, then this test", r.Name, r.TimeLimit, limit)
 		}
 	}
 	for page, says := range map[string][]string{
-		"user-guide/daily-work/alarms.md":               {"opened more than " + notice + " before the outage", "opened more than " + limit + " after it"},
+		"user-guide/daily-work/alarms.md":               {"opened more than " + notice + " before the outage", "opened more than " + limit + " after it", "24 hours for a component that ran its battery flat on a switched off outlet"},
 		"admin-guide/automation/rules.mdx":              {"The time limit is from " + words[storage.MinCorrelationTimeLimit] + " to " + words[storage.MaxCorrelationTimeLimit]},
 		"concepts/health-and-alarms/alarms-actions.mdx": {"may open up to " + notice + " before its root"},
 	} {
