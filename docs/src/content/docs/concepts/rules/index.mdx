@@ -56,6 +56,11 @@ go. It stays when an endpoint, a driver's value or a table row that reported the
 A link matters even when no new value arrives. A port that still says it is down, with something newly plugged
 in, is evaluated again the moment the link is made.
 
+A value counts only while something still gives it. Delete an endpoint, and the rules read what is left: a
+newer reading from a deleted endpoint does not beat an older one that another endpoint still gives. The same is
+true when two endpoints list one port and the row ends on one of them. An endpoint that has stopped answering
+still gives its last values.
+
 An ended row's current values are gone, so a rule is worked out again on the rows that are left. If another row still
 trips it, the alarm stays open. A row that is only missing is late, not gone, and closes nothing.
 A rule over a window or a fold reads history, so the earlier readings of an ended row, a deleted endpoint or a
@@ -63,13 +68,6 @@ dropped driver value stay there until they age out, and an alarm can stay open t
 
 ### Limits today
 
-- **A port or outlet that two endpoints list keeps the value of the one that stopped listing it**
-  ([#4598](https://github.com/hyperscaleav/omniglass/issues/4598)). If that value is the newer one, such as
-  `off` while the endpoint that still lists it says `on`, calculated values can go on reading `off` and an
-  alarm can stay open.
-- **Some values from a deleted endpoint are still counted**: a system's own value that a service reported, and,
-  in a calculated value, a reading newer than another source's
-  ([#4583](https://github.com/hyperscaleav/omniglass/issues/4583)).
 - **No rule reads a property's default. A window or fold over time, and an event rule's preview, skip values
   set by hand**
   ([#4582](https://github.com/hyperscaleav/omniglass/issues/4582)).

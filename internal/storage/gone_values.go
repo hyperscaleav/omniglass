@@ -9,7 +9,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
-	"github.com/hyperscaleav/omniglass/internal/rules"
 )
 
 // A value is gone when the endpoint that read it is deleted, or its driver no
@@ -64,14 +63,14 @@ func (p *PG) leftToTableEnd(ctx context.Context, component, instance string) (bo
 	return ends, nil
 }
 
-// noteGone writes down what the components lost: each instance of a type that
-// something observed and nothing gives them now (value_lost), so that a calc
+// noteGone writes down what the owners of a kind lost: each instance of a type
+// that something observed and nothing gives them now (value_lost), so that a
 // rule takes it for removed and not for late. A value already written down is
 // left as it is, and one that something gives again is struck, as foundAgain
 // does for a link: the tick would else pass over a calc rule whose inputs are
-// as they were before. The caller holds the components' values (lockLostValues).
-func (p *PG) noteGone(ctx context.Context, tx pgx.Tx, components []string) error {
-	if len(components) == 0 {
+// as they were before. The caller holds the owners' values (lockLostValues).
+func (p *PG) noteGone(ctx context.Context, tx pgx.Tx, kind string, owners []string) error {
+	if len(owners) == 0 {
 		return nil
 	}
 	days, err := p.metricLaneOf(ctx, tx)
@@ -82,40 +81,37 @@ func (p *PG) noteGone(ctx context.Context, tx pgx.Tx, components []string) error
 	if err := noJIT(ctx, tx); err != nil {
 		return err
 	}
-	// A late table row still gives its value (heldByRowSQL): missing is not gone.
-	live := "(" + liveSampleSQL("$2::text[]", "$3::text[]") + " or " +
-		heldByRowSQL("s.owner_id", "s.source", "s.instance", "(select k.name from metric_type k where k.id = s.metric_type_id)") + ")"
-	liveRow := "(" + liveRowSQL("$2::text[]", "$3::text[]") + " or " +
-		heldByRowSQL("p.component_id", "p.source", "p.instance", "(select k.name from property_type k where k.id = p.property_type_id)") + ")"
-	// given is whether something the component has now gives it a value of the
-	// type at the instance d names (owner_id, type ids and instance).
+	live := currentSeriesSQL(kind, "s", "n.ts")
+	liveRow := currentPropertySQL(kind, "p", "p."+kind+"_id")
+	// given is whether something the owner has now gives it a value of the type
+	// at the instance d names (owner_id, type ids and instance).
 	metricGiven := func(d string) string {
 		return `exists (select 1 from metric_series s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 			where s.owner_id = ` + d + `.owner_id and s.metric_type_id = ` + d + `.metric_type_id and s.instance = ` + d + `.instance
 				and s.provenance in ('observed', 'calculated') and ` + seriesStandsSQL("s", "n.ts") + ` and ` + live + `)`
 	}
-	propertyGiven := `exists (` + standingRowSQL(rules.OwnerComponent, "", liveRow) + `)`
-	if _, err := tx.Exec(ctx, `delete from value_lost v using (select * from value_lost where component_id = any($1::uuid[]) and ended_through is null
+	propertyGiven := `exists (` + standingRowSQL(kind, "", liveRow) + `)`
+	if _, err := tx.Exec(ctx, `delete from value_lost v using (select * from value_lost where `+kind+`_id = any($1::uuid[]) and ended_through is null
 			order by owner_id, type_id, instance for update) d
 		where v.owner_id = d.owner_id and v.type_id = d.type_id and v.instance = d.instance
 			and (d.metric_type_id is not null and `+metricGiven("d")+` or d.property_type_id is not null and `+propertyGiven+`)`,
-		components, transportNames(), nativeKeys()); err != nil {
+		owners); err != nil {
 		return fmt.Errorf("storage: strike the values given again: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `insert into value_lost (component_id, metric_type_id, property_type_id, instance, said_at)
+	if _, err := tx.Exec(ctx, `insert into value_lost (`+kind+`_id, metric_type_id, property_type_id, instance, said_at)
 		select g.owner_id, g.metric_type_id, null::uuid, g.instance, g.ts from (
 			select s.owner_id, s.metric_type_id, s.instance, max(n.ts) as ts from metric_series s cross join lateral (`+metricNewestSQL("s.id", days)+`) n
-			where s.owner_id = any($1::uuid[]) and s.owner_kind = '`+rules.OwnerComponent+`' and s.provenance = 'observed' and not `+live+`
+			where s.owner_id = any($1::uuid[]) and s.owner_kind = '`+kind+`' and s.provenance = 'observed' and not `+live+`
 			group by 1, 2, 3) g
 		where not `+metricGiven("g")+`
 		union all
 		select d.owner_id, null, d.property_type_id, d.instance, n.ts
 		from (select distinct o.owner_id, o.property_type_id, o.instance from property_observed o
 			where o.owner_id = any($1::uuid[]) and o.provenance = 'observed') d
-		cross join lateral (select p.ts from property p where p.component_id = d.owner_id and p.property_type_id = d.property_type_id
+		cross join lateral (select p.ts from property p where p.`+kind+`_id = d.owner_id and p.property_type_id = d.property_type_id
 			and p.instance = d.instance and p.provenance = 'observed' order by p.ts desc, p.id desc limit 1) n
 		where not `+propertyGiven+`
-		on conflict (owner_id, type_id, instance) do nothing`, components, transportNames(), nativeKeys()); err != nil {
+		on conflict (owner_id, type_id, instance) do nothing`, owners); err != nil {
 		return fmt.Errorf("storage: note the values that are gone: %w", err)
 	}
 	return nil

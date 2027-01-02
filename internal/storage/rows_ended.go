@@ -47,7 +47,8 @@ func scanEndedRows(rows pgx.Rows, err error) ([]endedRow, error) {
 // type at an instance that a row's endpoint read and nothing gives now. It is
 // written whether or not a rule reads the type, since a rule written later must
 // not take the ended row's value for current. A row of another table that is
-// not ended still gives it, missing or not.
+// not ended still gives it, missing or not, and what is still given runs the
+// rules that read it at once.
 func (p *PG) noteRowsLost(ctx context.Context, tx pgx.Tx, ended []endedRow) error {
 	var comps, endpoints, instances []string
 	for _, e := range ended {
@@ -80,12 +81,12 @@ func (p *PG) noteRowsLost(ctx context.Context, tx pgx.Tx, ended []endedRow) erro
 	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
 	const key = `coalesce((select k.name from metric_type k where k.id = g.metric_type_id), (select k.name from property_type k where k.id = g.property_type_id))`
 	// unended is whether a row not ended still reads the key at the instance.
-	// Known gap, #4598: the ended row's newer value still reads as current beside it.
 	unended := func(key string) string {
 		return `exists (select 1 from endpoint e join table_instance ti on ti.endpoint_id = e.id
 			where e.component = g.component_id and ti.instance = g.instance and ti.ended_at is null and ` + tableEmitsKeySQL("e", "ti", key) + `)`
 	}
-	if _, err := tx.Exec(ctx, `with x as materialized (
+	var given dataChange
+	if err := tx.QueryRow(ctx, `with x as materialized (
 			select distinct * from unnest($1::uuid[], $2::text[], $3::text[]) u(component_id, source, instance)),
 		g as (
 			select x.component_id, s.metric_type_id, null::uuid as property_type_id, x.instance, max(n.ts) as ts
@@ -98,7 +99,7 @@ func (p *PG) noteRowsLost(ctx context.Context, tx pgx.Tx, ended []endedRow) erro
 			from x join property_observed o on o.owner_id = x.component_id and o.instance = x.instance and o.observer = x.source
 				and o.provenance = 'observed'
 			group by 1, 3, 4)
-		insert into value_lost (component_id, metric_type_id, property_type_id, instance, said_at)
+		, lost as (insert into value_lost (component_id, metric_type_id, property_type_id, instance, said_at)
 		select g.component_id, g.metric_type_id, g.property_type_id, g.instance, g.ts from g
 		where not `+unended(key)+`
 			and not exists (select 1 from metric_series s cross join lateral (`+metricNewestSQL("s.id", days)+`) n
@@ -113,11 +114,22 @@ func (p *PG) noteRowsLost(ctx context.Context, tx pgx.Tx, ended []endedRow) erro
 						and c.instance = g.instance and c.provenance = 'calculated' order by c.ts desc, c.id desc limit 1)) p
 				where `+rowStandsSQL("p", rules.OwnerComponent)+` and `+liveRowSQL(transports, native)+`)
 		order by 1, 2, 3, 4
-		on conflict (owner_id, type_id, instance) do update set said_at = excluded.said_at, lost_at = 'infinity'`,
-		comps, endpoints, instances); err != nil {
+		on conflict (owner_id, type_id, instance) do update set said_at = excluded.said_at, lost_at = 'infinity'
+		returning component_id, type_id, instance),
+		kept as (select g.component_id, coalesce(g.metric_type_id, g.property_type_id) as type_id from g
+			where not exists (select 1 from lost l where l.component_id = g.component_id
+				and l.type_id = coalesce(g.metric_type_id, g.property_type_id) and l.instance = g.instance))
+		select coalesce(array_agg(distinct component_id::text), '{}'), coalesce(array_agg(distinct type_id::text), '{}') from kept`,
+		comps, endpoints, instances).Scan(&given.components, &given.types); err != nil {
 		return fmt.Errorf("storage: note what was lost with ended rows: %w", err)
 	}
-	return nil
+	// What something else still gives loses nothing, and the rules go by what
+	// that says now (#4598): the ended row's value may have been the newer one.
+	if len(given.components) == 0 {
+		return nil
+	}
+	given.kind = changedRows
+	return p.rerunRules(ctx, tx, given)
 }
 
 // endedRerunBatch is how many waiting components one transaction takes.
@@ -172,11 +184,24 @@ func (p *PG) rerunEndedBatch(ctx context.Context, component string) (more bool, 
 
 // rowsBackSQL strikes what was lost of the rows a complete read lists again,
 // part of the statement that records the read (t is the table read, $2 its
-// instances). Most components have lost nothing, and it is one probe.
+// instances). It gives back each component and type the rules go by again.
+// Most components have lost nothing, and it is one probe.
 var rowsBackSQL = `delete from value_lost v using t join endpoint e on e.id = t.endpoint_id
 	where v.component_id = e.component and v.instance = any($2::text[]) and ` + tableEmitsKeySQL("e", "t",
 	"coalesce((select k.name from metric_type k where k.id = v.metric_type_id), (select k.name from property_type k where k.id = v.property_type_id))") + `
 	returning v.component_id, v.type_id`
+
+// rowsRevivedSQL is the same components and types for an ended row the read
+// lists again with nothing written as lost, because another endpoint gave its
+// values all along: the value that came back may be the newer one (#4598). It
+// reads the rows as they were before the statement recorded the read.
+var rowsRevivedSQL = `select r.component, k.id from (select distinct e.component, t.endpoint_id, t.function_name from t
+		join endpoint e on e.id = t.endpoint_id
+		join table_instance ti on ti.endpoint_id = t.endpoint_id and ti.function_name = t.function_name
+		where ti.instance = any($2::text[]) and ti.ended_at is not null) r
+	join endpoint e on e.id = r.endpoint_id
+	cross join lateral (select m.id from metric_type m where ` + tableEmitsKeySQL("e", "r", "m.name") + `
+		union all select p.id from property_type p where ` + tableEmitsKeySQL("e", "r", "p.name") + `) k`
 
 // rerunRowsBack has the rules that read what came back run again: a row that
 // returns saying what it said before moves no value, so nothing else marks them.

@@ -1133,7 +1133,7 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			if plan.keep && len(removed.lost(owner.id, in)) > 0 {
 				// The window may still hold what the ended link gave, so whether a
 				// value came back is asked of the current one.
-				got, err := readCalcInput(context.WithValue(ctx, inputTimesKey{}, nil), tx, owner, in, calcReadLeft, plan.days)
+				got, err := readCalcInput(context.WithValue(ctx, inputTimesKey{}, nil), tx, owner, in, calcReadAll, plan.days)
 				var bad *calcValueError
 				if err != nil && !errors.As(err, &bad) {
 					return calcOutcome{}, err
@@ -1148,11 +1148,7 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 		stale := false
 		var from []string // the members that give it a value, now or when they last said
 		for j, m := range members {
-			mode := calcReadAll
-			if len(removed.lost(m.id, in)) > 0 {
-				mode = calcReadLeft
-			}
-			got, err := readCalcInput(ctx, tx, calcOwner{kind: rules.OwnerComponent, id: m.id}, in, mode, plan.days)
+			got, err := readCalcInput(ctx, tx, calcOwner{kind: rules.OwnerComponent, id: m.id}, in, calcReadAll, plan.days)
 			if err != nil {
 				var bad *calcValueError
 				if errors.As(err, &bad) {
@@ -1470,64 +1466,11 @@ type calcReadMode int
 const (
 	calcReadAll    calcReadMode = iota // the values an owner has
 	calcReadOutput                     // an output's current value, however old
-	calcReadLeft                       // what an owner that lost one of them has left
 )
 
-// readCalcLeft is readCalcInput's read on the components that lost a value of the key,
-// in one statement: it passes over what an endpoint since deleted once read, as
-// noteLost did, so that is not taken for the value come back.
-func readCalcLeft(ctx context.Context, tx pgx.Tx, owners []string, in rules.TypedInput, days string) (map[string][]calcInputRow, error) {
-	out := make(map[string][]calcInputRow, len(owners))
-	for _, o := range owners {
-		out[o] = nil
-	}
-	// As in noteLost: it is priced far above what it costs.
-	if err := noJIT(ctx, tx); err != nil {
-		return nil, err
-	}
-	args := []any{owners, in.KeyID, transportNames(), nativeKeys()}
-	only, instances := "", `with recursive inst(instance) as (
-			(select x.instance from property x where x.component_id = o.id and x.property_type_id = $2::uuid order by x.instance limit 1)
-			union all
-			select (select x.instance from property x where x.component_id = o.id and x.property_type_id = $2::uuid and x.instance > inst.instance
-				order by x.instance limit 1) from inst where inst.instance is not null)
-		select inst.instance from inst where inst.instance is not null`
-	if in.Instance != "" {
-		args = append(args, in.Instance)
-		only, instances = ` and s.instance = $5`, `select $5::text as instance`
-	}
-	sql := `select n.owner_id::text, n.instance, n.value #>> '{}', n.ts, ` + propertySeenSQL(componentCalc, "n", "n.owner_id") + `, ` + calcWriterSQL("n") + `
-		from (select o.id as owner_id, $2::uuid as property_type_id, i.instance from unnest($1::uuid[]) o(id) cross join lateral (` + instances + `) i) d
-		cross join lateral ((select h.* from (` + handSetSQL("component_id", "d.owner_id", "d.property_type_id") + `) h where d.instance = '')
-			union all (` + standingRowSQL(rules.OwnerComponent, "", "("+liveRowSQL("$3::text[]", "$4::text[]")+
-		" or "+heldByRowSQL("p.component_id", "p.source", "p.instance", "(select k.name from property_type k where k.id = p.property_type_id)")+")") + `) limit 1) n
-		order by 1, 2`
-	if in.Lane == rules.LaneMetric {
-		sql = `select distinct on (s.owner_id, s.instance) s.owner_id::text, s.instance, n.value::text, n.ts, ` + metricSeenSQL(componentCalc) + `, ` + calcMetricWriterSQL + `
-			from metric_series s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
-			where s.owner_id = any($1::uuid[]) and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated')` + only + `
-				and ` + seriesStandsSQL("s", "n.ts") + ` and (` + liveSampleSQL("$3::text[]", "$4::text[]") + `
-					or ` + heldByRowSQL("s.owner_id", "s.source", "s.instance", "(select k.name from metric_type k where k.id = s.metric_type_id)") + `)
-			order by s.owner_id, s.instance, n.ts desc, n.id desc`
-	}
-	rows, err := tx.Query(ctx, sql, args...)
-	if err != nil {
-		return nil, fmt.Errorf("storage: read what is left of calc input %s: %w", in.Key, err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var o string
-		var x calcInputRow
-		if err := rows.Scan(&o, &x.instance, &x.raw, &x.ts, &x.seen, &x.writer); err != nil {
-			return nil, fmt.Errorf("storage: read what is left of calc input %s: %w", in.Key, err)
-		}
-		out[o] = append(out[o], x)
-	}
-	return out, rows.Err()
-}
-
 // readCalcInput is one key's current values on an owner, each the newest whose
-// link still stands (rowStandsSQL and seriesStandsSQL, #4369), held by its key's
+// link still stands (rowStandsSQL and seriesStandsSQL, #4369) and that something
+// still gives (currentSQL, #4583), held by its key's
 // id on its lane. A property's value set by hand on the empty instance is read first
 // (ADR-4549), else what was observed or calculated; an intended value is never
 // read. It is each instance's newest value, the
@@ -1587,22 +1530,11 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 		if one != "" {
 			only = `and s.instance = ` + one
 		}
-		sql = `select x.instance, x.v, x.ts, x.seen, x.writer from (
-				select distinct on (s.instance) s.instance, n.value::text as v, n.ts, ` + metricSeenSQL(t) + ` as seen, ` + calcMetricWriterSQL + ` as writer
-				from metric_series s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
-				where s.owner_id = $1::uuid and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated') ` + only + `
-					and ` + seriesStandsSQL("s", "n.ts") + `
-				order by s.instance, n.ts desc, n.id desc) x
+		sql = `select x.instance, x.v, x.ts, x.seen, x.writer from (` +
+			newestCurrentMetricSQL(t, `s.owner_id = $1::uuid and s.metric_type_id = $2::uuid `+only, days) + `) x
 			order by x.instance`
 	}
-	got, cached := calcPrefetchFrom(ctx).input(calcInputKey{owner: owner.id, keyID: in.KeyID, instance: in.Instance, one: one != "", left: mode == calcReadLeft})
-	if mode == calcReadLeft && !cached {
-		left, err := readCalcLeft(ctx, tx, []string{owner.id}, in, days)
-		if err != nil {
-			return calcRead{}, err
-		}
-		got, cached = left[owner.id], true
-	}
+	got, cached := calcPrefetchFrom(ctx).input(calcInputKey{owner: owner.id, keyID: in.KeyID, instance: in.Instance, one: one != ""})
 	if !cached {
 		rows, err := tx.Query(ctx, sql, args...)
 		if err != nil {

@@ -517,7 +517,8 @@ func (p *PG) recordTableReads(ctx context.Context, tx pgx.Tx, reads []tableRead)
 				(select distinct instance from unnest($2::text[]) as u(instance)) i
 			on conflict (endpoint_id, function_name, instance) do update set last_observed_at = excluded.last_observed_at,
 				last_outpost_read_at = excluded.last_outpost_read_at, missing_since = null, ended_at = null, end_reason = null)
-			select component_id::text, type_id::text from back`,
+			select component_id::text, type_id::text from back
+			union all select component::text, id::text from (`+rowsRevivedSQL+`) revived`,
 			r.task, instances, r.read.Refused, r.read.RefusedDigest, outpostTime(r.read.ReadAt))
 		if err := p.rerunRowsBack(ctx, tx, rows, err); err != nil {
 			return fmt.Errorf("storage: land batch: record table read of task %s: %w", r.task, err)

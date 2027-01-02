@@ -287,9 +287,9 @@ func (p *PG) addMetricMemberValues(ctx context.Context, q txQuerier, out map[str
 		from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 		cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 		where s.owner_kind = 'component' and s.owner_id = any($1::uuid[]) and t.name = any($2::text[])
-		  and `+liveInstanceSQL("s.instance", "s.source", "s.upstream_component_id", "s.record_id", "n.ts", "'component'", "s.owner_id", "$3::text[]", "t.name", "$4::text[]")+`
+		  and `+currentSQL(rules.OwnerComponent, "s", "s.owner_id", "n.ts", "t.name")+`
 		  and `+notOverSQL("s.upstream_component_id", "s.owner_id", "s.metric_type_id", "n.ts")+`
-		order by s.owner_id, t.name, s.instance, n.ts desc`, componentIDs, metrics, transportNames(), nativeKeys())
+		order by s.owner_id, t.name, s.instance, n.ts desc`, componentIDs, metrics)
 	if err != nil {
 		return fmt.Errorf("storage: member metric values: %w", err)
 	}
@@ -337,9 +337,9 @@ func propertyMemberValues(ctx context.Context, q txQuerier, componentIDs, keys [
 		where p.component_id = any($1::uuid[]) and t.name = any($2::text[]) and p.provenance in ('observed', 'calculated')
 		  -- a live observer and instance only (ADR-2877): a retired endpoint's
 		  -- last reading is no current value
-		  and (p.provenance <> 'observed' or `+liveInstanceSQL("p.instance", "p.source", "p.upstream_component_id", "p.record_id", "p.ts", "'component'", "p.component_id", "$3::text[]", "t.name", "$4::text[]")+`)
+		  and `+currentSQL(rules.OwnerComponent, "p", "p.component_id", "p.ts", "t.name")+`
 		  and `+notOverSQL("p.upstream_component_id", "p.component_id", "p.property_type_id", "p.ts")+`
-		order by p.component_id, t.name, p.instance, p.ts desc, p.id desc`, componentIDs, keys, transportNames(), nativeKeys())
+		order by p.component_id, t.name, p.instance, p.ts desc, p.id desc`, componentIDs, keys)
 	if err != nil {
 		return nil, fmt.Errorf("storage: member values: %w", err)
 	}
@@ -444,7 +444,8 @@ func readsAlarms(rs []evaluatedRule) bool {
 // property's value set by hand (ADR-4549), else its newest observed or
 // calculated one, and each metric's newest
 // sample, at the empty instance, by system and key. A system calc rule's
-// output is one (#3655). A value counts while its link stands (#4369).
+// output is one (#3655). A value counts while its link stands (#4369) and
+// something still gives it (currentSQL, #4583).
 func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props, metrics []string) (map[string]map[string]string, error) {
 	out := map[string]map[string]string{}
 	if len(systemIDs) == 0 {
@@ -492,7 +493,7 @@ func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props,
 			from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 			cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 			where s.owner_kind = 'system' and s.owner_id = any($1::uuid[]) and t.name = any($2::text[]) and s.instance = ''
-				and `+seriesStandsSQL("s", "n.ts")+`
+				and `+seriesStandsSQL("s", "n.ts")+` and `+currentSQL(rules.OwnerSystem, "s", "s.owner_id", "n.ts", "t.name")+`
 			order by s.owner_id, t.name, n.ts`, systemIDs, metrics)
 		if err != nil {
 			return nil, fmt.Errorf("storage: system metric values: %w", err)

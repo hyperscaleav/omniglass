@@ -32,6 +32,8 @@ var rowReaders = []string{"event", "calc", "system", "syscalc"}
 type endRowRig struct {
 	*tableRig
 	lane rowLane
+	// single has calc rules computed one owner at a time, not in a batch.
+	single bool
 }
 
 // newEndRowRig is a component whose table reports a metric and a property of
@@ -91,6 +93,10 @@ func (r *endRowRig) settle(t *testing.T) {
 	t.Helper()
 	for range 4 {
 		r.must(t, r.gw.EventTick(r.ctx))
+		if r.single {
+			_, err := r.gw.DrainCalcPending(r.ctx, 1000)
+			r.must(t, err)
+		}
 		_, err := r.gw.CalcTick(r.ctx)
 		r.must(t, err)
 		r.must(t, r.gw.SettleRecordValues(r.ctx))

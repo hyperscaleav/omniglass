@@ -10,11 +10,12 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
 
-// Whether a stored value still counts as current for a rule (#4369). One a
-// service reported does while its link stands (linkStandsSQL). One that was
-// worked out does until what it was worked out from is lost with a link:
-// value_lost then says up to when the owner's values of the type are over, and
-// one that comes later counts.
+// Whether a stored value still counts as current for a rule. Its link must
+// stand (#4369): one a service reported counts while its link does
+// (linkStandsSQL), and one that was worked out until what it was worked out
+// from is lost with a link, as value_lost then says. And something must still
+// give it (#4583, #4598): currentSQL. Every read of a current value asks both,
+// whether or not another source gives the same value.
 
 // notOverSQL is whether a value that names no service is not over. Each argument
 // is an SQL expression: the service it names, its owner, its type and its time.
@@ -64,18 +65,92 @@ func newestRowSQL(col, owner, typeID, instance, among string) string {
 			and ` + among + ` order by p.ts desc, p.id desc limit 1`
 }
 
+// currentSQL is whether something an owner of a kind has still gives the value
+// at alias x (a metric series or a property row) of the key, sampled at the
+// time at: an endpoint, a driver and a link that give it now (liveInstanceSQL),
+// or a table row not ended, which a read that did not list it leaves late and
+// not gone (heldByRowSQL). A value nothing observed is current. owner, at and
+// key are SQL expressions. It is decided without a query for a value that was
+// not observed or names no transport, else by a probe of the endpoint.
+func currentSQL(kind, x, owner, at, key string) string {
+	held := ""
+	if kind == rules.OwnerComponent {
+		held = " or (" + x + ".instance <> '' and " + heldByRowSQL(owner, x+".source", x+".instance", key) + ")"
+	}
+	return "(" + x + ".provenance <> 'observed' or " + liveInstanceSQL(x+".instance", x+".source", x+".upstream_component_id", x+".record_id", at,
+		"'"+kind+"'", owner, textArrayLiteral(transportNames()), key, textArrayLiteral(nativeKeys())) + held + ")"
+}
+
+// currentSeriesSQL is currentSQL of a metric series s of an owner of a kind,
+// newest sample at the time at.
+func currentSeriesSQL(kind, s, at string) string {
+	return currentSQL(kind, s, s+".owner_id", at, "(select k.name from metric_type k where k.id = "+s+".metric_type_id)")
+}
+
+// currentPropertySQL is currentSQL of a property row p of an owner of a kind.
+func currentPropertySQL(kind, p, owner string) string {
+	return currentSQL(kind, p, owner, p+".ts", "(select k.name from property_type k where k.id = "+p+".property_type_id)")
+}
+
 // newestStandingSQL is the newest property rows that still count, given a read
 // of the newest there are (owner_id and propertyColumns), one per type and
-// instance of an owner of the kind. A newest row that stands is itself the
-// answer. Behind one that does not, the newest of each record still linked to
-// the owner is an index probe, and no link is checked for a row that names a
-// record: an ended one may have left a long history, read on every evaluation.
+// instance of an owner of the kind. A newest row that counts is itself the
+// answer, and only behind one that does not is anything else read
+// (behindRowSQL).
 func newestStandingSQL(kind, newest string) string {
-	return `select n.* from (` + newest + `) d cross join lateral (
-		(select d.* where ` + standsSQL("d", kind, "d.owner_id") + `)
+	return `select n.* from (` + newest + `) nw cross join lateral (
+		(select nw.* where ` + standsSQL("nw", kind, "nw.owner_id") + ` and ` + currentPropertySQL(kind, "nw", "nw.owner_id") + `)
 		union all
-		(` + standingRowSQL(kind, "", "") + `)
+		(` + behindRowSQL(kind) + `)
 		limit 1) n`
+}
+
+// behindRowSQL is the newest property row that counts at nw, a row with
+// owner_id, property_type_id and instance, when the newest there is does not.
+// It reads the newest row of each source (and of each record a service is
+// still linked by, newestObservedSQL) and the newest calculated one, each an
+// index probe: a source that is gone may have left a long history, which is
+// never read.
+func behindRowSQL(kind string) string {
+	col := kind + "_id"
+	at := `x.` + col + ` = nw.owner_id and x.property_type_id = nw.property_type_id and x.provenance = 'observed' and x.instance = nw.instance`
+	const columns = `, p.property_type_id, p.instance, p.value, p.ts, p.id, p.provenance, p.source, p.source_rule_id, p.upstream_component_id, p.record_id`
+	return `select b.* from (
+			with recursive src(source) as (
+				(select x.source from property x where ` + at + ` order by x.source limit 1)
+				union all
+				select nx.source from src cross join lateral (select x.source from property x where ` + at + ` and x.source > src.source
+					order by x.source limit 1) nx)
+			select p.` + col + ` as owner_id` + columns + ` from src
+				cross join lateral (` + newestObservedSQL(col, "nw.owner_id", "nw.property_type_id", "nw.instance", "src.source", "value") + `) n
+				join property p on p.id = n.id and p.ts = n.ts
+			union all
+			(select p.` + col + ` as owner_id` + columns + ` from property p
+				where p.` + col + ` = nw.owner_id and p.property_type_id = nw.property_type_id and p.instance = nw.instance and p.provenance = 'calculated'
+				order by p.ts desc, p.id desc limit 1)) b
+		where ` + standsSQL("b", kind, "nw.owner_id") + ` and ` + currentPropertySQL(kind, "b", "nw.owner_id") + `
+		order by b.ts desc, b.id desc limit 1`
+}
+
+// newestCurrentMetricSQL is the newest sample that counts of each instance of
+// a metric type on owners of a kind, one row an owner and instance: owner,
+// instance, v, ts, seen and writer. among is the predicate over series s that
+// picks the owners, type and instance. The newest sample of each instance is
+// the answer when it is current, and only behind one that is not are the
+// instance's other series read again.
+func newestCurrentMetricSQL(t calcTier, among, days string) string {
+	from := `select distinct on (s.owner_id, s.instance) s.owner_id, s.instance, n.value::text as v, n.ts, ` + metricSeenSQL(t) + ` as seen, ` + calcMetricWriterSQL + ` as writer,
+				s.metric_type_id, s.provenance, s.source, s.upstream_component_id, s.record_id
+			from metric_series s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
+			where s.provenance in ('observed', 'calculated') and ` + seriesStandsSQL("s", "n.ts")
+	const order = ` order by s.owner_id, s.instance, n.ts desc, n.id desc`
+	return `select y.owner_id::text as owner, y.instance, y.v, y.ts, y.seen, y.writer from (
+			` + from + ` and ` + among + order + `) nw cross join lateral (
+			(select nw.* where ` + currentSeriesSQL(t.kind, "nw", "nw.ts") + `)
+			union all
+			(` + from + ` and s.owner_id = nw.owner_id and s.metric_type_id = nw.metric_type_id and s.instance = nw.instance
+				and ` + currentSeriesSQL(t.kind, "s", "n.ts") + order + ` limit 1)
+			limit 1) y`
 }
 
 // standingRowSQL is the newest property row that counts at d, a row with
@@ -154,8 +229,8 @@ func lockLostWithService(ctx context.Context, tx pgx.Tx, service string) error {
 // noteLost writes down what the owners of a kind lose with a service: each instance of
 // a type it gave them a value of that nothing gives them now. record is the record whose
 // link just ended, or "" for a service about to be deleted, which takes all it
-// reported with it. A component's rules pass over what an endpoint it no longer has
-// once read (liveInstanceSQL), so that is nothing they are given. The time of the loss is set when the rules look again
+// reported with it. Rules pass over what nothing gives any more (currentSQL),
+// so that is nothing they are given. The time of the loss is set when the rules look again
 // (settleLost), after which no evaluation can still read the value. The caller holds
 // the owners' values (lockLostValues, lockLostWithService).
 func (p *PG) noteLost(ctx context.Context, tx pgx.Tx, kind string, owners []string, service, record string) error {
@@ -176,11 +251,7 @@ func (p *PG) noteLost(ctx context.Context, tx pgx.Tx, kind string, owners []stri
 		without, others = "$2::uuid", "s.upstream_component_id is distinct from $2::uuid"
 	}
 	args := []any{owners, service, record}
-	liveSample, liveRow := "true", ""
-	if kind == rules.OwnerComponent {
-		args = append(args, transportNames(), nativeKeys())
-		liveSample, liveRow = liveSampleSQL("$4::text[]", "$5::text[]"), liveRowSQL("$4::text[]", "$5::text[]")
-	}
+	liveSample, liveRow := currentSeriesSQL(kind, "s", "n.ts"), currentPropertySQL(kind, "p", "p."+kind+"_id")
 	const said = `upstream_component_id = $2::uuid and (nullif($3, '') is null or x.record_id is null or x.record_id = nullif($3, '')::uuid)`
 	if _, err := tx.Exec(ctx, `insert into value_lost (`+kind+`_id, metric_type_id, property_type_id, instance, said_at)
 		select g.owner_id, g.metric_type_id, null::uuid, g.instance, g.ts from (

@@ -39,12 +39,12 @@ func handSetSQL(col, owner, typeID string) string {
 // hand when one stands, else the newest row that still counts. newest holds
 // rows of handPropertySQL.
 func handFirstSQL(kind, newest string) string {
-	return `select n.* from (` + newest + `) d cross join lateral (
-		(select h.* from (` + handSetSQL(kind+"_id", "d.owner_id", "d.property_type_id") + `) h where d.instance = '')
+	return `select n.* from (` + newest + `) nw cross join lateral (
+		(select h.* from (` + handSetSQL(kind+"_id", "nw.owner_id", "nw.property_type_id") + `) h where nw.instance = '')
 		union all
-		(select d.* where d.provenance <> 'declared' and ` + standsSQL("d", kind, "d.owner_id") + `)
+		(select nw.* where nw.provenance <> 'declared' and ` + standsSQL("nw", kind, "nw.owner_id") + ` and ` + currentPropertySQL(kind, "nw", "nw.owner_id") + `)
 		union all
-		(` + standingRowSQL(kind, "", "") + `)
+		(` + behindRowSQL(kind) + `)
 		limit 1) n`
 }
 
@@ -229,19 +229,14 @@ func noteHandSet(ctx context.Context, tx pgx.Tx, ownerID, propertyTypeID string)
 // the property with nothing reported or calculated, so a system or calc rule is
 // evaluated on what is left rather than waiting for a value that is not coming.
 func noteHandCleared(ctx context.Context, tx pgx.Tx, kind, ownerID, propertyTypeID string) error {
-	live := ""
 	args := []any{ownerID, propertyTypeID}
-	if kind == rules.OwnerComponent {
-		live = liveRowSQL("$3::text[]", "$4::text[]")
-		args = append(args, transportNames(), nativeKeys())
-	}
 	if err := lockLostValues(ctx, tx, ownerID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `insert into value_lost (`+kind+`_id, property_type_id, instance, said_at)
 		select d.owner_id, d.property_type_id, d.instance, clock_timestamp()
 		from (select $1::uuid as owner_id, $2::uuid as property_type_id, ''::text as instance) d
-		where not exists (`+standingRowSQL(kind, "", live)+`)
+		where not exists (`+standingRowSQL(kind, "", currentPropertySQL(kind, "p", "p."+kind+"_id"))+`)
 		on conflict (owner_id, type_id, instance) do update set said_at = excluded.said_at, lost_at = 'infinity'`, args...); err != nil {
 		return fmt.Errorf("storage: note a value cleared: %w", err)
 	}

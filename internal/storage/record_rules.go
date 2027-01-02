@@ -326,7 +326,7 @@ func (p *PG) lookAgain(ctx context.Context, actorID, only string) (bool, error) 
 		}
 	}
 	var ids []int64
-	var comps, systems, lost []string
+	var comps, systems, lost, lostSystems []string
 	for _, l := range looked {
 		if l.moving || kept[l.component] {
 			continue
@@ -334,6 +334,8 @@ func (p *PG) lookAgain(ctx context.Context, actorID, only string) (bool, error) 
 		ids = append(ids, l.id)
 		if l.gone.reason != "" && l.component != "" {
 			lost = append(lost, l.component)
+		} else if l.gone.reason != "" {
+			lostSystems = append(lostSystems, l.system)
 		}
 		if l.component != "" {
 			comps = append(comps, l.component)
@@ -356,11 +358,14 @@ func (p *PG) lookAgain(ctx context.Context, actorID, only string) (bool, error) 
 		if _, err := tx.Exec(ctx, `delete from record_value_move where id = any($1::bigint[])`, ids); err != nil {
 			return fmt.Errorf("storage: end a wait for values: %w", err)
 		}
-		if len(lost) > 0 {
-			if err := lockLostValues(ctx, tx, lost...); err != nil {
+		if len(lost)+len(lostSystems) > 0 {
+			if err := lockLostValues(ctx, tx, slices.Concat(lost, lostSystems)...); err != nil {
 				return err
 			}
-			if err := p.noteGone(ctx, tx, sortedUnique(lost)); err != nil {
+			if err := p.noteGone(ctx, tx, rules.OwnerComponent, sortedUnique(lost)); err != nil {
+				return err
+			}
+			if err := p.noteGone(ctx, tx, rules.OwnerSystem, sortedUnique(lostSystems)); err != nil {
 				return err
 			}
 		}

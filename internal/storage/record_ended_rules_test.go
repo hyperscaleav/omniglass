@@ -24,6 +24,8 @@ type endedRig struct {
 	at time.Time
 	// one has the room's rules evaluated on their own, not in a batch.
 	one bool
+	// single has calc rules computed one owner at a time, not in a batch.
+	single bool
 }
 
 func newEndedRig(t *testing.T) *endedRig {
@@ -97,6 +99,10 @@ func (r *endedRig) settled() {
 		}
 		storage.ExportWaitRecordValues(r.gw)
 		err = r.gw.SettleRecordValues(r.ctx) // one put off stays written down
+		if r.single {
+			_, drain := r.gw.DrainCalcPending(r.ctx, 1000)
+			r.must(drain)
+		}
 		r.looks()
 		if r.one {
 			r.must(r.gw.ExportEvaluateSystemRules(r.ctx, r.ids["room"], time.Now()))

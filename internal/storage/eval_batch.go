@@ -1617,7 +1617,6 @@ type calcInputRow struct {
 type calcInputKey struct {
 	owner, keyID, instance string
 	one                    bool
-	left                   bool // what a component that lost a value of the key has left
 }
 
 // calcPrefetch is a batch's set-based reads: each system's members and
@@ -1753,21 +1752,6 @@ func (p *PG) prefetchCalc(ctx context.Context, tx pgx.Tx, t calcTier, owners []s
 		return nil, err
 	}
 	for _, in := range plan.typed {
-		var lost []string
-		for _, c := range comps {
-			if !in.Folded() && len(pf.removed.lost(c, in)) > 0 {
-				lost = append(lost, c)
-			}
-		}
-		if len(lost) > 0 {
-			left, err := readCalcLeft(ctx, tx, lost, in, plan.days)
-			if err != nil {
-				return nil, err
-			}
-			for o, rows := range left {
-				pf.inputs[calcInputKey{owner: o, keyID: in.KeyID, instance: in.Instance, one: in.Instance != "", left: true}] = rows
-			}
-		}
 		if in.Window > 0 {
 			// A windowed input is a component rule's (rules.checkWindow): the
 			// owners' own samples over the window.
@@ -1808,12 +1792,8 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 		if one {
 			only = `and s.instance = $3`
 		}
-		sql = `select x.owner, x.instance, x.v, x.ts, x.seen, x.writer, false from (
-				select distinct on (s.owner_id, s.instance) s.owner_id::text as owner, s.instance, n.value::text as v, n.ts, ` + metricSeenSQL(t) + ` as seen, ` + calcMetricWriterSQL + ` as writer
-				from metric_series s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
-				where s.owner_id = any($1::uuid[]) and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated') ` + only + `
-					and ` + seriesStandsSQL("s", "n.ts") + `
-				order by s.owner_id, s.instance, n.ts desc, n.id desc) x
+		sql = `select x.owner, x.instance, x.v, x.ts, x.seen, x.writer, false from (` +
+			newestCurrentMetricSQL(t, `s.owner_id = any($1::uuid[]) and s.metric_type_id = $2::uuid `+only, days) + `) x
 			order by x.owner, x.instance`
 	} else {
 		col := t.ownerCol
