@@ -1,38 +1,50 @@
 {
   "id": "correlation-upstream",
-  "title": "A correlation rule reads what is connected",
-  "description": "A rule names what is upstream or downstream of a component, and a misspelt name is refused.",
+  "title": "An alarm says when the PDU lost power",
+  "description": "The same alarm reads Upstream down until other components show that the PDU lost power.",
   "steps": [
     {
       "n": 1,
       "kind": "goto",
-      "caption": "One failure raises many alarms",
+      "caption": "This amplifier's alarm is caused by its PDU",
       "still": "step-01.png"
     },
     {
       "n": 2,
-      "kind": "cli",
-      "caption": "A shipped rule reads what the cause powers",
+      "kind": "click",
+      "caption": "Grouped by Upstream down. No power loss claimed.",
       "still": "step-02.png"
     },
     {
       "n": 3,
       "kind": "cli",
-      "caption": "A misspelt name is refused on save",
+      "caption": "Record that the PDU is on the network switch",
       "still": "step-03.png"
     },
     {
       "n": 4,
-      "kind": "cli",
-      "caption": "Write your own, two steps out",
+      "kind": "reload",
+      "caption": "The amplifier's alarm is still the same one",
       "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "click",
+      "caption": "Open the alarm again",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "wait",
+      "caption": "It now says Upstream power lost",
+      "still": "step-06.png"
     }
   ],
-  "poster": "step-04.png",
+  "poster": "step-06.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 43.6,
-    "bytes": 449222,
-    "previewBytes": 332682
+    "seconds": 45,
+    "bytes": 666093,
+    "previewBytes": 524944
   }
 }

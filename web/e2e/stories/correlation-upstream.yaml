@@ -1,27 +1,29 @@
-title: A correlation rule reads what is connected
-description: A rule names what is upstream or downstream of a component, and a misspelt name is refused.
+title: An alarm says when the PDU lost power
+description: The same alarm reads Upstream down until other components show that the PDU lost power.
+setup:
+  - put: /components/hq-divisible-conference-1-power-1/impairment
+    body: { unplugged: true }
+  - until: { get: /components/hq-divisible-conference-1-amplifier-1/alarms, contains: upstream-down, timeout: 180000 }
 steps:
-  - goto: /alarms
-    caption: One failure raises many alarms
-  - cli: { run: "omniglass correlation-rule get upstream-power-lost | grep '\"when\"'", shows: "related_event.component.downstream.power" }
-    caption: A shipped rule reads what the cause powers
+  - goto: /components/hq-divisible-conference-1-amplifier-1
+    caption: This amplifier's alarm is caused by its PDU
+    hold: 500
+  - click: 'text=caused by Power Conditioner'
+    caption: Grouped by Upstream down. No power loss claimed.
+    hold: 2500
   - cli:
       run: >-
-        omniglass correlation-rule create --name peers-answer --label "Peers answer"
-        --event '[{"sample_key":"endpoint-reachable"}]'
-        --related-event '[{"sample_key":"endpoint-reachable","alarm_effect":"outage"}]'
-        --relationship '{"side":"upstream","protocols":["ac_power"]}' --time-limit 10m --type caused_by
-        --when 'any(related_event.component.upstrem.network, .answers)'
-      shows: "upstrem"
-      exits: 1
-    caption: A misspelt name is refused on save
-  - cli:
-      run: >-
-        omniglass correlation-rule create --name peers-answer --label "Peers answer"
-        --event '[{"sample_key":"endpoint-reachable"}]'
-        --related-event '[{"sample_key":"endpoint-reachable","alarm_effect":"outage"}]'
-        --relationship '{"side":"upstream","protocols":["ac_power"]}' --time-limit 10m --type caused_by
-        --when 'any(related_event.component.upstream.network, any(.downstream.network, .answers))'
-      shows: "peers-answer"
-      lines: 20
-    caption: Write your own, two steps out
+        omniglass relationship create --type connection --kind network-link
+        --upstream hq-divisible-conference-1-network-switch-1
+        --downstream hq-divisible-conference-1-power-1 --downstream-kind component
+      shows: network-link
+      lines: 8
+    caption: Record that the PDU is on the network switch
+  - reload: true
+    caption: The amplifier's alarm is still the same one
+  - click: 'text=caused by Power Conditioner'
+    caption: Open the alarm again
+  - wait: { text: "Upstream power lost", timeout: 60000 }
+    caption: It now says Upstream power lost
+    poster: true
+    hold: 2500
