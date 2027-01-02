@@ -343,3 +343,31 @@ func TestAReasonReadFromAHiddenComponentIsNotTold(t *testing.T) {
 		}
 	}
 }
+
+// A rule that reads no list names the alarm only because no rule that reads one
+// fitted, so its name tells as much and is withheld alike.
+func TestARuleNamedBecauseNoListRuleFittedIsNotToldEither(t *testing.T) {
+	t.Parallel()
+	f := newDependencyE2E(t)
+	f.c.do(f.owner, http.MethodPost, "/relationships", connectBody("power-cord", "pdu-1", "3", "codec-1"), http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/relationships", connectBody("power-cord", "pdu-1", "4", "panel-1"), http.StatusCreated)
+	f.c.do(f.owner, http.MethodPatch, "/correlation-rules/builtin/upstream-down", map[string]any{"enabled": false}, http.StatusOK)
+	f.c.do(f.owner, http.MethodPost, "/correlation-rules", map[string]any{"name": "power-cut", "event": []any{map[string]any{"sample_key": "endpoint-reachable"}},
+		"related_event": []any{map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"}}, "relationship": map[string]any{"side": "upstream", "protocols": []string{"ac_power"}},
+		"time_limit": "10m", "type": "caused_by"}, http.StatusCreated)
+	f.c.do(f.owner, http.MethodPatch, "/correlation-rules/local/power-cut", map[string]any{"enabled": true}, http.StatusOK)
+	both := userWithGrants(t, f.ctx, f.dsn, "sees-both", []grant{
+		{role: "viewer", scopeKind: "component", scopeID: f.ids["codec-1"]}, {role: "viewer", scopeKind: "component", scopeID: f.ids["pdu-1"]}})
+	f.stopAnswering("pdu-1", "pdu unreachable")
+	child := f.stopAnswering("codec-1", "codec unreachable")
+
+	for tok, want := range map[string]string{f.owner: "power-cut", both: ""} {
+		got, raw := f.correlation(tok, "codec-1", child)
+		if got.Cause == nil || got.Cause.Component != "pdu-1" || got.Cause.Rule != want {
+			t.Errorf("the cause reads %+v, want pdu-1's alarm with the rule %q", got.Cause, want)
+		}
+		if want == "" && strings.Contains(raw, "power-cut") {
+			t.Errorf("the rule is told: %s", raw)
+		}
+	}
+}

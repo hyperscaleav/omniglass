@@ -543,18 +543,18 @@ const reasonTextsSQL = `with asked as (select correlation_rule_id as id from ala
 	union
 	select rule_id::text, "when" from past_correlation_rule where rule_id in (select id from asked) and "when" ~ 'upstream|downstream'`
 
-// reasonReadsSQL is which of the alarms $1, grouped by one of the rules $2, can
-// have had that reason read from a component its reader may not open: one a step
-// or two along the paths ($3 to $6, as listWorldSQL has them) from any component
+// reasonReadsSQL is which of the grouped alarms $1 can have had their rule chosen
+// by what a component its reader may not open shows: one a step or two along the
+// paths ($2 to $5, as listWorldSQL has them) from any component
 // on the way from the alarm's up to its cause's. What is two steps from a
 // component in the middle is looked at once, however many reach it.
 func reasonReadsSQL(seen readFilter) string {
 	return withFilter(seen, `reach as materialized (
-		select * from unnest($3::bool[], $4::text[], $5::bool[], $6::text[]) as p(down1, first, down2, second)
+		select * from unnest($2::bool[], $3::text[], $4::bool[], $5::text[]) as p(down1, first, down2, second)
 	), asked as materialized (
 		select a.id, a.component_id as c0, a.cause_component_id as via, coalesce(ca.component_id, a.cause_component_id) as stop
 		from alarm a left join alarm ca on ca.id = a.cause_alarm_id
-		where a.id = any($1::uuid[]) and a.correlation_rule_id = any($2::uuid[]) and a.component_id is not null
+		where a.id = any($1::uuid[]) and a.correlation_rule_id is not null and a.component_id is not null
 	), pair as (
 		select distinct c0, stop from asked
 	), up(c0, stop, c) as (
@@ -620,8 +620,11 @@ func (p *PG) ReasonReads(ctx context.Context, alarmIDs []string, read scope.Set)
 	if err != nil {
 		return nil, err
 	}
+	// Once any rule reads the lists, the name of every rule turns on them: one
+	// that reads none is named only where those did not fit. So every grouped
+	// alarm is checked, against what the list rules read.
 	var reads listReads
-	var listed []string
+	listed := false
 	for _, f := range forms {
 		w, err := whenIn(catalog, f[1])
 		switch {
@@ -632,13 +635,13 @@ func (p *PG) ReasonReads(ctx context.Context, alarmIDs []string, read scope.Set)
 		default:
 			reads.add(w)
 		}
-		listed = append(listed, f[0])
+		listed = true
 	}
-	if len(listed) == 0 {
+	if !listed {
 		return map[string]bool{}, nil
 	}
-	seen := newReadFilter(componentTable, read, 7)
-	args := append([]any{alarmIDs, listed, reads.down1, reads.first, reads.down2, reads.second}, seen.Args...)
+	seen := newReadFilter(componentTable, read, 6)
+	args := append([]any{alarmIDs, reads.down1, reads.first, reads.down2, reads.second}, seen.Args...)
 	// The planner guesses this walk far too large and would compile it, which on
 	// a long list takes many times as long as running it.
 	tx, err := p.pool.Begin(ctx)
