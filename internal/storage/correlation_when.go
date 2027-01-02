@@ -59,37 +59,53 @@ func (w *correlationWhens) savedKeys() []string {
 // alarm, so that they are saved as it opens, like any other. Those rules are not
 // the chooser's: nothing else of them is kept here.
 func withRelatedSaves(ctx context.Context, q querier, w *correlationWhens) (*correlationWhens, error) {
-	rows, err := q.Query(ctx, `select event_sample_key, related_sample_key, "when" from correlation_rule where enabled and type = 'related_to' and "when" <> ''`)
+	rows, err := q.Query(ctx, `select events, related_events, "when" from correlation_rule where enabled and type = 'related_to' and "when" <> ''`)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the related_to rules with a when: %w", err)
 	}
-	var event, related, text string
-	var all [][3]string
-	if _, err := pgx.ForEachRow(rows, []any{&event, &related, &text}, func() error { all = append(all, [3]string{event, related, text}); return nil }); err != nil {
+	type saving struct {
+		event   []CorrelationEvent
+		related []CorrelationRelated
+		text    string
+	}
+	all, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (saving, error) {
+		var r saving
+		err := row.Scan(&r.event, &r.related, &r.text)
+		return r, err
+	})
+	if err != nil {
 		return nil, fmt.Errorf("storage: read the related_to rules with a when: %w", err)
 	}
 	for _, r := range all {
-		compiled, err := compiledWhen(ctx, q, r[2])
+		compiled, err := compiledWhen(ctx, q, r.text)
 		if err != nil {
 			continue // the matching pass says which rule it is
 		}
 		for _, read := range compiled.Reads() {
-			key := r[0]
+			var keys []string
 			if read.Side == rules.SideRelatedEvent {
-				key = r[1]
-			}
-			if key == "" {
-				continue
-			}
-			if w == nil {
-				w = &correlationWhens{}
-			}
-			if w.saves == nil {
-				w.saves = map[string][]rules.CorrelationRead{}
+				for _, x := range r.related {
+					keys = append(keys, x.SampleKey)
+				}
+			} else {
+				for _, e := range r.event {
+					keys = append(keys, e.SampleKey)
+				}
 			}
 			read.Side = ""
-			if !slices.Contains(w.saves[key], read) {
-				w.saves[key] = append(w.saves[key], read)
+			for _, key := range keys {
+				if key == "" {
+					continue
+				}
+				if w == nil {
+					w = &correlationWhens{}
+				}
+				if w.saves == nil {
+					w.saves = map[string][]rules.CorrelationRead{}
+				}
+				if !slices.Contains(w.saves[key], read) {
+					w.saves[key] = append(w.saves[key], read)
+				}
 			}
 		}
 	}
@@ -109,7 +125,8 @@ func newCorrelationWhens(ctx context.Context, q querier, rs []correlate.Rule, te
 	out := &correlationWhens{of: map[correlationForm]*rules.CorrelationWhen{}, saves: map[string][]rules.CorrelationRead{}}
 	for _, r := range rs {
 		text, has := texts[formOf(r)]
-		if !has {
+		// Once a form: its pairs all ask the one expression.
+		if _, done := out.of[formOf(r)]; !has || done {
 			continue
 		}
 		w, err := rules.CompileCorrelation(rules.CorrelationEnvSpec{Property: catalog.Property, Metric: catalog.Metric}, text)
@@ -166,30 +183,61 @@ func asked(rs []correlate.Rule) map[string]*askedAt {
 			*to = append(*to, f)
 		}
 	}
-	// above is the keys a way up from key passes, itself among them.
+	// up is the keys one step up from each key, and above the keys a way up from
+	// key passes, itself among them.
+	up, stepped := map[string][]string{}, map[[2]string]bool{}
+	for _, r := range rs {
+		if step := [2]string{r.Event, r.Related}; !r.Downstream && !stepped[step] {
+			stepped[step] = true
+			up[r.Event] = append(up[r.Event], r.Related)
+		}
+	}
 	above := func(key string) []string {
-		keys := []string{key}
+		keys, seen := []string{key}, map[string]bool{key: true}
 		for i := 0; i < len(keys); i++ {
-			for _, r := range rs {
-				if !r.Downstream && r.Event == keys[i] && !slices.Contains(keys, r.Related) {
-					keys = append(keys, r.Related)
+			for _, next := range up[keys[i]] {
+				if !seen[next] {
+					seen[next] = true
+					keys = append(keys, next)
 				}
 			}
 		}
 		return keys
 	}
+	// passing is, for each key, the events whose way up passes it. Each event is
+	// walked once, however many pairs name it.
+	passing, walked := map[string][]string{}, map[string]bool{}
+	for _, x := range rs {
+		if walked[x.Event] {
+			continue
+		}
+		walked[x.Event] = true
+		for _, key := range above(x.Event) {
+			passing[key] = append(passing[key], x.Event)
+		}
+	}
+	type valueOfForm struct {
+		form correlationForm
+		key  string
+	}
+	climbed, reached := map[valueOfForm]bool{}, map[valueOfForm]bool{}
 	for _, r := range rs {
 		if r.Downstream {
 			add(&at(r.Event).event, formOf(r))
 			add(&at(r.Related).related, formOf(r))
 			continue
 		}
-		for _, key := range above(r.Related) {
-			add(&at(key).related, formOf(r))
+		// A rule's pairs share their values, so each is walked once a form.
+		if up := (valueOfForm{formOf(r), r.Related}); !climbed[up] {
+			climbed[up] = true
+			for _, key := range above(r.Related) {
+				add(&at(key).related, up.form)
+			}
 		}
-		for _, x := range rs {
-			if slices.Contains(above(x.Event), r.Event) {
-				add(&at(x.Event).event, formOf(r))
+		if under := (valueOfForm{formOf(r), r.Event}); !reached[under] {
+			reached[under] = true
+			for _, event := range passing[r.Event] {
+				add(&at(event).event, under.form)
 			}
 		}
 	}

@@ -72,7 +72,7 @@ func TestAPowerStripLosingPowerIsOneRoot(t *testing.T) {
 	o := &opener{edges: edges}
 	o.open(alarms...)
 	for _, a := range o.alarms {
-		if a.ID == "switch:ge1" && a.Cause != (correlate.Cause{Alarm: "display", Rule: "r-connected-component-down", Via: "display", Protocol: "network", Port: "ge1"}) {
+		if a.ID == "switch:ge1" && a.Cause != (correlate.Cause{Alarm: "display", Rule: "r-connected-component-down", Via: "display", Protocol: "network", Port: "ge1", Event: "link-state", Related: "endpoint-reachable"}) {
 			t.Errorf("the port's cause = %+v, want the display on ge1", a.Cause)
 		}
 	}

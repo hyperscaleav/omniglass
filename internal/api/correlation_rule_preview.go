@@ -49,6 +49,7 @@ type correlationMoveBody struct {
 	Change      string                `json:"change" enum:"grouped,apart,moved,relinked" doc:"What happens to it. grouped: it stands alone and goes under a root. apart: it is under a root and stands alone. moved: it goes under another root. relinked: it stays under its root, by another cause"`
 	From        *correlationEndBody   `json:"from,omitempty" doc:"The root it is under now; absent when it stands alone"`
 	To          *correlationEndBody   `json:"to,omitempty" doc:"The root it goes under; absent when it comes to stand alone"`
+	Pair        *correlationPairBody  `json:"pair,omitempty" doc:"The entry of each side of the rule that would link it; absent when it comes to stand alone"`
 	Told        []correlationToldBody `json:"told,omitempty" doc:"For an open alarm that is grouped or comes apart: who the notification rules tell of it while it stands alone. Once grouped, those of them who can open the root are not told. Once apart, they are told, except the people who were told before"`
 	AlreadyTold bool                  `json:"already_told" doc:"Whether somebody has been told of it already"`
 }
@@ -92,7 +93,8 @@ func toCorrelationOutcomeBody(o storage.CorrelationOutcome) CorrelationOutcomeBo
 		Moved: o.By[storage.CorrelationMoved], Relinked: o.By[storage.CorrelationRelinked], Alarms: make([]correlationMoveBody, 0, len(o.Moves))}
 	for _, m := range o.Moves {
 		b := correlationMoveBody{AlarmID: m.AlarmID, Component: m.ComponentName, ComponentID: m.ComponentID, Severity: m.Severity, Message: m.Message,
-			RaisedAt: m.RaisedAt, Change: m.Change, From: end(m.From), To: end(m.To), AlreadyTold: m.AlreadyTold}
+			RaisedAt: m.RaisedAt, Change: m.Change, From: end(m.From), To: end(m.To), AlreadyTold: m.AlreadyTold,
+			Pair: toPairBody(m.EventKey, m.RelatedKey)}
 		for _, t := range m.Told {
 			b.Told = append(b.Told, correlationToldBody(t))
 		}
@@ -123,7 +125,7 @@ func registerCorrelationRulePreviewRoute(api huma.API, a *authenticator, gw stor
 			if b.Delete {
 				return nil, huma.Error422UnprocessableEntity("delete needs name, the saved rule to delete", &huma.ErrorDetail{Location: "body.name", Message: "required with delete"})
 			}
-			change.New = &storage.CorrelationRuleSpec{Event: deref(patch.Event), Related: deref(patch.Related), Relationship: deref(patch.Relationship),
+			change.New = &storage.CorrelationRuleSpec{Event: patch.Event, Related: patch.Related, Relationship: deref(patch.Relationship),
 				TimeLimit: deref(patch.TimeLimit), When: deref(patch.When), Type: deref(patch.Type)}
 		}
 		var people *storage.RecipientView

@@ -46,13 +46,16 @@ func TestTheShippedCorrelationRules(t *testing.T) {
 			side = "downstream"
 		}
 		if w.Caused {
-			caused = r.Related.Caused
+			caused = r.Related[0].Caused
 			if caused == nil || !*caused {
 				t.Errorf("%s does not say caused", r.Name)
 			}
 		}
-		if r.Event != (storage.CorrelationEvent{SampleKey: w.Event}) || r.Related != (storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: w.Related}, AlarmEffect: w.Effect, Caused: caused}) ||
-			r.Relationship.Side != side || !slices.Equal(r.Relationship.Protocols, w.Protocols) || r.Relationship.SamePort != w.SamePort ||
+		event := storage.CorrelationEvent{SampleKey: w.Event, SamePort: w.SamePort && w.Downstream}
+		related := storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: w.Related, SamePort: w.SamePort && !w.Downstream},
+			AlarmEffect: w.Effect, Caused: caused}
+		if !slices.Equal(r.Event, []storage.CorrelationEvent{event}) || !slices.Equal(r.Related, []storage.CorrelationRelated{related}) ||
+			r.Relationship.Side != side || !slices.Equal(r.Relationship.Protocols, w.Protocols) ||
 			r.TimeLimit != 10*time.Minute || r.Type != "caused_by" || !r.Enabled || r.Label == "" || r.Description == "" {
 			t.Errorf("%s = %+v, want %+v, on, within ten minutes", r.Name, r, w)
 		}

@@ -21,7 +21,7 @@ func TestALinkFollowsEventsThatMoveToAnotherComponent(t *testing.T) {
 		r.must(err)
 	}
 	_, err := r.gw.CreateCorrelationRule(r.ctx, "", storage.CorrelationRuleSpec{Name: "press-after-firmware", TimeLimit: 10 * time.Minute, Type: storage.CorrelationRelatedTo,
-		Event: storage.CorrelationEvent{EventType: "test-button-pressed"}, Related: storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{EventType: "test-firmware-changed"}}}, all, all)
+		Event: []storage.CorrelationEvent{{EventType: "test-button-pressed"}}, Related: []storage.CorrelationRelated{{CorrelationEvent: storage.CorrelationEvent{EventType: "test-firmware-changed"}}}}, all, all)
 	r.must(err)
 	on := true
 	_, err = r.gw.UpdateCorrelationRule(r.ctx, "", "press-after-firmware", storage.CorrelationRulePatch{Enabled: &on}, storage.CorrelationInclude{Read: all}, all)

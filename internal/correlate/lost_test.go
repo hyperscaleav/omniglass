@@ -62,7 +62,7 @@ func TestOneOfTheThreeOffLeavesTheOthers(t *testing.T) {
 		x := outage("x", "down", 60)
 		for _, off := range []string{"", "upstream-power-lost", "upstream-network-lost", "host-down"} {
 			got, _ := correlate.Root(x, without(off), []correlate.Edge{edge("down", "up", protocol)}, []correlate.Alarm{outage("u", "up", 0), x})
-			want := correlate.Rooting{Root: "u", Cause: correlate.Cause{Alarm: "u", Rule: "r-" + rule, Via: "up", Protocol: protocol}}
+			want := correlate.Rooting{Root: "u", Cause: correlate.Cause{Alarm: "u", Rule: "r-" + rule, Via: "up", Protocol: protocol, Event: correlate.ReachableKey, Related: correlate.ReachableKey}}
 			if off == rule {
 				want = correlate.Rooting{}
 			}
