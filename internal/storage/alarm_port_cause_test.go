@@ -397,9 +397,9 @@ func TestARoundReadsAllThatDecidesARoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, x := range all {
-		rules = append(rules, correlate.Rule{ID: x.ID, Name: x.Name, Shipped: true, Event: x.Event.SampleKey, Related: x.Related.SampleKey, Effect: x.Related.AlarmEffect,
-			Protocols: x.Relationship.Protocols, SamePort: x.Relationship.SamePort, TimeLimit: x.TimeLimit,
-			Downstream: x.Relationship.Side == "downstream", Caused: x.Related.Caused != nil && *x.Related.Caused})
+		rules = append(rules, correlate.Rule{ID: x.ID, Name: x.Name, Shipped: true, Event: x.Event[0].SampleKey, Related: x.Related[0].SampleKey, Effect: x.Related[0].AlarmEffect,
+			Protocols: x.Relationship.Protocols, SamePort: x.Event[0].SamePort || x.Related[0].SamePort, TimeLimit: x.TimeLimit,
+			Downstream: x.Relationship.Side == "downstream", Caused: x.Related[0].Caused != nil && *x.Related[0].Caused})
 	}
 	ports := 0
 	for seed := range int64(fleets) {

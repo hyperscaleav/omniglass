@@ -178,7 +178,7 @@ func registerPropertyRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Path:          "/property-types/{namespace}/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a property",
-		Description:   "Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one relationships use as their record's key is a 409 counting them. A property that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on. After the rule changes, it holds for about twenty minutes more, counted from the change or from when the last open alarm from before it cleared, whichever is later. The answer says which alarms those are. Gated by property_type:delete.",
+		Description:   "Removes a custom property by name. Official properties are read-only. A property with stored values is a 409: history is always kept, so only a property that holds none can be deleted. So is one whose open alarm comes from a rule that reads it. A property a calc rule writes is a 409 naming the rule, and one relationships use as their record's key is a 409 counting them. A property that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on. After the rule changes, it holds for about twenty minutes more, counted from the change or from when the last open alarm from before it cleared, whichever is later. The answer says which alarms those are. Gated by property_type:delete.",
 	}), "property_type", "delete"), func(ctx context.Context, in *propertyNameInput) (*struct{}, error) {
 		if err := gw.DeletePropertyType(ctx, actorID(ctx), in.Name); err != nil {
 			return nil, mapPropertyErr(err)
@@ -229,6 +229,9 @@ func marshalValidation(v any) ([]byte, error) {
 func mapPropertyErr(err error) error {
 	if refErr, ok := mapRefErr(err); ok {
 		return refErr
+	}
+	if e, ok := mapTypeHeldErr(err); ok {
+		return e
 	}
 	var keyInUse *storage.RecordKeyInUseError
 	if errors.As(err, &keyInUse) {

@@ -1438,10 +1438,12 @@ func recordCalcStates(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, st
 	windowDue, start, end, from, through := make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n)
 	captured, prints := make([]*time.Time, n), make([]string, n)
 	recheck, removed := make([]time.Duration, n), make([]*string, n)
+	fedBy := make([]*string, n)
 	for i, s := range states {
 		out := s.out
 		captured[i], prints[i] = zeroNil(out.capturedAt), out.inputsPrint
 		recheck[i] = out.recheck
+		fedBy[i] = fedByJSON(out.fedBy)
 		if out.removed != nil {
 			removed[i] = new(jsonList(out.removed, len(out.removed)))
 		}
@@ -1460,12 +1462,12 @@ func recordCalcStates(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, st
 		}
 	}
 	rows, err := tx.Query(ctx, `insert into `+t.state+` (rule_id, `+t.ownerCol+`, computed_at, rule_version, value, missing, stale, skipped, error,
-			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at, inputs_print, removed)
+			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at, inputs_print, removed, fed_by)
 		select $1::uuid, k.o, now(), k.ver, k.v::jsonb, k.m::jsonb, k.st::jsonb, k.sk::jsonb, k.e, case when k.nm then now() end, least(k.wd, now() + nullif(k.rc, interval '0')),
-			k.ws, k.we, k.cf, k.ct, k.ic, k.ic, nullif(k.ip, ''), k.rm::jsonb
+			k.ws, k.we, k.cf, k.ct, k.ic, k.ic, nullif(k.ip, ''), k.rm::jsonb, k.fb::jsonb
 		from unnest($2::uuid[], $3::int[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::bool[],
-			$10::timestamptz[], $11::timestamptz[], $12::timestamptz[], $13::timestamptz[], $14::timestamptz[], $15::timestamptz[], $16::text[], $17::interval[], $18::text[])
-			as k(o, ver, v, m, st, sk, e, nm, wd, ws, we, cf, ct, ic, ip, rc, rm)
+			$10::timestamptz[], $11::timestamptz[], $12::timestamptz[], $13::timestamptz[], $14::timestamptz[], $15::timestamptz[], $16::text[], $17::interval[], $18::text[], $19::text[])
+			as k(o, ver, v, m, st, sk, e, nm, wd, ws, we, cf, ct, ic, ip, rc, rm, fb)
 		join `+string(t.ownerTable)+` o on o.id = k.o
 		where `+t.boundSQL("$1::uuid", "o")+calcMayLookBackSQL(r)+`
 		on conflict on constraint `+t.state+`_key do update set computed_at = excluded.computed_at, rule_version = excluded.rule_version,
@@ -1475,9 +1477,10 @@ func recordCalcStates(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, st
 			covered_from = excluded.covered_from, covered_through = excluded.covered_through,
 			inputs_captured_at = excluded.inputs_captured_at,
 			inputs_changed_at = `+calcInputsChangedSQL(t.state)+`,
-			inputs_print = excluded.inputs_print, removed = excluded.removed
+			inputs_print = excluded.inputs_print, removed = excluded.removed,
+			fed_by = coalesce(excluded.fed_by, `+t.state+`.fed_by)
 		returning `+t.ownerCol+`::text`,
-		r.ID, owners, versions, values, missing, stale, skipped, errs, noMembers, windowDue, start, end, from, through, captured, prints, recheck, removed)
+		r.ID, owners, versions, values, missing, stale, skipped, errs, noMembers, windowDue, start, end, from, through, captured, prints, recheck, removed, fedBy)
 	if err != nil {
 		return nil, fmt.Errorf("storage: record calc states: %w", err)
 	}
@@ -1601,6 +1604,9 @@ type calcInputRow struct {
 	ts, seen      time.Time
 	// writer is the calc rule that wrote it, "" for a collected one.
 	writer string
+	// hand is a value set by hand. It is part of an input's print: cleared, it
+	// may leave a reading of the same text that a loss has since taken (#4549).
+	hand bool
 }
 
 // calcInputKey names one readCalcInput read: an owner's key, all its
@@ -1687,7 +1693,7 @@ func (pf *calcPrefetch) print(t calcTier, owner string, e CalcRule) string {
 		}
 		for _, c := range comps {
 			for _, row := range pf.inputs[calcInputKey{owner: c, keyID: in.KeyID, instance: in.Instance, one: in.Instance != ""}] {
-				fmt.Fprintf(&b, "%s/%s/%s=%s:%v:%v;", c, in.KeyID, row.instance, row.raw, row.seen.Before(cutoff), row.writer != "")
+				fmt.Fprintf(&b, "%s/%s/%s=%s:%v:%v:%v;", c, in.KeyID, row.instance, row.raw, row.seen.Before(cutoff), row.writer != "", row.hand)
 			}
 		}
 	}
@@ -1799,7 +1805,7 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 		if one {
 			only = `and s.instance = $3`
 		}
-		sql = `select x.owner, x.instance, x.v, x.ts, x.seen, x.writer from (
+		sql = `select x.owner, x.instance, x.v, x.ts, x.seen, x.writer, false from (
 				select distinct on (s.owner_id, s.instance) s.owner_id::text as owner, s.instance, n.value::text as v, n.ts, ` + metricSeenSQL(t) + ` as seen, ` + calcMetricWriterSQL + ` as writer
 				from metric_series s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 				where s.owner_id = any($1::uuid[]) and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated') ` + only + `
@@ -1817,7 +1823,7 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 		if output {
 			standing, among = newestStandingSQL, `p.provenance in ('observed', 'calculated')`
 		}
-		sql = `select n.owner_id::text, n.instance, n.value #>> '{}', n.ts, ` + propertySeenSQL(t, "n", "n.owner_id") + `, ` + calcWriterSQL("n") + ` from (` + standing(t.kind, `
+		sql = `select n.owner_id::text, n.instance, n.value #>> '{}', n.ts, ` + propertySeenSQL(t, "n", "n.owner_id") + `, ` + calcWriterSQL("n") + `, n.provenance = 'declared' from (` + standing(t.kind, `
 			select distinct on (p.`+col+`, p.instance) p.`+col+` as owner_id, `+propertyColumns+` from property p
 			where p.`+col+` = any($1::uuid[]) and p.property_type_id = $2::uuid and `+among+` `+only+`
 			order by p.`+col+`, p.instance, p.ts desc, p.id desc`) + `) n
@@ -1834,7 +1840,7 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 	for rows.Next() {
 		var o string
 		var x calcInputRow
-		if err := rows.Scan(&o, &x.instance, &x.raw, &x.ts, &x.seen, &x.writer); err != nil {
+		if err := rows.Scan(&o, &x.instance, &x.raw, &x.ts, &x.seen, &x.writer, &x.hand); err != nil {
 			return err
 		}
 		k := calcInputKey{owner: o, keyID: keyID, instance: instance, one: one}

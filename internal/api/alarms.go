@@ -81,7 +81,8 @@ type alarmBody struct {
 	PromotedAt *time.Time     `json:"promoted_at,omitempty" doc:"When this alarm stopped being a caused alarm and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise"`
 	RootAlarm  *alarmRootBody `json:"root_alarm,omitempty" doc:"The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. When the root's component is outside the caller's component:read, it names that component by component and component_label alone, with no id, message or times (ADR-3869). Absent for a root"`
 	// The direct cause, the rule that said so and the relationship (#4174).
-	Cause *alarmCauseBody `json:"cause,omitempty" doc:"What a component's alarm was put down to directly: the alarm that caused it, the correlation rule that linked the two and the relationship it went through. root_alarm names the start of the chain, which may be further up. Kept once the alarm stands on its own (promoted_at), as root_alarm is. Absent for an alarm nothing caused and for a system's own"`
+	Related []relatedBody   `json:"related,omitempty" doc:"What a related_to correlation rule linked this alarm to, newest first, at most 50: other alarms and events, each with the rule that linked them. It is apart from the cause and changes nothing else. An end you may not open is its component's or system's name alone (hidden), after the ends you may, with no count of its events"`
+	Cause   *alarmCauseBody `json:"cause,omitempty" doc:"What a component's alarm was put down to directly: the alarm that caused it, the correlation rule that linked the two and the relationship it went through. root_alarm names the start of the chain, which may be further up. Kept once the alarm stands on its own (promoted_at), as root_alarm is. Absent for an alarm nothing caused and for a system's own"`
 }
 
 // upstreamComponentBody is a component a value, event, log line or alarm came
@@ -206,6 +207,7 @@ type alarmCauseBody struct {
 	Rule           string                 `json:"rule,omitempty" doc:"The correlation rule that linked the two alarms, by name; absent once that rule is deleted"`
 	RuleLabel      string                 `json:"rule_label,omitempty" doc:"That rule's label"`
 	RuleID         string                 `json:"rule_id,omitempty" doc:"That rule's uuid"`
+	Pair           *correlationPairBody   `json:"pair,omitempty" doc:"The entry of each side of the rule that matched: event is what this alarm is about, related_event what the rule looked for at the other end of the relationship"`
 	Relationship   *alarmRelationshipBody `json:"relationship,omitempty" doc:"The relationship it went through, from this alarm's component to the one at its other end: the cause's own component, or one on the way to it that has no alarm. For a rule on side downstream, that is the component plugged into this alarm's port. Absent when the caller may not read that component (component:read)"`
 }
 
@@ -224,7 +226,7 @@ func causeBodyOf(a *storage.Alarm) *alarmCauseBody {
 		return nil
 	}
 	b := &alarmCauseBody{Component: c.ComponentName, ComponentLabel: c.ComponentLabel, ComponentID: c.ComponentID, AlarmID: c.AlarmID,
-		Rule: c.RuleName, RuleLabel: c.RuleLabel, RuleID: c.RuleID}
+		Rule: c.RuleName, RuleLabel: c.RuleLabel, RuleID: c.RuleID, Pair: toPairBody(c.EventKey, c.RelatedKey)}
 	if c.ViaID != "" {
 		b.Relationship = &alarmRelationshipBody{NameRef: NameRef{Name: c.ViaName, Label: c.ViaLabel}, ID: c.ViaID, Protocol: c.Protocol, Port: c.Port}
 	}
@@ -328,6 +330,11 @@ func rootBodyOf(a *storage.Alarm) *alarmRootBody {
 // It does the same for each service the alarm names that the caller may not
 // read, and for its direct cause.
 func (a *authenticator) scrubRoots(ctx context.Context, gw storage.Gateway, bodies []alarmBody) error {
+	// Every alarm read comes through here, so what each is related to is read
+	// here too, already cut to what the caller may open.
+	if err := a.relateAlarms(ctx, gw, bodies); err != nil {
+		return err
+	}
 	if err := a.scrubServices(ctx, gw, bodies); err != nil {
 		return err
 	}

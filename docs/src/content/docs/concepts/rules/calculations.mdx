@@ -239,7 +239,12 @@ A rule runs where samples are written, on a durable pending set and a server tic
   with the reason `link_ended`. The next value the rule works out counts again. While another input is
   missing for any other reason, nothing is written, as above. That holds for an input that lost only some of its
   values to a relationship, such as one outlet of three, and still had others: if those go missing later,
-  the old relationship is not the reason.
+  the old relationship is not the reason. A table row that [ends](/concepts/health-and-alarms/alarms-actions/),
+  such as a port or an outlet, is treated the same way.
+- **Losing its components.** A system's value also ends when the components that gave an input its value are
+  taken out of their slots or deleted, and no component left in a slot ever had that input. It ends the same
+  way: it stays in the history, and an alarm on it clears with the reason `link_ended`. A component that only
+  stopped reporting has not left. While one is still in a slot, the rule writes nothing and waits for it.
 - **Writing.** The result is written on the aggregate instance through the same sample-write path, as a
   **calculated** sample naming the rule and its version (`source_rule`, `source_rule_version`), so event
   rules judge it and downstream calc rules are marked in turn. An unchanged result the rule wrote itself writes no row (one another rule left is written once under this rule's name), except
@@ -295,6 +300,8 @@ peak, and `count(rtt, .value > 50)` how many samples crossed 50.
 - **An ended relationship.** What a service reported before its relationship ended is part of the
   component's history. It stays in the window until it ages out, so an alarm on a one-hour window can stay
   open for up to an hour after. A fold keeps it for as long as its window reaches back.
+- **An ended table row.** What a row said before it ended stays in the window until it ages out, and a fold
+  keeps it for as long as its window reaches back.
 - **Preview** weighs a windowed input as a range read, so a windowed candidate previews fewer owners.
 
 A windowed rule is written from the CLI or the API: the console has no window field. A window is set by hand, with no cap derived from the key's declared cadence, and a windowed rule has no backtest. A sample's outcome (a lost probe) and `rate` are not `window_seconds` inputs (a fold over a standard window has `rate`, below), and a system rule takes no `window_seconds` input: it folds over a standard window instead ([windows and folds](#windows-and-folds)).
@@ -525,8 +532,9 @@ records a system's `health` under its own lock, after any mark a write takes, so
 does not mark the rule: a fold of `health` catches up at its due time, within a minute
 ([ADR-3171](/developer/architecture/decisions/adr-3171/)).
 
-A system with **no members** writes nothing and keeps its last calculated value; its state says since
-when (`no_members_since`), and the console flags the value as unsupported. A rule whose inputs are all
+A system with **no members** writes nothing, and its last calculated value is over: it stays in the history
+and still shows, but no rule reads it, and an alarm on it clears. Its state says since when
+(`no_members_since`), and the console flags the value as unsupported. A rule whose inputs are all
 folds reads the system itself, so it computes with no members. A system-owned sample feeds no plain
 input (system rules read their members) and no component rule.
 
@@ -655,6 +663,7 @@ pins a rule version is a later additive widening.
     missing: 'The inputs with no value on this owner at the last computation',
     removed: 'The inputs that had no value then because a relationship ended',
     skipped: 'A system rule\'s members with no value of an input',
+    fed_by: 'A system rule\'s components that last gave each input its value, by input',
     no_members_since: 'Since when a system has had no slot-bound members',
     window_due_at: 'When the oldest kept sample of a windowed input leaves its window, a fold is next due, or a rule reading another calc rule\'s output runs again',
     window_start: 'The span the first fold input resolved its window to, from',

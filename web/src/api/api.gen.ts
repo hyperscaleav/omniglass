@@ -550,6 +550,18 @@ export type FleetAboveBody = {
   name: string;
 };
 
+export type CorrelationPairEventBody = {
+  /** The property or metric the event's rule reads */
+  sample_key: string;
+};
+
+export type CorrelationPairBody = {
+  /** The entry of the rule's event that matched */
+  event: CorrelationPairEventBody;
+  /** The entry of the rule's related_event that matched */
+  related_event: CorrelationPairEventBody;
+};
+
 export type AlarmRelationshipBody = {
   /** The uuid of the component at the other end */
   id: string;
@@ -572,6 +584,8 @@ export type AlarmCauseBody = {
   component_id?: string;
   /** That component's current label; absent when it has none */
   component_label?: string;
+  /** The entry of each side of the rule that matched: event is what this alarm is about, related_event what the rule looked for at the other end of the relationship */
+  pair?: CorrelationPairBody;
   /** The relationship it went through, from this alarm's component to the one at its other end: the cause's own component, or one on the way to it that has no alarm. For a rule on side downstream, that is the component plugged into this alarm's port. Absent when the caller may not read that component (component:read) */
   relationship?: AlarmRelationshipBody;
   /** The correlation rule that linked the two alarms, by name; absent once that rule is deleted */
@@ -589,6 +603,39 @@ export type UpstreamComponentBody = {
   label?: string;
   /** Its current name */
   name: string;
+};
+
+export type RelatedBody = {
+  /** The alarm the other event opened; absent when it opened none */
+  alarm_id?: string;
+  /** The component the other event is on, by name; absent for a system's */
+  component?: string;
+  /** That component's uuid */
+  component_id?: string;
+  /** That component's label */
+  component_label?: string;
+  /** The other event's id, as an event read gives it */
+  event_id?: string;
+  /** The other event's type, by name */
+  event_type?: string;
+  /** True when you may not open the other end (component:read, or system:read for a system's): component and component_label, or system and system_label, name it, and everything else is left out. One entry stands for all of that component's or system's events */
+  hidden?: boolean;
+  /** The other event's message */
+  message?: string;
+  /** When the server received the other event, which is what the rule compared */
+  received_at?: string;
+  /** The correlation rule that linked the two, by name, as it was named then */
+  rule?: string;
+  /** The rule's uuid; the rule may since have been changed or deleted */
+  rule_id?: string;
+  /** That alarm's severity level */
+  severity?: string;
+  /** The system the other event is on, by name; absent for a component's */
+  system?: string;
+  /** That system's uuid */
+  system_id?: string;
+  /** That system's label */
+  system_label?: string;
 };
 
 export type AlarmRootBody = {
@@ -683,6 +730,11 @@ export type AlarmBody = {
   raised_by_rule_id?: string;
   /** The catalog the raising rule is in: component_event_rule (on a component's alarm) or system_event_rule (on a system's); absent when an operator raised it */
   raised_by_rule_kind?: AlarmBodyRaisedByRuleKind;
+  /**
+     * What a related_to correlation rule linked this alarm to, newest first, at most 50: other alarms and events, each with the rule that linked them. It is apart from the cause and changes nothing else. An end you may not open is its component's or system's name alone (hidden), after the ends you may, with no count of its events
+     * @nullable
+     */
+  related?: RelatedBody[] | null;
   /** The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. When the root's component is outside the caller's component:read, it names that component by component and component_label alone, with no id, message or times (ADR-3869). Absent for a root */
   root_alarm?: AlarmRootBody;
   /**
@@ -742,6 +794,8 @@ export type CorrelationVerdictBody = {
   alarm_id?: string;
   /** The first thing that did not fit, checked in this order. off: the rule is switched off. newer: the rule was switched on, or changed, after the alarm opened. event: the alarm is about another event. relationship: no such connection joins its component to another on the side the rule names. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. caused: the alarm there has no cause of its own, or its cause is a power feed that failed while another feed of its component shows no outage. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. when: the rule's expression is not true, reads a value that was not saved, or failed. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is evaluated again */
   failed?: CorrelationVerdictBodyFailed;
+  /** The entry of each side of the rule that found that alarm; absent when the rule found none */
+  pair?: CorrelationPairBody;
   /** The relationship the rule came closest along; absent when it found none */
   relationship?: AlarmRelationshipBody;
   /** The correlation rule, by name */
@@ -2908,6 +2962,8 @@ export type CorrelationMoveBody = {
   /** The root it is under now; absent when it stands alone */
   from?: CorrelationEndBody;
   message: string;
+  /** The entry of each side of the rule that would link it; absent when it comes to stand alone */
+  pair?: CorrelationPairBody;
   raised_at: string;
   severity: string;
   /** The root it goes under; absent when it comes to stand alone */
@@ -4063,7 +4119,11 @@ export type ContractPatchBody = {
 };
 
 export type CorrelationEventBody = {
-  /** The property or metric the event's rule reads */
+  /** The type of event, by name: any event, whether or not it opened an alarm. Type related_to only */
+  event_type?: string;
+  /** Side downstream only, where this event is on the component depended on: it must be about the very port the connection comes from. It never fits when either port is not known. A caused_by rule needs it on every entry there */
+  same_port?: boolean;
+  /** The property or metric the event's rule reads: it names an alarm. Give this or event_type */
   sample_key?: string;
 };
 
@@ -4092,24 +4152,26 @@ export type CorrelationRelatedBody = {
   alarm_effect?: string;
   /** That the related event's alarm must itself have a cause, and one that is not the alarm being explained. Side downstream needs it and side upstream refuses it */
   caused?: boolean;
-  /** The property or metric the related event's rule reads */
+  /** The type of the related event, by name: any event, whether or not it opened an alarm. Type related_to only */
+  event_type?: string;
+  /** Side upstream only, where this event is on the component depended on: it must be about the very port the connection comes from. It never fits when either port is not known */
+  same_port?: boolean;
+  /** The property or metric the related event's rule reads: it names an alarm. Give this or event_type */
   sample_key?: string;
 };
 
 export type CorrelationRelationshipBody = {
   /**
-     * What the connection between the two carries: one or more protocols of the connection catalog, any of which will do
+     * What the connection between the two carries: one or more protocols of the connection catalog, any of which will do. Needed for upstream and downstream, and left out for same_system
      * @nullable
      */
-  protocols: string[] | null;
-  /** Whether the alarm on the component depended on must be about the very port the connection comes from: the related event's on side upstream, the event's on side downstream. It never fits when either port is not known */
-  same_port?: boolean;
-  /** Where the related event's component is from the event's: upstream, a component the event's depends on, or downstream, a component that depends on it. Downstream needs related_event.caused and same_port */
+  protocols?: string[] | null;
+  /** Where the related event's component is from the event's: upstream, a component the event's depends on, or downstream, a component that depends on it. A caused_by rule's downstream needs caused on every related_event and same_port on every event. A related_to rule may also say same_system: one component, or two in one system */
   side: string;
 };
 
 /**
- * A rule that says one event caused another, by what the two events are, the relationship between their components and the longest time between them, and when it needs to, by an expression that narrows them.
+ * A rule that says one event caused another (`caused_by`) or only that two are related (`related_to`), by the events on each side (any one of one list with any one of the other), the relationship between their components and the longest time between them, and when it needs to, by an expression that narrows them.
  */
 export type CorrelationRuleBody = {
   /** A URL to the JSON Schema for this object. */
@@ -4118,8 +4180,11 @@ export type CorrelationRuleBody = {
   description?: string;
   /** Whether the rule is on. A change to it is for the alarms that open after it, unless its writer chose to include the open ones */
   enabled: boolean;
-  /** The event being explained */
-  event: CorrelationEventBody;
+  /**
+     * The events being explained: any one of them pairs with any one related_event. At least one; the order has no meaning
+     * @minItems 1
+     */
+  event: CorrelationEventBody[];
   /** The rule's uuid, the stable form of name */
   id: string;
   label?: string;
@@ -4128,13 +4193,16 @@ export type CorrelationRuleBody = {
   namespace: string;
   /** Shipped with Omniglass by the boot seed: only its enabled switch is the operator's, and it cannot be deleted */
   official: boolean;
-  /** The event that explains it */
-  related_event: CorrelationRelatedBody;
+  /**
+     * The events that explain them: any one of them pairs with any one event. At least one; the order has no meaning
+     * @minItems 1
+     */
+  related_event: CorrelationRelatedBody[];
   /** What joins the two events' components */
   relationship: CorrelationRelationshipBody;
   /** The longest time allowed between the two events, such as 10m0s */
   time_limit: string;
-  /** What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone */
+  /** What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification */
   type: string;
   updated_at: string;
   /** An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value["battery-charge"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits */
@@ -4416,8 +4484,11 @@ export type CreateCorrelationRuleInputBody = {
   description?: string;
   /** Leave it out: a new rule starts off, and true is a 422. Preview it, then switch it on with an update */
   enabled?: boolean;
-  /** The event being explained */
-  event: CorrelationEventBody;
+  /**
+     * The events being explained: any one of them pairs with any one related_event. At least one; the order has no meaning
+     * @minItems 1
+     */
+  event: CorrelationEventBody[];
   /** A human label */
   label?: string;
   /**
@@ -4430,17 +4501,20 @@ export type CreateCorrelationRuleInputBody = {
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
-  /** The event that explains it */
-  related_event: CorrelationRelatedBody;
-  /** What joins the two events' components */
-  relationship: CorrelationRelationshipBody;
+  /**
+     * The events that explain them: any one of them pairs with any one event. At least one; the order has no meaning
+     * @minItems 1
+     */
+  related_event: CorrelationRelatedBody[];
+  /** What joins the two events' components. A related_to rule may leave it out, which is side same_system */
+  relationship?: CorrelationRelationshipBody;
   /**
      * The longest time allowed between the two events, from 1m to 168h, such as 10m. An event may also be noticed up to five minutes before its cause, and never more than this
      * @minLength 1
      */
   time_limit: string;
   /**
-     * What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is
+     * What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification
      * @minLength 1
      */
   type: string;
@@ -7225,6 +7299,8 @@ export type EventBody = {
   derived_by_rule_id?: string;
   /** The event_type's uuid, the stable form of key */
   event_type_id: string;
+  /** The event's id, as a link from another event names it */
+  id?: string;
   /** The series discriminator (e.g. the endpoint), when set */
   instance?: string;
   /** The event_type name of the occurrence (e.g. call-started) */
@@ -7235,6 +7311,11 @@ export type EventBody = {
   origin: string;
   /** The lineage of the occurrence (observed for direct collection) */
   provenance: string;
+  /**
+     * What a related_to correlation rule linked this event to, newest first, at most 50, each with the rule that linked them. An end you may not open is its component's or system's name alone (hidden), after the ends you may, with no count of its events
+     * @nullable
+     */
+  related?: RelatedBody[] | null;
   /** The transport that produced the occurrence */
   source?: string;
   /** When the occurrence happened */
@@ -11601,19 +11682,25 @@ export type PreviewCorrelationRuleInputBody = {
   description?: string;
   /** Whether the rule is on */
   enabled?: boolean;
-  /** The event being explained (replaces it) */
-  event?: CorrelationEventBody;
+  /**
+     * The events being explained (replaces the whole list)
+     * @minItems 1
+     */
+  event?: CorrelationEventBody[];
   /** A human label (empty clears it) */
   label?: string;
   /** The saved rule to preview a change to, by name or uuid: its own fields stand in for any the body leaves out, enabled among them. Absent for a new rule, which is previewed as switched on */
   name?: string;
-  /** The event that explains it (replaces it) */
-  related_event?: CorrelationRelatedBody;
+  /**
+     * The events that explain them (replaces the whole list)
+     * @minItems 1
+     */
+  related_event?: CorrelationRelatedBody[];
   /** What joins the two events' components (replaces it) */
   relationship?: CorrelationRelationshipBody;
   /** The longest time allowed between the two events, from 1m to 168h, such as 10m */
   time_limit?: string;
-  /** What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is */
+  /** What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification */
   type?: string;
   /** The expression that narrows what the other fields picked (empty clears it) */
   when?: string;
@@ -13953,6 +14040,8 @@ export type SystemEventBody = {
   derived_by_rule_id?: string;
   /** The event_type's uuid, the stable form of key */
   event_type_id: string;
+  /** The event's id, as a link from another event names it */
+  id?: string;
   /** The series discriminator (e.g. the endpoint), when set */
   instance?: string;
   /** The event_type name of the occurrence (e.g. call-started) */
@@ -13969,6 +14058,11 @@ export type SystemEventBody = {
   owner_kind: string;
   /** The lineage of the occurrence (observed for direct collection) */
   provenance: string;
+  /**
+     * What a related_to correlation rule linked this event to, newest first, at most 50, each with the rule that linked them. An end you may not open is its component's or system's name alone (hidden), after the ends you may, with no count of its events
+     * @nullable
+     */
+  related?: RelatedBody[] | null;
   /** The transport that produced the occurrence */
   source?: string;
   /** When the occurrence happened */
@@ -14507,21 +14601,27 @@ export type UpdateCorrelationRuleInputBody = {
   description?: string;
   /** Whether the rule is on */
   enabled?: boolean;
-  /** The event being explained (replaces it) */
-  event?: CorrelationEventBody;
+  /**
+     * The events being explained (replaces the whole list)
+     * @minItems 1
+     */
+  event?: CorrelationEventBody[];
   /** Apply the change to the alarms already open too, as the preview listed. Left out, they stay exactly as they are, also when they are evaluated again. It needs preview, and the right to read every component */
   include_open_alarms?: boolean;
   /** A human label (empty clears it) */
   label?: string;
   /** With include_open_alarms, the preview field of the answer to :preview for this very change. When the open alarms have changed since, the change is refused with a 409: preview it again */
   preview?: string;
-  /** The event that explains it (replaces it) */
-  related_event?: CorrelationRelatedBody;
+  /**
+     * The events that explain them (replaces the whole list)
+     * @minItems 1
+     */
+  related_event?: CorrelationRelatedBody[];
   /** What joins the two events' components (replaces it) */
   relationship?: CorrelationRelationshipBody;
   /** The longest time allowed between the two events, from 1m to 168h, such as 10m */
   time_limit?: string;
-  /** What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is */
+  /** What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification */
   type?: string;
   /** The expression that narrows what the other fields picked (empty clears it) */
   when?: string;
@@ -27804,7 +27904,7 @@ export const getDeleteMetricTypeUrl = (namespace: string,
 }
 
 /**
- * Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. A metric type that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on. After the rule changes, it holds for about twenty minutes more, counted from the change or from when the last open alarm from before it cleared, whichever is later. The answer says which alarms those are. Gated by metric_type:delete. metric_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
+ * Removes a custom metric type by name. Official metric types are read-only. A metric type with stored values is a 409: history is always kept, so only a type that holds none can be deleted. So is one whose open alarm comes from a rule that reads it. A metric type a calc rule writes is a 409 naming the rule. A metric type that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on. After the rule changes, it holds for about twenty minutes more, counted from the change or from when the last open alarm from before it cleared, whichever is later. The answer says which alarms those are. Gated by metric_type:delete. metric_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a metric type
  */
 export const deleteMetricType = async (namespace: string,
@@ -30698,7 +30798,7 @@ export const getDeletePropertyTypeUrl = (namespace: string,
 }
 
 /**
- * Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one relationships use as their record's key is a 409 counting them. A property that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on. After the rule changes, it holds for about twenty minutes more, counted from the change or from when the last open alarm from before it cleared, whichever is later. The answer says which alarms those are. Gated by property_type:delete. property_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
+ * Removes a custom property by name. Official properties are read-only. A property with stored values is a 409: history is always kept, so only a property that holds none can be deleted. So is one whose open alarm comes from a rule that reads it. A property a calc rule writes is a 409 naming the rule, and one relationships use as their record's key is a 409 counting them. A property that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on. After the rule changes, it holds for about twenty minutes more, counted from the change or from when the last open alarm from before it cleared, whichever is later. The answer says which alarms those are. Gated by property_type:delete. property_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a property
  */
 export const deletePropertyType = async (namespace: string,

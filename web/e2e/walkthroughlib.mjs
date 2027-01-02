@@ -59,6 +59,8 @@
 // cleared before the camera rolls) also puts a state, waits until a read holds
 // a text, and pauses while time passes, all off camera:
 //
+//     - patch: /correlation-rules/local/<name>      # a PATCH, any 2xx is done
+//       body: { enabled: true }
 //     - put: /components/<addr>/impairment          # a PUT, any 2xx is done
 //       body: { unplugged: true }
 //     - until: { get: /components/<addr>/alarms, contains: raised_at, timeout: 120000 }
@@ -128,7 +130,7 @@ import { PREVIEW } from './walkthroughcore.mjs';
  * @property {number} [lines]
  * @property {number} [exits]
  */
-/** @typedef {{ method: 'POST' | 'PUT', path: string, body: Record<string, unknown> } | { method: 'UNTIL', path: string, contains: string, timeout: number } | { method: 'PAUSE', seconds: number }} SetupItem */
+/** @typedef {{ method: 'POST' | 'PUT' | 'PATCH', path: string, body: Record<string, unknown> } | { method: 'UNTIL', path: string, contains: string, timeout: number } | { method: 'PAUSE', seconds: number }} SetupItem */
 /** @typedef {{ path: string, target: Target, timeout: number }} Ready */
 /** @typedef {'sso' | 'shaping'} LabNeed */
 /** @typedef {{ title: string, description: string, lab: LabNeed[], setup: SetupItem[], ready: Ready | null, steps: Step[], poster: number }} Walkthrough */
@@ -450,7 +452,7 @@ function validateSetup(raw) {
       problems.push(`${at} must be a mapping`);
       return;
     }
-    const unknown = Object.keys(item).filter((k) => !['post', 'put', 'body', 'until', 'pause'].includes(k));
+    const unknown = Object.keys(item).filter((k) => !['post', 'put', 'patch', 'body', 'until', 'pause'].includes(k));
     problems.push(...unknown.map((k) => `${at} has unknown key "${k}"`));
     if ('until' in item) {
       const where = `${at} (until)`;
@@ -472,7 +474,7 @@ function validateSetup(raw) {
       else items.push({ method: 'PAUSE', seconds: /** @type {number} */ (item.pause) });
       return;
     }
-    const verb = 'put' in item ? 'put' : 'post';
+    const verb = 'put' in item ? 'put' : 'patch' in item ? 'patch' : 'post';
     if (!(verb in item)) {
       if (!unknown.length) problems.push(`${at} needs post: an API path`);
       return;
@@ -482,7 +484,7 @@ function validateSetup(raw) {
     const target = item[verb];
     if (!isStr(target) || !target.startsWith('/')) problems.push(`${where} must be an API path starting with "/"`);
     if (!isObj(item.body)) problems.push(`${where} needs a body`);
-    if (problems.length === before) items.push({ method: verb === 'put' ? 'PUT' : 'POST', path: /** @type {string} */ (target), body: /** @type {Record<string, unknown>} */ (item.body) });
+    if (problems.length === before) items.push({ method: verb === 'put' ? 'PUT' : verb === 'patch' ? 'PATCH' : 'POST', path: /** @type {string} */ (target), body: /** @type {Record<string, unknown>} */ (item.body) });
   });
   return [items, problems];
 }

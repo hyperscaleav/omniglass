@@ -155,7 +155,7 @@ func TestValidateExpression(t *testing.T) {
 	if whole := validate(ownerTok, map[string]any{"site": "correlation", "source": packs}, http.StatusOK); whole.OK {
 		t.Error("a value that comes in parts compiles for a reader of every component, want it refused as the create is")
 	}
-	c.do(ownerTok, http.MethodPost, "/correlation-rules", map[string]any{"name": "packs", "event": map[string]any{"sample_key": "video-signal"}, "related_event": map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"},
+	c.do(ownerTok, http.MethodPost, "/correlation-rules", map[string]any{"name": "packs", "event": []any{map[string]any{"sample_key": "video-signal"}}, "related_event": []any{map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"}},
 		"relationship": map[string]any{"side": "upstream", "protocols": []string{"ac_power"}}, "time_limit": "10m", "type": "caused_by", "when": packs}, http.StatusUnprocessableEntity)
 	part := userWithGrants(t, ctx, dsn, "expr-part", []grant{{role: "viewer", scopeKind: "component", scopeID: comp}})
 	c.do(part, http.MethodPost, "/expressions:validate", map[string]any{"site": "correlation", "source": packs}, http.StatusOK)

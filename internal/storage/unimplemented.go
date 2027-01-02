@@ -644,6 +644,12 @@ func (UnimplementedGateway) OpenCommandRuns(context.Context, string) ([]CommandR
 	return nil, nil
 }
 func (UnimplementedGateway) SweepCommandSettlements(context.Context) error { return nil }
+
+func (UnimplementedGateway) LinkRelated(context.Context) error { return nil }
+
+func (UnimplementedGateway) ListRelated(context.Context, []string, []int64, scope.Set, scope.Set) (RelatedTo, error) {
+	return RelatedTo{}, nil
+}
 func (UnimplementedGateway) GetSimImpairment(context.Context, string) (impair.Impairment, error) {
 	return impair.Impairment{}, nil
 }

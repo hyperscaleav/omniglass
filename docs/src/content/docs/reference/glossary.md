@@ -19,7 +19,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **command** | One instruction sent to a component, typed by a command type, and its outcome. |  | `command` |  |
 | **component** | One managed piece of equipment or service, an instance of a product, placed at a location and usually a member of a system. | `/components` | `component` | device as a component |
 | **connection** | A relationship type for one cable or link between two components, such as a power cord from a PDU's outlet or a network link from a switch's port, and what it carries. |  |  |  |
-| **correlation rule** | A rule that says one event caused another, by what the two events are, the relationship between their components and the longest time between them, and when it needs to, by an expression that narrows them. | `/correlation-rules` | `rule` |  |
+| **correlation rule** | A rule that says one event caused another (`caused_by`) or only that two are related (`related_to`), by the events on each side (any one of one list with any one of the other), the relationship between their components and the longest time between them, and when it needs to, by an expression that narrows them. | `/correlation-rules` | `rule` |  |
 | **dashboard** | A saved set of widgets on a grid, each with the query it reads by, that everybody opens and each person reads in their own scope. | `/dashboards` | `dashboard` |  |
 | **declared value** | The state an operator declares a component or system should hold, which reconcile compares with what the device reports. |  |  | declared config, desired state, desired value, set the config, config drift, override on value |
 | **degraded** | The health of a system that still works but has lost something it should have. |  |  |  |

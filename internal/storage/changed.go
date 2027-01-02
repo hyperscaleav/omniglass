@@ -35,6 +35,10 @@ const (
 	// changedByHand: a person set or cleared a property on a component or
 	// system. Only the rules that read that key are evaluated.
 	changedByHand
+	// changedRows: a component's table rows ended, and with them what only
+	// they gave, or rows that had ended came back. An event rule on the row itself lets go apart
+	// (releaseEndedInstances).
+	changedRows
 )
 
 // dataChange is one change: what kind, and the components and systems it is
@@ -49,6 +53,8 @@ type dataChange struct {
 	lost []string
 	// property is the key set or cleared by hand.
 	property string
+	// types are the ids of the metric and property types that lost a value, or got it back.
+	types []string
 }
 
 // rerunStep has one kind of rule evaluate again for a change, in the write's
@@ -64,6 +70,7 @@ var reruns = map[changeKind][]rerunStep{
 	changedValues:   {rerunComponentCalcs, rerunSystemCalcs, rerunSystemRulesOfValues, rerunEventRules},
 	changedPorts:    {rerunPortRules},
 	changedByHand:   {holdHandRules, rerunHandCalcs, rerunHandSystems, rerunHandEvents},
+	changedRows:     {rerunRowSystemRules, rerunRowCalcs},
 }
 
 // rerunRules is the one path from a write of data or a link to the rules.

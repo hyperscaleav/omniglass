@@ -103,7 +103,7 @@ func TestAKeyIsHeldOnlyForTheAlarmsThatGoByTheRule(t *testing.T) {
 	}
 	r.exec(t, `update past_correlation_rule set replaced_at = '2026-01-02 03:04:05Z'`)
 	err := r.gw.DeletePropertyType(r.ctx, "", "own-key")
-	if err == nil || !strings.Contains(err.Error(), "camera-lost-power (alarms about "+powerRule("").Event.SampleKey+" from before 2026-01-02 03:04 UTC)") {
+	if err == nil || !strings.Contains(err.Error(), "camera-lost-power (alarms about "+powerRule("").Event[0].SampleKey+" from before 2026-01-02 03:04 UTC)") {
 		t.Errorf("with one of its alarms open: %v, want a refusal that says which alarms hold it", err)
 	}
 	// Just after the change an alarm may still be opening under it, unseen.
@@ -299,8 +299,8 @@ func TestAnEarlierFormWaitsForATransactionThatBeganBesideTheChange(t *testing.T)
 		t.Fatal(err)
 	}
 	defer func() { _ = change.Rollback(r.ctx) }()
-	if _, err := change.Exec(r.ctx, `insert into past_correlation_rule (rule_id, rule_name, event_sample_key, related_sample_key, related_alarm_effect, side, protocols, same_port, time_limit, "when", rule_official, since, until, replaced_at)
-		select id, 'beside', event_sample_key, related_sample_key, related_alarm_effect, side, protocols, same_port, time_limit, "when", official, 0, 1, now() - interval '1 hour' from correlation_rule where name = 'camera-lost-power'`); err != nil {
+	if _, err := change.Exec(r.ctx, `insert into past_correlation_rule (rule_id, rule_name, events, related_events, side, protocols, time_limit, "when", rule_official, since, until, replaced_at)
+		select id, 'beside', events, related_events, side, protocols, time_limit, "when", official, 0, 1, now() - interval '1 hour' from correlation_rule where name = 'camera-lost-power'`); err != nil {
 		t.Fatal(err)
 	}
 	late, _ := r.lateBelow(t, "c1", strip)

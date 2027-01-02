@@ -102,13 +102,13 @@ Shows what a change to a correlation rule would do, writing nothing: a saved rul
 | `delete` | boolean | no | Preview deleting the saved rule |
 | `description` | string | no | What it says happened, and why |
 | `enabled` | boolean | no | Whether the rule is on |
-| `event` | object | no |  |
+| `event` | array | no | The events being explained (replaces the whole list) |
 | `label` | string | no | A human label (empty clears it) |
 | `name` | string | no | The saved rule to preview a change to, by name or uuid: its own fields stand in for any the body leaves out, enabled among them. Absent for a new rule, which is previewed as switched on |
-| `related_event` | object | no |  |
+| `related_event` | array | no | The events that explain them (replaces the whole list) |
 | `relationship` | object | no |  |
 | `time_limit` | string | no | The longest time allowed between the two events, from 1m to 168h, such as 10m |
-| `type` | string | no | What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is |
+| `type` | string | no | What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification |
 | `when` | string | no | The expression that narrows what the other fields picked (empty clears it) |
 
 ## `list-event-type`

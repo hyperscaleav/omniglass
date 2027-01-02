@@ -25,20 +25,20 @@ Adds a rule that says one event caused another, on a component joined to its own
 |---|---|---|---|
 | `--description` | string | (none) | What it says happened, and why |
 | `--enabled` | bool | `false` | Leave it out: a new rule starts off, and true is a 422. Preview it, then switch it on with an update |
-| `--event` | string | (none) | The event being explained |
+| `--event` | string | (none) | The events being explained: any one of them pairs with any one related_event. At least one; the order has no meaning (a JSON array) |
 | `--label` | string | (none) | A human label |
 | `--name` | string | (none) | The rule's name (lowercase kebab) |
 | `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
-| `--related-event` | string | (none) | The event that explains it |
-| `--relationship` | string | (none) | What joins the two events' components |
+| `--related-event` | string | (none) | The events that explain them: any one of them pairs with any one event. At least one; the order has no meaning (a JSON array) |
+| `--relationship` | string | (none) | What joins the two events' components. A related_to rule may leave it out, which is side same_system |
 | `--time-limit` | string | (none) | The longest time allowed between the two events, from 1m to 168h, such as 10m. An event may also be noticed up to five minutes before its cause, and never more than this |
-| `--type` | string | (none) | What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is |
+| `--type` | string | (none) | What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification |
 | `--when` | string | (none) | An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value["battery-charge"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits |
 
 Example:
 
 ```sh
-omniglass correlation-rule create --event <json> --name name --related-event <json> --relationship <json> --time-limit time_limit --type type
+omniglass correlation-rule create --event <json> --name name --related-event <json> --time-limit time_limit --type type
 ```
 
 ### `omniglass correlation-rule delete`
@@ -109,13 +109,13 @@ Shows what a change to a correlation rule would do, writing nothing: a saved rul
 | `--delete` | bool | `false` | Preview deleting the saved rule |
 | `--description` | string | (none) | What it says happened, and why |
 | `--enabled` | bool | `false` | Whether the rule is on |
-| `--event` | string | (none) | The event being explained (replaces it) |
+| `--event` | string | (none) | The events being explained (replaces the whole list) (a JSON array) |
 | `--label` | string | (none) | A human label (empty clears it) |
 | `--name` | string | (none) | The saved rule to preview a change to, by name or uuid: its own fields stand in for any the body leaves out, enabled among them. Absent for a new rule, which is previewed as switched on |
-| `--related-event` | string | (none) | The event that explains it (replaces it) |
+| `--related-event` | string | (none) | The events that explain them (replaces the whole list) (a JSON array) |
 | `--relationship` | string | (none) | What joins the two events' components (replaces it) |
 | `--time-limit` | string | (none) | The longest time allowed between the two events, from 1m to 168h, such as 10m |
-| `--type` | string | (none) | What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is |
+| `--type` | string | (none) | What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification |
 | `--when` | string | (none) | The expression that narrows what the other fields picked (empty clears it) |
 
 Example:
@@ -138,14 +138,14 @@ Patches a rule (an absent field is unchanged; event, related_event and relations
 |---|---|---|---|
 | `--description` | string | (none) | What it says happened, and why |
 | `--enabled` | bool | `false` | Whether the rule is on |
-| `--event` | string | (none) | The event being explained (replaces it) |
+| `--event` | string | (none) | The events being explained (replaces the whole list) (a JSON array) |
 | `--include-open-alarms` | bool | `false` | Apply the change to the alarms already open too, as the preview listed. Left out, they stay exactly as they are, also when they are evaluated again. It needs preview, and the right to read every component |
 | `--label` | string | (none) | A human label (empty clears it) |
 | `--preview` | string | (none) | With include_open_alarms, the preview field of the answer to :preview for this very change. When the open alarms have changed since, the change is refused with a 409: preview it again |
-| `--related-event` | string | (none) | The event that explains it (replaces it) |
+| `--related-event` | string | (none) | The events that explain them (replaces the whole list) (a JSON array) |
 | `--relationship` | string | (none) | What joins the two events' components (replaces it) |
 | `--time-limit` | string | (none) | The longest time allowed between the two events, from 1m to 168h, such as 10m |
-| `--type` | string | (none) | What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is |
+| `--type` | string | (none) | What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification |
 | `--when` | string | (none) | The expression that narrows what the other fields picked (empty clears it) |
 
 Example:

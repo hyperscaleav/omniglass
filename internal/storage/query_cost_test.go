@@ -271,8 +271,8 @@ func TestQueryCostOfAnOutageAskingARuleOfYourOwn(t *testing.T) {
 				t.Fatal(err)
 			}
 			db.Exec(t, `update correlation_rule set enabled = false`)
-			db.Exec(t, `insert into correlation_rule (namespace, name, event_sample_key, related_sample_key, related_alarm_effect, side, protocols, same_port, time_limit, type, enabled, "when")
-				values ('local', 'battery-ran-out', 'endpoint-reachable', 'endpoint-reachable', 'outage', 'upstream', '{ac_power}', false, interval '1 day', 'caused_by', true, 'event.value["battery-charge"] < 0.1')`)
+			db.Exec(t, `insert into correlation_rule (namespace, name, events, related_events, side, protocols, time_limit, type, enabled, "when")
+				values ('local', 'battery-ran-out', '[{"sample_key": "endpoint-reachable"}]', '[{"sample_key": "endpoint-reachable", "alarm_effect": "outage"}]', 'upstream', '{ac_power}', interval '1 day', 'caused_by', true, 'event.value["battery-charge"] < 0.1')`)
 			db.Exec(t, `insert into component (name, product_id) values ('strip', (select id from product limit 1))`)
 			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
 			db.Exec(t, strings.ReplaceAll(strings.ReplaceAll(networkLinksSQL(`from component c join component u on u.name = 'strip' where c.name like 'leaf-%'`),
@@ -317,8 +317,8 @@ func TestQueryCostOfKeepingEarlierFormsOfRules(t *testing.T) {
 			db.Exec(t, unreachableSQL, `leaf-%`)
 			db.Exec(t, `update alarm set correlation_version = 1000000`)
 			db.Exec(t, `update alarm a set correlation_version = o.n from (select id, row_number() over (order by component_id desc) as n from alarm) o where o.id = a.id and o.n <= $1`, forms)
-			db.Exec(t, `insert into past_correlation_rule (rule_id, rule_name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side, protocols, same_port, time_limit, "when", rule_official, since, until, replaced_at)
-				select r.id, r.name, r.event_sample_key, r.related_sample_key, r.related_alarm_effect, r.related_caused, r.side, r.protocols, r.same_port, r.time_limit, r."when", r.official, n, n + 1, now() - interval '1 day'
+			db.Exec(t, `insert into past_correlation_rule (rule_id, rule_name, events, related_events, side, protocols, time_limit, "when", rule_official, since, until, replaced_at)
+				select r.id, r.name, r.events, r.related_events, r.side, r.protocols, r.time_limit, r."when", r.official, n, n + 1, now() - interval '1 day'
 				from correlation_rule r, generate_series(1, $1::int) n where r.name = 'upstream-power-lost'`, forms)
 			db.Exec(t, `vacuum analyze`)
 			return func() error { return gw.ExportTendPastCorrelationRules(ctx) }
@@ -354,8 +354,8 @@ func TestQueryCostOfOneMoreAlarmUnderALargeGroup(t *testing.T) {
 			if err := seed.Run(ctx, gw); err != nil {
 				t.Fatal(err)
 			}
-			db.Exec(t, `insert into correlation_rule (namespace, name, event_sample_key, related_sample_key, related_alarm_effect, side, protocols, same_port, time_limit, type, enabled, "when")
-				values ('local', 'battery-ran-out', 'endpoint-reachable', 'endpoint-reachable', 'outage', 'upstream', '{ac_power}', false, interval '1 day', 'caused_by', true, 'event.value["battery-charge"] < 0.1')`)
+			db.Exec(t, `insert into correlation_rule (namespace, name, events, related_events, side, protocols, time_limit, type, enabled, "when")
+				values ('local', 'battery-ran-out', '[{"sample_key": "endpoint-reachable"}]', '[{"sample_key": "endpoint-reachable", "alarm_effect": "outage"}]', 'upstream', '{ac_power}', interval '1 day', 'caused_by', true, 'event.value["battery-charge"] < 0.1')`)
 			db.Exec(t, `insert into component (name, product_id) select n, (select id from product limit 1) from unnest('{core,last}'::text[]) n`)
 			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
 			db.Exec(t, networkLinksSQL(`from component c join component u on u.name = 'core' where c.name like 'leaf-%' or c.name = 'last'`))
@@ -4432,4 +4432,91 @@ func TestQueryCostOfCountingWhatLosesItsNetwork(t *testing.T) {
 			t.Errorf("it read %d pages among %d links and %d among %d, want no growth: %s", small.Pages, r.Small.Items, large.Pages, r.Large.Items, sql)
 		}
 	}
+}
+
+// relatedCost is a fleet of boxes that each had a firmware change, under a
+// related_to rule already caught up, and what lands a button press on each.
+func relatedCost(t testing.TB, db *querycost.DB, items int) (*storage.PG, func()) {
+	ctx, all := context.Background(), scope.Set{All: true}
+	gw := db.Gateway(t)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"test-firmware-changed", "test-button-pressed"} {
+		if _, err := gw.CreateEventType(ctx, "", storage.EventTypeSpec{Name: n}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Exec(t, `insert into component (name, product_id) select 'box-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+	if _, err := gw.CreateCorrelationRule(ctx, "", storage.CorrelationRuleSpec{Name: "after-firmware", Type: storage.CorrelationRelatedTo,
+		Event: []storage.CorrelationEvent{{EventType: "test-button-pressed"}}, Related: []storage.CorrelationRelated{{CorrelationEvent: storage.CorrelationEvent{EventType: "test-firmware-changed"}}},
+		TimeLimit: 10 * time.Minute}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	if _, err := gw.UpdateCorrelationRule(ctx, "", "after-firmware", storage.CorrelationRulePatch{Enabled: &on}, storage.CorrelationInclude{Read: all}, all); err != nil {
+		t.Fatal(err)
+	}
+	land := func(typ string) {
+		db.Exec(t, `insert into event (owner_kind, component_id, event_type_id, origin, ts, message, provenance)
+			select 'component', c.id, (select id from event_type where name = $1), 'caught', now(), 'x', 'observed' from component c where c.name like 'box-%'`, typ)
+	}
+	land("test-firmware-changed")
+	if err := gw.LinkRelated(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return gw, func() { land("test-button-pressed") }
+}
+
+// The pass that links related events takes a new event on every box.
+func TestQueryCostOfLinkingRelatedEvents(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "link a new related event on each of many components",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw, press := relatedCost(t, db, items)
+			press()
+			return func() error { return gw.LinkRelated(context.Background()) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var links int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from correlation_link`).Scan(&links); err != nil {
+				t.Fatal(err)
+			}
+			if links != items {
+				t.Errorf("the pass made %d links, want %d", links, items)
+			}
+		},
+	})
+}
+
+// A read of many events with what each is related to.
+func TestQueryCostOfReadingRelatedEvents(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "read what many events are related to",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw, press := relatedCost(t, db, items)
+			press()
+			if err := gw.LinkRelated(ctx); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := db.Conn.Query(ctx, `select event_id from correlation_link`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+			if err != nil {
+				t.Fatal(err)
+			}
+			return func() error {
+				got, err := gw.ListRelated(ctx, nil, ids, all, all)
+				if err == nil && len(got.Events) != items {
+					err = fmt.Errorf("read %d related events, want %d", len(got.Events), items)
+				}
+				return err
+			}
+		},
+	})
 }

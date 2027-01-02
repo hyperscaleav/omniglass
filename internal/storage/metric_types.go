@@ -313,8 +313,15 @@ func (p *PG) UpdateMetricType(ctx context.Context, actorID, name string, patch M
 }
 
 // DeleteMetricType removes a custom metric type and audits it. Official metric
-// types are read-only.
-func (p *PG) DeleteMetricType(ctx context.Context, actorID, name string) error {
+// types are read-only, and one with stored values or an open alarm reading it is
+// kept (TypeHeldError).
+func (p *PG) DeleteMetricType(ctx context.Context, actorID, name string) (err error) {
+	// Any of the waits under holdMetricSeries' limit may be the one that ran out.
+	defer func() {
+		if lockTimedOut(err) {
+			err = ErrTypeBusy
+		}
+	}()
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin delete metric type: %w", err)
@@ -322,6 +329,19 @@ func (p *PG) DeleteMetricType(ctx context.Context, actorID, name string) error {
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	if err := guardMetricTypeMutable(ctx, tx, name); err != nil {
+		return err
+	}
+	// Looked at before the writers are held, so a refused delete stops none.
+	held := func() error {
+		return refuseHeldType(ctx, tx, rules.LaneMetric, "metric_type", name, metricTypeHeldSQL)
+	}
+	if err := held(); err != nil {
+		return err
+	}
+	if err := holdMetricSeries(ctx, tx); err != nil {
+		return err
+	}
+	if err := held(); err != nil {
 		return err
 	}
 	before, err := catalogAuditImage(ctx, tx, "metric_type", name)
@@ -337,12 +357,19 @@ func (p *PG) DeleteMetricType(ctx context.Context, actorID, name string) error {
 		return fmt.Errorf("storage: savepoint: %w", err)
 	}
 	if err := keepsWhens(ctx, tx, name, func() error {
+		// Its series have nothing left in them.
+		if _, err := tx.Exec(ctx, `delete from metric_series where metric_type_id = $1`, auditImageID(before)); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `delete from metric_type where id = (select id from `+refRows("metric_type", name)+` metric_type where `+catalogRefCol(name)+` = $1)`, name)
 		return err
 	}); err != nil {
 		if _, rerr := tx.Exec(ctx, `rollback to savepoint type_delete`); rerr == nil {
 			if inUse := calcOutputInUse(ctx, tx, rules.LaneMetric, name, err); inUse != nil {
 				return inUse
+			}
+			if typeValueFK(err) {
+				return &TypeHeldError{Key: name}
 			}
 		}
 		return fmt.Errorf("storage: delete metric type %q: %w", name, err)

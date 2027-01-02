@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -25,6 +26,8 @@ type CorrelationVerdict struct {
 	UpstreamID, UpstreamName, UpstreamLabel string
 	Protocol, Port                          string
 	AlarmID                                 string
+	// EventKey and RelatedKey are the pair the rule found AlarmID by.
+	EventKey, RelatedKey string
 }
 
 // ExplainAlarm reads one alarm of a component and, when it is open and nothing
@@ -124,12 +127,19 @@ func (p *PG) explainAloneTx(ctx context.Context, tx pgx.Tx, alarmID string, read
 	if err != nil {
 		return nil, err
 	}
+	// The question is why the alarm is not grouped, and a related_to rule groups
+	// nothing. One that was caused_by when the alarm opened still answers.
+	rules = slices.DeleteFunc(rules, func(r CorrelationRule) bool {
+		_, asked := said[r.ID]
+		return r.Type != CorrelationCausedBy && !asked
+	})
 	out := make([]CorrelationVerdict, 0, len(rules))
 	for _, r := range rules {
 		v, asked := said[r.ID]
 		c := names[v.Via]
 		c.RuleID, c.RuleName, c.RuleLabel, c.Failed = r.ID, r.Name, r.Label, v.Miss
 		c.Protocol, c.Port, c.AlarmID = v.Edge.Protocol, v.Edge.Port, v.Alarm
+		c.EventKey, c.RelatedKey = v.Event, v.Related
 		switch {
 		case !r.Enabled && !asked:
 			// One the alarm opened under still answers for itself, off or not.

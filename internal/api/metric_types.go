@@ -217,13 +217,26 @@ func registerMetricTypeRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Path:          "/metric-types/{namespace}/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a metric type",
-		Description:   "Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. A metric type that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on. After the rule changes, it holds for about twenty minutes more, counted from the change or from when the last open alarm from before it cleared, whichever is later. The answer says which alarms those are. Gated by metric_type:delete.",
+		Description:   "Removes a custom metric type by name. Official metric types are read-only. A metric type with stored values is a 409: history is always kept, so only a type that holds none can be deleted. So is one whose open alarm comes from a rule that reads it. A metric type a calc rule writes is a 409 naming the rule. A metric type that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on. After the rule changes, it holds for about twenty minutes more, counted from the change or from when the last open alarm from before it cleared, whichever is later. The answer says which alarms those are. Gated by metric_type:delete.",
 	}), "metric_type", "delete"), func(ctx context.Context, in *metricTypeNameInput) (*struct{}, error) {
 		if err := gw.DeleteMetricType(ctx, actorID(ctx), in.Name); err != nil {
 			return nil, mapMetricTypeErr(err)
 		}
 		return nil, nil
 	})
+}
+
+// mapTypeHeldErr is a type delete refused for what is kept (#4550), on either
+// lane.
+func mapTypeHeldErr(err error) (error, bool) {
+	var held *storage.TypeHeldError
+	if errors.As(err, &held) {
+		return huma.Error409Conflict(held.Error()), true
+	}
+	if errors.Is(err, storage.ErrTypeBusy) {
+		return huma.Error409Conflict("values are being stored right now, try the delete again"), true
+	}
+	return nil, false
 }
 
 // mapMetricTypeErr translates the gateway's metric-type sentinels into HTTP
@@ -234,6 +247,9 @@ func registerMetricTypeRoutes(api huma.API, a *authenticator, gw storage.Gateway
 func mapMetricTypeErr(err error) error {
 	if refErr, ok := mapRefErr(err); ok {
 		return refErr
+	}
+	if e, ok := mapTypeHeldErr(err); ok {
+		return e
 	}
 	var read *storage.KeyReadByWhenError
 	if errors.As(err, &read) {

@@ -225,16 +225,24 @@ func moveSamples(ctx context.Context, tx pgx.Tx, record string) (bool, error) {
 // rowLane is how a row lane's rows change subject. owner is which of them do
 // (t a row, m the move), change what they take (k the row picked), and after
 // what follows from it.
-type rowLane struct{ owner, change, returning, after string }
+// also is further statements over the rows given, each a step of the same
+// statement.
+type rowLane struct{ owner, change, returning, after, also string }
 
 func rowLaneOf(lane string) rowLane {
 	l := rowLane{"(t.component_id is distinct from m.component_id or t.system_id is distinct from m.system_id) and (m.was_id is null or m.was_id in (t.component_id, t.system_id))",
-		"component_id = k.component_id, system_id = k.system_id", "t.id", "select 1"}
+		"component_id = k.component_id, system_id = k.system_id", "t.id", "select 1", ""}
 	// A log line's owner is its arc alone: it has no owner kind.
 	if lane == "log_line" {
 		return l
 	}
 	l.change = "owner_kind = case when k.component_id is not null then 'component' when k.system_id is not null then 'system' else 'record' end, " + l.change
+	if lane == "event" {
+		// A related_to link keeps where each end is, and the pass that makes
+		// links keeps a copy of the events it matches (#4198).
+		l.returning = "t.id, t.component_id, t.system_id"
+		l.also = relatedFollowsSQL
+	}
 	if lane == "property" {
 		// The hours whose time in state changes, on both sides.
 		l.returning = "t.id, t.ts, t.property_type_id, t.instance, old.component_id as was_component, old.system_id as was_system, t.component_id, t.system_id"
@@ -284,7 +292,7 @@ func moveRows(ctx context.Context, tx pgx.Tx, lane, record string) (bool, error)
 			select x.*, row_number() over () as n from (
 				select m.id as move, m.component_id, m.system_id, t.* from m cross join lateral (`+rowsLeftSQL(lane, l)+`) t limit $2) x),
 		given as (update `+lane+` t set `+l.change+` from k where t.id = k.id returning `+l.returning+`),
-		after as (`+l.after+`),
+		after as (`+l.after+`),`+l.also+`
 		stop as (select * from k order by n desc limit 1),
 		kept as (update record_value_move v set at_type = s.type, at_instance = s.instance, at_ts = s.ts, at_id = s.id from stop s
 			where v.id = s.move and s.n = $2 returning 1)

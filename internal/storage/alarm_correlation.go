@@ -49,24 +49,32 @@ type ruleSet struct {
 }
 
 func newRuleSet(version int64, rules []correlate.Rule, whens *correlationWhens) *ruleSet {
-	return &ruleSet{version: version, rules: rules, whens: whens, round: roundInputsSQL(rules, whens.any()), marks: movedRootsSQL(rules)}
+	return &ruleSet{version: version, rules: rules, whens: whens, round: roundInputsSQL(rules, whens), marks: movedRootsSQL(rules)}
 }
 
 // readRuleSet reads the rules that are on, the forms of rules kept for the alarms
 // that opened under them, and their version, in one statement.
 func readRuleSet(ctx context.Context, q querier) (*ruleSet, error) {
-	const read = ` and (r.side = 'upstream' and r.related_caused is null or r.side = 'downstream' and r.related_caused and r.same_port)`
+	// A rule is one row for each pair of its lists, in the order of the pairs' names.
 	rows, err := q.Query(ctx, `select coalesce((select version from correlation_rule_version), 0), coalesce(r.id::text, ''), coalesce(r.name, ''), coalesce(r.official, false),
-			coalesce(r.event_sample_key, ''), coalesce(r.related_sample_key, ''), coalesce(r.related_alarm_effect, ''), r.protocols, coalesce(r.same_port, false), coalesce(r.time_limit, interval '0'),
-			coalesce(r.side = 'downstream', false), coalesce(r.related_caused, false), coalesce(r."when", ''), coalesce(r.since, 0), coalesce(r.until, 0)
+			coalesce(r.event_key, ''), coalesce(r.related_key, ''), coalesce(r.effect, ''), r.protocols, coalesce(r.same_port, false), coalesce(r.time_limit, interval '0'),
+			coalesce(r.side = 'downstream', false), coalesce(r.caused, false), coalesce(r."when", ''), coalesce(r.since, 0), coalesce(r.until, 0)
 		from (select) one left join (
-			select r.id, r.name, r.official, r.event_sample_key, r.related_sample_key, r.related_alarm_effect, r.protocols, r.same_port, r.time_limit, r.side, r.related_caused, r."when", r.since, 0::bigint as until
-			from correlation_rule r where r.enabled and r.type = 'caused_by' and r.event_event_type = '' and r.related_event_type = ''`+read+`
-			union all
-			select r.rule_id, r.rule_name, r.rule_official, r.event_sample_key, r.related_sample_key, r.related_alarm_effect, r.protocols, r.same_port, r.time_limit, r.side, r.related_caused, r."when", r.since, r.until
-			from past_correlation_rule r where not r.included`+read+`
+			select f.*, e.sample_key as event_key, x.sample_key as related_key, x.alarm_effect as effect, x.caused,
+				coalesce(e.same_port, false) or coalesce(x.same_port, false) as same_port
+			from (
+				select r.id, r.name, r.official, r.events, r.related_events, r.protocols, r.time_limit, r.side, r."when", r.since, 0::bigint as until
+				from correlation_rule r where r.enabled and r.type = 'caused_by'
+				union all
+				select r.rule_id, r.rule_name, r.rule_official, r.events, r.related_events, r.protocols, r.time_limit, r.side, r."when", r.since, r.until
+				from past_correlation_rule r where not r.included
+			) f
+			cross join lateral jsonb_to_recordset(f.events) as e(sample_key text, same_port boolean)
+			cross join lateral jsonb_to_recordset(f.related_events) as x(sample_key text, alarm_effect text, caused boolean, same_port boolean)
+			where e.sample_key is not null and x.sample_key is not null
+				and (f.side = 'upstream' and x.caused is null or f.side = 'downstream' and x.caused and e.same_port)
 		) r on true
-		order by r.name, r.id, r.since`)
+		order by r.name, r.id, r.since, r.event_key collate "C", r.related_key collate "C"`)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the correlation rules: %w", err)
 	}
@@ -91,6 +99,9 @@ func readRuleSet(ctx context.Context, q querier) (*ruleSet, error) {
 	if err != nil {
 		return nil, err
 	}
+	if compiled, err = withRelatedSaves(ctx, q, compiled); err != nil {
+		return nil, err
+	}
 	set := newRuleSet(version, rules, compiled)
 	set.texts = whens
 	return set, nil
@@ -111,8 +122,10 @@ func literalsSQL(ss []string) string {
 // when or the alarms they are for read the same rows.
 func once(list []string) []string {
 	var out []string
+	seen := make(map[string]bool, len(list))
 	for _, s := range list {
-		if !slices.Contains(out, s) {
+		if !seen[s] {
+			seen[s] = true
 			out = append(out, s)
 		}
 	}
@@ -279,10 +292,10 @@ func fewRowsSQL(columns, query string) string {
 // server that holds an older set to read them again. An alarm's row has the
 // version it opened at. With whens, a rule has a when to be asked, and the rows
 // carry what one reads: an alarm its saved facts, an edge the port it goes into.
-func roundInputsSQL(rules []correlate.Rule, whens bool) string {
+func roundInputsSQL(rules []correlate.Rule, whens *correlationWhens) string {
 	look, back := bySide(rules)
 	facts, dependentPort := "''", "''"
-	if whens {
+	if whens.any() {
 		facts, dependentPort = factsSQL, "coalesce(d.dependent_port, '')"
 	}
 	port := portSQL(rules)
@@ -362,7 +375,7 @@ func roundInputsSQL(rules []correlate.Rule, whens bool) string {
 	with recursive cause(key, protocols, on_port, causes, effect) as (` + causeRowsSQL(look) + `
 	), back(event, related, protocols) as (` + backRowsSQL(back) + `
 	), climb(causes, key, protocols) as (` + climbRowsSQL(look, back) + `
-	), named_rule(id, key) as materialized (` + namedRulesSQL(rules) + `
+	), named_rule(id, key) as materialized (` + namedRulesSQL(rules, whens.savedKeys()...) + `
 	), mine as (
 		select a.id, a.component_id, coalesce(k.key, '') as key, l.health_effect as effect, ` + port + ` as port
 		from alarm a join severity_level l on l.name = a.severity left join named_rule k on k.id = a.raised_by_rule_id
@@ -392,7 +405,7 @@ func roundInputsSQL(rules []correlate.Rule, whens bool) string {
 		join connection_edge d on d.dependent_component_id = up.id and d.protocol = any(c.protocols)
 	)
 	select distinct 'edge', d.dependent_component_id::text, d.provider_component_id::text, d.protocol, coalesce(d.provider_port, ''),
-		null::timestamptz, '', '', false, '', null::timestamptz, '', '', '', '', '', '', ` + dependentPort + `, 0::bigint
+		null::timestamptz, '', '', false, '', null::timestamptz, '', '', '', '', '', '', '', '', ` + dependentPort + `, 0::bigint
 	from up join (select causes, array_agg(distinct p) as protocols from climb, unnest(protocols) as p group by causes) c on c.causes = up.key
 	join connection_edge d on d.dependent_component_id = up.id and d.protocol = any(c.protocols)
 	union all
@@ -420,11 +433,12 @@ func portSQL(rules []correlate.Rule) string {
 	return `(case when ` + anyOfSQL("k.key", keys) + ` and a.dedup_key like 'rule:%' then ` + ruleKeyInstanceSQL("a.dedup_key") + ` else '' end)`
 }
 
-// namedRulesSQL is the event rules that read a value one of rules names.
-func namedRulesSQL(rules []correlate.Rule) string {
+// namedRulesSQL is the event rules that read a value one of rules names, or one
+// of the other keys an alarm's values are saved by (#4198).
+func namedRulesSQL(rules []correlate.Rule, saved ...string) string {
 	return `
 		select r.id, r.sample_key from component_event_rule r
-		where ` + anyOfSQL("r.sample_key", ruleKeys(rules, func(r correlate.Rule) []string { return []string{r.Event, r.Related} }))
+		where ` + anyOfSQL("r.sample_key", once(append(ruleKeys(rules, func(r correlate.Rule) []string { return []string{r.Event, r.Related} }), saved...)))
 }
 
 // alarmRowsSQL is the alarms a round reads, as its rows, up to the where the
@@ -435,7 +449,7 @@ func alarmRowsSQL(port, facts, adoptable string) string {
 		case when r.cleared_at is null and a.promoted_at is null then coalesce(r.id::text, '') else '' end,
 		` + adoptable + `, coalesce(r.id::text, ''), coalesce(r.event_at, r.raised_at), coalesce(k.key, ''),
 		coalesce(a.cause_alarm_id::text, ''), coalesce(a.correlation_rule_id::text, ''), coalesce(a.cause_component_id::text, ''),
-		coalesce(a.cause_protocol, ''), coalesce(a.cause_port, ''), ` + facts + `, coalesce(a.correlation_version, 0)
+		coalesce(a.cause_protocol, ''), coalesce(a.cause_port, ''), coalesce(a.cause_event_key, ''), coalesce(a.cause_related_key, ''), ` + facts + `, coalesce(a.correlation_version, 0)
 	from alarm a join severity_level l on l.name = a.severity
 	left join named_rule k on k.id = a.raised_by_rule_id left join alarm r on r.id = a.root_alarm_id`
 }
@@ -453,9 +467,9 @@ func takenRowsSQL(rules []correlate.Rule) string {
 	for _, t := range []string{"metric_type", "property_type", "event_type"} {
 		taken = append(taken, `select name from `+t+` where namespace = 'local' and `+anyOfSQL("name", shipped))
 	}
-	return `select 'taken', '', '', '', '', null, '', '', false, '', null, '', '', '', '', '', '', t.name, 0 from (` + strings.Join(taken, " union ") + `) t
+	return `select 'taken', '', '', '', '', null, '', '', false, '', null, '', '', '', '', '', '', '', '', t.name, 0 from (` + strings.Join(taken, " union ") + `) t
 	union all
-	select 'version', '', '', '', '', null, '', '', false, '', null, '', '', '', '', '', '', '', coalesce((select version from correlation_rule_version), 0)`
+	select 'version', '', '', '', '', null, '', '', false, '', null, '', '', '', '', '', '', '', '', '', coalesce((select version from correlation_rule_version), 0)`
 }
 
 // read reads a round's inputs as the chooser takes them, and the version of the
@@ -484,7 +498,7 @@ func scanRound(ctx context.Context, q querier, sql string, args ...any) (round c
 	var adoptable bool
 	var is int64
 	if _, err := pgx.ForEachRow(rows, []any{&kind, &a, &b, &c, &d, &since, &effect, &root, &adoptable, &named, &namedSince, &key,
-		&cause.Alarm, &cause.Rule, &cause.Via, &cause.Protocol, &cause.Port, &more, &is}, func() error {
+		&cause.Alarm, &cause.Rule, &cause.Via, &cause.Protocol, &cause.Port, &cause.Event, &cause.Related, &more, &is}, func() error {
 		switch kind {
 		case "edge":
 			round.Edges = append(round.Edges, correlate.Edge{Dependent: a, Upstream: b, Protocol: c, Port: d, DependentPort: more})
@@ -680,6 +694,7 @@ func (p *PG) readRoundIn(ctx context.Context, tx pgx.Tx, raised []string, adopt 
 // parameters rootingSQL reads.
 type rootingRows struct {
 	ids, roots, causes, rules, vias, protocols, ports []string
+	events, relateds                                  []string
 }
 
 func rowsOf(m map[string]correlate.Rooting) rootingRows {
@@ -688,21 +703,23 @@ func rowsOf(m map[string]correlate.Rooting) rootingRows {
 		x := m[id]
 		r.roots, r.causes, r.rules = append(r.roots, x.Root), append(r.causes, x.Alarm), append(r.rules, x.Rule)
 		r.vias, r.protocols, r.ports = append(r.vias, x.Via), append(r.protocols, x.Protocol), append(r.ports, x.Port)
+		r.events, r.relateds = append(r.events, x.Event), append(r.relateds, x.Related)
 	}
 	return r
 }
 
 func (r rootingRows) args(more ...any) []any {
-	return append([]any{r.ids, r.roots, r.causes, r.rules, r.vias, r.protocols, r.ports}, more...)
+	return append([]any{r.ids, r.roots, r.causes, r.rules, r.vias, r.protocols, r.ports, r.events, r.relateds}, more...)
 }
 
-// rootingSQL is the rows of a rootingRows, its parameters the first seven, and
+// rootingSQL is the rows of a rootingRows, its parameters the first nine, and
 // setCauseSQL writes one's cause over the alarm a. A rule or an alarm deleted
 // meanwhile leaves an id nothing answers to, which every read takes for none.
-const rootingSQL = `unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[]) as t(id, root, cause, rule, via, protocol, port)`
+const rootingSQL = `unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[]) as t(id, root, cause, rule, via, protocol, port, event_key, related_key)`
 
 const setCauseSQL = `cause_alarm_id = nullif(t.cause, '')::uuid, correlation_rule_id = nullif(t.rule, '')::uuid,
-			cause_component_id = nullif(t.via, '')::uuid, cause_protocol = nullif(t.protocol, ''), cause_port = nullif(t.port, '')`
+			cause_component_id = nullif(t.via, '')::uuid, cause_protocol = nullif(t.protocol, ''), cause_port = nullif(t.port, ''),
+		cause_event_key = nullif(t.event_key, ''), cause_related_key = nullif(t.related_key, '')`
 
 // rootRoundTx roots a round's raised component alarms, raised in the order
 // given, together, in sets: one read (readRound), the one chooser
@@ -1298,7 +1315,7 @@ func writeRoots(ctx context.Context, tx pgx.Tx, round correlate.Round, move map[
 		old[i] = was[id].Root
 	}
 	wrote, err := collectStrings(ctx, tx, `with t as (
-			select t.*, o.root as old from `+rootingSQL+` join unnest($1::uuid[], $8::text[]) as o(id, root) on o.id = t.id
+			select t.*, o.root as old from `+rootingSQL+` join unnest($1::uuid[], $10::text[]) as o(id, root) on o.id = t.id
 		), mine as (
 			select a.id from alarm a join t on t.id = a.id
 			where a.root_alarm_id is not distinct from nullif(t.old, '')::uuid and a.cleared_at is null and a.promoted_at is null

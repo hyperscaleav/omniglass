@@ -4,20 +4,23 @@
       "name": "source-down",
       "label": "Source down",
       "description": "A component stopped answering, so a component it feeds has no signal.",
-      "event": {
-        "sample_key": "signal-state"
-      },
-      "related_event": {
-        "sample_key": "endpoint-reachable",
-        "alarm_effect": "outage"
-      },
+      "event": [
+        {
+          "sample_key": "signal-state"
+        }
+      ],
+      "related_event": [
+        {
+          "sample_key": "endpoint-reachable",
+          "alarm_effect": "outage"
+        }
+      ],
       "relationship": {
         "side": "upstream",
         "protocols": [
           "video",
           "audio"
-        ],
-        "same_port": false
+        ]
       },
       "time_limit": "10m",
       "type": "caused_by"
@@ -26,19 +29,22 @@
       "name": "switch-port-down",
       "label": "Switch port down",
       "description": "A switch port lost its link, so the component plugged into it stopped answering.",
-      "event": {
-        "sample_key": "endpoint-reachable"
-      },
-      "related_event": {
-        "sample_key": "link-state",
-        "alarm_effect": ""
-      },
+      "event": [
+        {
+          "sample_key": "endpoint-reachable"
+        }
+      ],
+      "related_event": [
+        {
+          "sample_key": "link-state",
+          "same_port": true
+        }
+      ],
       "relationship": {
         "side": "upstream",
         "protocols": [
           "network"
-        ],
-        "same_port": true
+        ]
       },
       "time_limit": "10m",
       "type": "caused_by"
@@ -47,19 +53,22 @@
       "name": "upstream-power-lost",
       "label": "Upstream power lost",
       "description": "A component stopped answering, so a component it gives power to stopped answering.",
-      "event": {
-        "sample_key": "endpoint-reachable"
-      },
-      "related_event": {
-        "sample_key": "endpoint-reachable",
-        "alarm_effect": "outage"
-      },
+      "event": [
+        {
+          "sample_key": "endpoint-reachable"
+        }
+      ],
+      "related_event": [
+        {
+          "sample_key": "endpoint-reachable",
+          "alarm_effect": "outage"
+        }
+      ],
       "relationship": {
         "side": "upstream",
         "protocols": [
           "ac_power"
-        ],
-        "same_port": false
+        ]
       },
       "time_limit": "10m",
       "type": "caused_by"
@@ -68,19 +77,22 @@
       "name": "upstream-network-lost",
       "label": "Upstream network lost",
       "description": "A component stopped answering, so a component it gives a network to stopped answering.",
-      "event": {
-        "sample_key": "endpoint-reachable"
-      },
-      "related_event": {
-        "sample_key": "endpoint-reachable",
-        "alarm_effect": "outage"
-      },
+      "event": [
+        {
+          "sample_key": "endpoint-reachable"
+        }
+      ],
+      "related_event": [
+        {
+          "sample_key": "endpoint-reachable",
+          "alarm_effect": "outage"
+        }
+      ],
       "relationship": {
         "side": "upstream",
         "protocols": [
           "network"
-        ],
-        "same_port": false
+        ]
       },
       "time_limit": "10m",
       "type": "caused_by"
@@ -89,19 +101,22 @@
       "name": "host-down",
       "label": "Host down",
       "description": "A component stopped answering, so a component that runs on it stopped answering.",
-      "event": {
-        "sample_key": "endpoint-reachable"
-      },
-      "related_event": {
-        "sample_key": "endpoint-reachable",
-        "alarm_effect": "outage"
-      },
+      "event": [
+        {
+          "sample_key": "endpoint-reachable"
+        }
+      ],
+      "related_event": [
+        {
+          "sample_key": "endpoint-reachable",
+          "alarm_effect": "outage"
+        }
+      ],
       "relationship": {
         "side": "upstream",
         "protocols": [
           "host"
-        ],
-        "same_port": false
+        ]
       },
       "time_limit": "10m",
       "type": "caused_by"
@@ -110,20 +125,24 @@
       "name": "connected-component-down",
       "label": "Connected component down",
       "description": "Something else, such as a power strip that lost power, made a component stop answering, so the switch port it is plugged into lost its link.",
-      "event": {
-        "sample_key": "link-state"
-      },
-      "related_event": {
-        "sample_key": "endpoint-reachable",
-        "alarm_effect": "outage",
-        "caused": true
-      },
+      "event": [
+        {
+          "sample_key": "link-state",
+          "same_port": true
+        }
+      ],
+      "related_event": [
+        {
+          "sample_key": "endpoint-reachable",
+          "alarm_effect": "outage",
+          "caused": true
+        }
+      ],
       "relationship": {
         "side": "downstream",
         "protocols": [
           "network"
-        ],
-        "same_port": true
+        ]
       },
       "time_limit": "10m",
       "type": "caused_by"

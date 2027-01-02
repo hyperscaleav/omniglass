@@ -46,6 +46,7 @@ var valueStores = map[string]string{
 	"system_event_rule_state":       "evaluated again once wakeOwners marks the system",
 	"alarm":                         "cleared with what raised it, by lookAgain; a closed one stays as it was (#3987)",
 	"notification":                  "follows its alarm",
+	"correlation_link":              "each end's component or system follows its event, in moveRows",
 
 	// Not worked out from a service's value.
 	"match_value":                  "what a component says of itself; a service's value is never in it",
