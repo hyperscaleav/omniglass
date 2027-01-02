@@ -103,7 +103,9 @@ export default function CorrelationForm(p: {
   const [formErr, setFormErr] = createSignal<string | null>(null);
 
   const me = useMe();
-  const canTurnOn = () => canFleet(me.data, "rule", "update") && can(me.data, "alarm", "read");
+  // A preview lists alarms.
+  const canPreview = () => can(me.data, "alarm", "read");
+  const canTurnOn = () => canFleet(me.data, "rule", "update") && canPreview();
 
   const eventRules = useRead(eventRulesQuery);
   const eventTypes = useRead(eventTypesQuery, () => [] as const, { retry: false });
@@ -159,7 +161,7 @@ export default function CorrelationForm(p: {
   // ---- the preview ---------------------------------------------------------
 
   const asks = () => {
-    if (editing || !picked() || d().type !== "caused_by" || !complete() || errors().timeLimit || !whenReady() || dead()) return undefined;
+    if (editing || !canPreview() || !picked() || d().type !== "caused_by" || !complete() || errors().timeLimit || !whenReady() || dead()) return undefined;
     return previewNewBody({ ...d(), name: "x" });
   };
   const preview = useLivePreview(asks);
@@ -301,8 +303,10 @@ export default function CorrelationForm(p: {
             <Show when={!editing && complete()}>
               <Show when={d().type === "caused_by"} fallback={<p class="text-sm text-muted">No alarm rolls up or is held back. Links show once the rule is on.</p>}>
                 <Show when={!dead()} fallback={<p class="text-sm font-semibold text-warning" data-testid="correlation-dead">This rule would never match.</p>}>
-                  <Show when={!d().when.trim() || whenOk() !== false} fallback={<p class="text-sm text-muted">Fix the expression to see what rolls up.</p>}>
-                    <CorrelationLivePreview live={preview.live()} retry={preview.retry} why={why} include={include()} onInclude={setInclude} labels={labels()} canInclude={canTurnOn()} />
+                  <Show when={canPreview()} fallback={<p class="text-sm text-muted">You need to read alarms to preview this.</p>}>
+                    <Show when={!d().when.trim() || whenOk() !== false} fallback={<p class="text-sm text-muted">Fix the expression to see what rolls up.</p>}>
+                      <CorrelationLivePreview live={preview.live()} retry={preview.retry} why={why} include={include()} onInclude={setInclude} labels={labels()} canInclude={canTurnOn()} />
+                    </Show>
                   </Show>
                 </Show>
               </Show>

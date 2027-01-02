@@ -358,6 +358,16 @@ describe("the new rule form", () => {
     expect((within(form).getByRole("checkbox", { name: "Include these 2 open alarms" }) as HTMLInputElement).checked).toBe(false);
   });
 
+  it("asks for no preview without alarm:read, and says why", async () => {
+    const perms = ["rule:read", "rule:create", "component:read", "event_rule:read", "event_type:read"];
+    const { server, form, fill } = await open({}, "Causes", { ...viewer, permissions: perms, fleet_permissions: perms });
+    await fill();
+    await new Promise((r) => setTimeout(r, 900));
+    await server.settle();
+    expect(server.callsTo("POST", "/correlation-rules:preview").length).toBe(0);
+    expect(within(form).getByRole("region", { name: "Preview" }).textContent).toContain("You need to read alarms to preview this.");
+  });
+
   it("says which other rule moves an alarm, and keeps it out of the picture", async () => {
     const through = { rule: "connected-component-down", rule_label: "Connected component down", cause: { alarm_id: uuidFor("al-display-1"), component: "display-1", component_id: uuidFor("display-1") } };
     const moves = [move("display-1"), { ...move("switch-1"), through }];
