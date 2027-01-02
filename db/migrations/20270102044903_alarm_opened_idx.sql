@@ -4,9 +4,11 @@
 -- reasons of the alarms that opened within a rule's time limit: this finds those few
 -- without reading every open alarm, or every alarm ever grouped.
 --
--- Upgrade cost: the build reads the open alarms alone, and holds back alarm writes,
--- not reads, while it does. Built plainly and not CONCURRENTLY, as every index here
--- is (dbmate's transaction, and no INVALID index left behind on a failed build).
+-- Upgrade cost: the build reads the whole alarm table, every cleared alarm kept
+-- included, though it keeps only the open ones. Alarm writes (raise, clear,
+-- promote, move) wait for it; reads do not. Built plainly and not CONCURRENTLY, as
+-- every index here is (dbmate's transaction, and no INVALID index left behind on a
+-- failed build).
 CREATE INDEX IF NOT EXISTS alarm_opened_idx ON public.alarm ((coalesce(event_at, raised_at)))
     WHERE cleared_at IS NULL AND promoted_at IS NULL;
 
