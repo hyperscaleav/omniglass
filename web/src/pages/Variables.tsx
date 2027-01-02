@@ -300,7 +300,7 @@ function CreateVariableForm(p: { onCreated: (v: Variable) => void }): JSX.Elemen
   // which resolveVariableOwner accepts (ADR-0062, uuid-or-name dual accept).
   const ownerTree = createMemo<TreeNode[]>(() => {
     switch (ownerKind()) {
-      case "system": return (systems.data ?? []).map((s) => ({ id: s.id, value: s.id, label: entityLabel(s), parentId: s.parent_id }));
+      case "system": return (systems.data ?? []).map((s) => ({ id: s.id, value: s.id, label: entityLabel(s) }));
       case "component": return (components.data ?? []).map((c) => ({ id: c.id, value: c.id, label: entityLabel(c), parentId: c.parent_id }));
       default: return [];
     }

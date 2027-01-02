@@ -34,7 +34,8 @@ export interface ScopeNode extends TreeNode {
   full: string;
 }
 
-type PlacedRow = Pick<System, "id" | "name" | "label" | "parent" | "parent_id" | "parent_label" | "location" | "location_id" | "location_label">;
+// A component's row; a system's is the same without the parent fields.
+type PlacedRow = Pick<System, "id" | "name" | "label" | "location" | "location_id" | "location_label"> & { parent?: string; parent_id?: string; parent_label?: string };
 
 interface Draft {
   node: TreeNode;

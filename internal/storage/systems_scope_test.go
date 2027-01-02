@@ -39,11 +39,11 @@ func TestSystemScopeCRUD(t *testing.T) {
 		t.Fatalf("seed location: %v", err)
 	}
 
-	// Build: av (root) > av-sub (subsystem) > av-leaf; plus lab (root). av is
-	// located at hq.
+	// Build: av holds av-sub, which holds av-leaf; plus lab. av is located at
+	// hq, and the two inside take that location.
 	av := mustCreateSystem(t, gw, storage.SystemSpec{Name: "av", LocationName: strptr("hq")}, all)
-	mustCreateSystem(t, gw, storage.SystemSpec{Name: "av-sub", ParentName: strptr("av")}, all)
-	mustCreateSystem(t, gw, storage.SystemSpec{Name: "av-leaf", ParentName: strptr("av-sub")}, all)
+	mustCreateSystem(t, gw, storage.SystemSpec{Name: "av-sub", MemberOf: strptr("av"), MemberOfWrite: everything}, all)
+	mustCreateSystem(t, gw, storage.SystemSpec{Name: "av-leaf", MemberOf: strptr("av-sub"), MemberOfWrite: everything}, all)
 	mustCreateSystem(t, gw, storage.SystemSpec{Name: "lab"}, all)
 
 	if av.LocationID == nil {
@@ -55,28 +55,23 @@ func TestSystemScopeCRUD(t *testing.T) {
 		t.Fatalf("list all = %d, err %v, want 5", len(got), err)
 	}
 
-	// Read scope rooted at av sees av + 2 descendants, never lab.
+	// A role on av reads av alone: a system inside another is reached by its
+	// own roles and locations (ADR-4588).
 	readAV := scope.Set{IDs: []string{av.ID}}
 	got, err := gw.ListSystems(ctx, readAV)
-	if err != nil || len(got) != 3 {
-		t.Fatalf("av-scope list = %d, err %v, want 3", len(got), err)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("av-scope list = %d, err %v, want 1", len(got), err)
 	}
-	for _, s := range got {
-		if s.Name == "lab" {
-			t.Fatal("av-scope leaked lab")
+
+	// Non-disclosing 404 outside read scope, a system inside av included.
+	for _, name := range []string{"lab", "av-sub"} {
+		if _, err := gw.GetSystem(ctx, name, readAV); !errors.Is(err, storage.ErrSystemNotFound) {
+			t.Errorf("get %s under av-scope = %v, want ErrSystemNotFound", name, err)
 		}
 	}
 
-	// Non-disclosing 404 outside read scope; ok inside.
-	if _, err := gw.GetSystem(ctx, "lab", readAV); !errors.Is(err, storage.ErrSystemNotFound) {
-		t.Errorf("get lab under av-scope = %v, want ErrSystemNotFound", err)
-	}
-	if _, err := gw.GetSystem(ctx, "av-sub", readAV); err != nil {
-		t.Errorf("get av-sub under av-scope = %v, want ok", err)
-	}
-
 	// Three-way split: readable, no action scope = 403.
-	if _, err := gw.UpdateSystem(ctx, "", "av-sub", storage.SystemPatch{Label: strptr("Sub")}, readAV, scope.Set{}); !errors.Is(err, storage.ErrSystemForbidden) {
+	if _, err := gw.UpdateSystem(ctx, "", "av", storage.SystemPatch{Label: strptr("Sub")}, readAV, scope.Set{}); !errors.Is(err, storage.ErrSystemForbidden) {
 		t.Errorf("update in-read not-action = %v, want ErrSystemForbidden", err)
 	}
 	// Out of read scope = 404.
@@ -88,12 +83,9 @@ func TestSystemScopeCRUD(t *testing.T) {
 		t.Fatalf("scoped update = %+v, err %v", up, err)
 	}
 
-	// Occupancy: av has children -> refused; a leaf deletes.
-	if err := gw.DeleteSystem(ctx, "", "av", all, all); !errors.Is(err, storage.ErrSystemOccupied) {
-		t.Errorf("delete occupied av = %v, want ErrSystemOccupied", err)
-	}
+	// A system with others inside it deletes, and so does one inside another.
 	if err := gw.DeleteSystem(ctx, "", "av-leaf", all, all); err != nil {
-		t.Errorf("delete leaf av-leaf = %v, want ok", err)
+		t.Errorf("delete av-leaf = %v, want ok", err)
 	}
 
 	// Faults.
@@ -118,14 +110,21 @@ func TestSystemScopeCRUD(t *testing.T) {
 	}
 	// Create under an out-of-scope parent: forbidden when the caller can read
 	// it, the not-found of an absent parent when it cannot (#1964).
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "x", ParentName: strptr("lab")}, all, readAV, all); !errors.Is(err, storage.ErrParentSystemForbidden) {
-		t.Errorf("create under readable out-of-scope parent = %v, want ErrParentSystemForbidden", err)
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "x", MemberOf: strptr("lab"), MemberOfWrite: readAV}, all, all, all); !errors.Is(err, storage.ErrOuterSystemForbidden) {
+		t.Errorf("create under readable out-of-scope parent = %v, want ErrOuterSystemForbidden", err)
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "x", ParentName: strptr("lab")}, readAV, readAV, all); !errors.Is(err, storage.ErrParentSystemNotFound) {
-		t.Errorf("create under unreadable parent = %v, want ErrParentSystemNotFound", err)
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "x", MemberOf: strptr("lab"), MemberOfWrite: readAV}, readAV, all, all); !errors.Is(err, storage.ErrOuterSystemNotFound) {
+		t.Errorf("create under unreadable parent = %v, want ErrOuterSystemNotFound", err)
 	}
 
-	// Audit rows for systems: 5 create + 1 update + 1 delete = 7.
+	if err := gw.DeleteSystem(ctx, "", av.ID, all, all); err != nil {
+		t.Errorf("delete av with av-sub inside it = %v, want ok", err)
+	}
+	if _, err := gw.GetSystem(ctx, "av-sub", all); err != nil {
+		t.Errorf("av-sub after av was deleted = %v, want it still there", err)
+	}
+
+	// Audit rows for systems: 5 create + 1 update + 2 delete = 8.
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		t.Fatalf("audit connect: %v", err)
@@ -137,8 +136,8 @@ func TestSystemScopeCRUD(t *testing.T) {
 	if err := conn.QueryRow(ctx, `select count(*) from audit_log where resource = 'system' and resource_id::text not in (select id::text from system where name = 'platform')`).Scan(&n); err != nil {
 		t.Fatalf("count audit: %v", err)
 	}
-	if n != 7 {
-		t.Errorf("system audit rows = %d, want 7", n)
+	if n != 8 {
+		t.Errorf("system audit rows = %d, want 8", n)
 	}
 }
 

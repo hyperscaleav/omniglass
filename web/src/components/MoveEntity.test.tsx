@@ -48,25 +48,22 @@ describe("MoveEntity", () => {
     expect((await screen.findByRole("status")).textContent).toBe("Moved to Boardroom B.");
   });
 
-  it("moves a system under another system with the parent field", async () => {
-    moveSystem.mockResolvedValue({});
-    mount({ kind: "system", id: "s1", parents: [{ value: "s2", label: "Hall", detail: "Hall place" }] });
+  // Putting a system inside another is a membership, not a move (#4588).
+  it("offers a system another location and nothing else", async () => {
+    mount({ kind: "system", id: "s1" });
     openPanel();
-    fireEvent.click(screen.getByRole("radio", { name: "Under a system" }));
-    await pickInPicker(destination(), "Hall");
-    fireEvent.click(screen.getByRole("button", { name: "Move" }));
-    await waitFor(() => expect(moveSystem).toHaveBeenCalledWith("s1", { parent: "s2" }));
-    expect(moveComponent).not.toHaveBeenCalled();
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(destination()).toBeTruthy();
   });
 
   it("offers No parent only when it has one, and sends the clear as an empty string", async () => {
-    moveSystem.mockResolvedValue({});
-    mount({ kind: "system", id: "s1", currentParent: "s2", parents: [{ value: "s2", label: "Hall" }, { value: "s3", label: "Annex Hall" }] });
+    moveComponent.mockResolvedValue({});
+    mount({ currentParent: "p1", parents: [{ value: "p1", label: "Rack 1" }, { value: "p2", label: "Rack 2" }] });
     openPanel();
-    fireEvent.click(screen.getByRole("radio", { name: "Under a system" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Under a component" }));
     await pickInPicker(destination(), "No parent (top level)");
     fireEvent.click(screen.getByRole("button", { name: "Move" }));
-    await waitFor(() => expect(moveSystem).toHaveBeenCalledWith("s1", { parent: "" }));
+    await waitFor(() => expect(moveComponent).toHaveBeenCalledWith("c1", { parent: "" }));
   });
 
   it("offers No location when placed, and sends the clear as an empty string", async () => {
@@ -124,14 +121,13 @@ describe("MoveEntity", () => {
   });
 
   it("shows the server's refusal in place and keeps the panel open", async () => {
-    moveSystem.mockRejectedValue({ status: 422, detail: "cannot move a system under itself or a descendant" });
-    const { onMoved } = mount({ kind: "system", id: "s1", parents: [{ value: "s2", label: "Child" }] });
+    moveSystem.mockRejectedValue({ status: 409, detail: "a system with that name is already there" });
+    const { onMoved } = mount({ kind: "system", id: "s1", parents: [] });
     openPanel();
-    fireEvent.click(screen.getByRole("radio", { name: "Under a system" }));
-    await pickInPicker(destination(), "Child");
+    await pickInPicker(destination(), "Boardroom B");
     fireEvent.click(screen.getByRole("button", { name: "Move" }));
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("cannot move a system under itself or a descendant");
+    expect(alert.textContent).toContain("a system with that name is already there");
     expect(onMoved).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Move" })).toBeTruthy();
   });
@@ -155,13 +151,13 @@ describe("MoveEntity", () => {
     moveSystem.mockResolvedValue({});
     const systems = [
       { id: uuidFor("hall"), name: "hall", label: "Hall", actions: ["move"] },
-      { id: uuidFor("booth"), name: "booth", label: "Booth", parent_id: uuidFor("hall"), actions: ["move"] },
+      { id: uuidFor("booth"), name: "booth", label: "Booth", actions: ["move"] },
       { id: uuidFor("signage"), name: "signage", label: "Signage", actions: ["update"] },
     ];
     render(() => <MoveEntity kind="system" id={uuidFor("hall")} places={places} parents={[]} onMoved={vi.fn()} onPartial={vi.fn()} />);
     const server = serve({
       "/systems": { systems },
-      "/systems/{name}/member-systems": (req) => ({ members: req.params.name === uuidFor("hall") ? [{ id: uuidFor("signage"), name: "signage", label: "Signage" }] : [] }),
+      "/systems/{name}/member-systems": (req) => ({ members: req.params.name === uuidFor("hall") ? [{ id: uuidFor("booth"), name: "booth", label: "Booth" }, { id: uuidFor("signage"), name: "signage", label: "Signage" }] : [] }),
     });
     openPanel();
     await waitFor(() => expect(screen.getByTestId("move-inner").textContent).toContain("Systems inside it stay where they are: Booth, Signage."));
@@ -177,11 +173,11 @@ describe("MoveEntity", () => {
     moveSystem.mockResolvedValue({});
     const systems = [
       { id: uuidFor("hall"), name: "hall", label: "Hall", actions: ["move"] },
-      { id: uuidFor("booth"), name: "booth", label: "Booth", parent_id: uuidFor("hall"), actions: ["move"] },
-      { id: uuidFor("stage"), name: "stage", label: "Stage", parent_id: uuidFor("hall"), actions: ["update"] },
+      { id: uuidFor("booth"), name: "booth", label: "Booth", actions: ["move"] },
+      { id: uuidFor("stage"), name: "stage", label: "Stage", actions: ["update"] },
     ];
     render(() => <MoveEntity kind="system" id={uuidFor("hall")} places={places} parents={[]} onMoved={vi.fn()} onPartial={vi.fn()} />);
-    serve({ "/systems": { systems }, "/systems/{name}/member-systems": { members: [] } });
+    serve({ "/systems": { systems }, "/systems/{name}/member-systems": (req) => ({ members: req.params.name === uuidFor("hall") ? [{ id: uuidFor("booth"), name: "booth", label: "Booth" }, { id: uuidFor("stage"), name: "stage", label: "Stage" }] : [] }) });
     openPanel();
     fireEvent.click(await screen.findByRole("checkbox", { name: "Move Booth too" }));
     await pickInPicker(destination(), "Boardroom B");
@@ -192,10 +188,10 @@ describe("MoveEntity", () => {
   it("offers no box when the inner system may only be updated (#4569)", async () => {
     const systems = [
       { id: uuidFor("hall"), name: "hall", label: "Hall", actions: ["move"] },
-      { id: uuidFor("booth"), name: "booth", label: "Booth", parent_id: uuidFor("hall"), actions: ["update"] },
+      { id: uuidFor("booth"), name: "booth", label: "Booth", actions: ["update"] },
     ];
     render(() => <MoveEntity kind="system" id={uuidFor("hall")} places={places} parents={[]} onMoved={vi.fn()} onPartial={vi.fn()} />);
-    serve({ "/systems": { systems }, "/systems/{name}/member-systems": { members: [] } });
+    serve({ "/systems": { systems }, "/systems/{name}/member-systems": (req) => ({ members: req.params.name === uuidFor("hall") ? [{ id: uuidFor("booth"), name: "booth", label: "Booth" }] : [] }) });
     openPanel();
     await waitFor(() => expect(screen.getByTestId("move-inner").textContent).toContain("Systems inside it stay where they are: Booth."));
     expect(screen.queryByRole("checkbox")).toBeNull();
@@ -205,10 +201,10 @@ describe("MoveEntity", () => {
     moveSystem.mockResolvedValue({});
     const systems = [
       { id: uuidFor("hall"), name: "hall", label: "Hall", actions: ["move"] },
-      { id: uuidFor("booth"), name: "booth", label: "Booth", parent_id: uuidFor("hall"), actions: ["move"] },
+      { id: uuidFor("booth"), name: "booth", label: "Booth", actions: ["move"] },
     ];
     render(() => <MoveEntity kind="system" id={uuidFor("hall")} places={places} parents={[]} onMoved={vi.fn()} onPartial={vi.fn()} />);
-    serve({ "/systems": { systems }, "/systems/{name}/member-systems": { members: [] } });
+    serve({ "/systems": { systems }, "/systems/{name}/member-systems": (req) => ({ members: req.params.name === uuidFor("hall") ? [{ id: uuidFor("booth"), name: "booth", label: "Booth" }] : [] }) });
     openPanel();
     await screen.findByRole("checkbox", { name: "Move them too" });
     await pickInPicker(destination(), "Boardroom B");

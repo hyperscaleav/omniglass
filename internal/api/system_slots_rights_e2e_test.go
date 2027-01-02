@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -188,12 +189,12 @@ func TestSlotsCreateStillLandsWhereEveryRightReaches(t *testing.T) {
 	t.Parallel()
 	f := newSlotRights(t)
 	c := &apiClient{t: t, ctx: f.ctx, base: f.base}
-	f.c.do(f.owner, http.MethodPost, "/systems", map[string]any{"name": "wing", "standard_id": "rights-room"}, http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/systems", map[string]any{"name": "wing", "standard_id": "rights-room", "location": "hq"}, http.StatusCreated)
 	wing := entityID(t, f.c, f.owner, "/systems", "wing")
-	under := func(op string) []grant {
-		return []grant{{role: "sr-sys", scopeKind: "system", scopeID: wing, scopeOp: op}, f.at("sr-sysread", "hq"), everywhere("sr-comp")}
-	}
-	child := map[string]any{"parent": "wing"}
+	// A system made inside wing takes system:update on wing, which a grant on
+	// wing gives, and system:create where the new system lands (#4588).
+	over := []grant{{role: "sr-sys", scopeKind: "system", scopeID: wing, scopeOp: "subtree"}, f.at("sr-syscr", "hq"), f.at("sr-sysread", "hq"), everywhere("sr-comp")}
+	child := map[string]any{"member_of": "wing"}
 	for _, tc := range []struct {
 		name  string
 		as    []grant
@@ -209,8 +210,7 @@ func TestSlotsCreateStillLandsWhereEveryRightReaches(t *testing.T) {
 		{"component:update at the location", []grant{everywhere("sr-sys"), everywhere("sr-compcr"), f.at("sr-compup", "hq")}, nil},
 		{"system:update at another location", []grant{everywhere("sr-syscr"), f.at("sr-sysup", "annex"), everywhere("sr-comp")}, nil},
 		{"deploy at the location", []grant{f.at("deploy", "hq")}, nil},
-		{"system rights over the parent", under("subtree"), child},
-		{"system rights under the parent only", under("subtree_excl_root"), child},
+		{"system rights over the outer system", over, child},
 	} {
 		t.Log(tc.name)
 		tok := f.who(tc.as...)
@@ -218,10 +218,10 @@ func TestSlotsCreateStillLandsWhereEveryRightReaches(t *testing.T) {
 		c.do(tok, http.MethodPost, "/systems:batchCreate", batchOf(roomWithDisplay(tc.extra)), http.StatusCreated)
 	}
 	// A child of a system an earlier request creates is judged where that one lands.
-	tok := f.who(under("subtree")...)
+	tok := f.who(append(slices.Clone(over), f.at("sr-sysup", "hq"))...)
 	c.do(tok, http.MethodPost, "/systems:batchCreate", batchOf(
-		map[string]any{"name": "floor", "standard_id": "rights-room", "parent": "wing"},
-		roomWithDisplay(map[string]any{"parent": "floor"})), http.StatusCreated)
+		map[string]any{"name": "floor", "standard_id": "rights-room", "member_of": "wing"},
+		roomWithDisplay(map[string]any{"member_of": "floor"})), http.StatusCreated)
 	// Where a system:update grant reaches no longer matters (#4147), one that
 	// names only the parent row included.
 	self := f.who(grant{role: "sr-sysup", scopeKind: "system", scopeID: wing, scopeOp: "self"}, everywhere("sr-syscr"), everywhere("sr-comp"))
@@ -245,7 +245,7 @@ func TestSlotsCreateRefusalTellsNothingHidden(t *testing.T) {
 			}
 			return f.refused(tok, path, b, status, 1)
 		}
-		if a, b := ask(http.StatusNotFound, map[string]any{"location": "annex", "parent": "hidden"}), ask(http.StatusNotFound, map[string]any{"location": "annex", "parent": "no-such"}); a != b {
+		if a, b := ask(http.StatusNotFound, map[string]any{"location": "annex", "member_of": "hidden"}), ask(http.StatusNotFound, map[string]any{"location": "annex", "member_of": "no-such"}); a != b {
 			t.Errorf("%s: a hidden parent answers %q and a missing one %q", path, a, b)
 		}
 		if a, b := ask(http.StatusUnprocessableEntity, map[string]any{"location": "hq"}), ask(http.StatusUnprocessableEntity, map[string]any{"location": "no-such"}); a != b {
@@ -266,7 +266,7 @@ func TestSlotsBatchRefusesAtItsFirstRow(t *testing.T) {
 	if got := f.refused(tok, "/systems:batchCreate", batchOf(plain, roomWithDisplay(nil)), http.StatusForbidden, 1); !strings.HasPrefix(got, "requests[1]: ") || !strings.Contains(got, "component:create") {
 		t.Errorf("a row out of reach answers %q, want requests[1] and component:create", got)
 	}
-	if got := f.refused(tok, "/systems:batchCreate", batchOf(plain, roomWithDisplay(map[string]any{"parent": "plain"})), http.StatusForbidden, 1); !strings.HasPrefix(got, "requests[1]: ") || !strings.Contains(got, "component:create") {
+	if got := f.refused(tok, "/systems:batchCreate", batchOf(plain, roomWithDisplay(map[string]any{"member_of": "plain"})), http.StatusForbidden, 1); !strings.HasPrefix(got, "requests[1]: ") || !strings.Contains(got, "component:create") {
 		t.Errorf("a child of an earlier row out of reach answers %q, want requests[1] and component:create", got)
 	}
 	if got := f.refused(tok, "/systems:batchCreate", batchOf(noType, roomWithDisplay(nil)), http.StatusUnprocessableEntity, 1); !strings.HasPrefix(got, "requests[0]: ") {

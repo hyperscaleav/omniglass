@@ -86,7 +86,7 @@ func newScheduleRig(t *testing.T) *scheduleRig {
 	} {
 		spec := storage.SystemSpec{Name: s.name}
 		if s.parent != "" {
-			spec.ParentName = strptr(s.parent)
+			spec.MemberOf, spec.MemberOfWrite = strptr(s.parent), everything
 		}
 		if s.loc != "" {
 			spec.LocationName = strptr(s.loc)

@@ -27,8 +27,8 @@ import { entityLabel } from "../lib/entities";
 //
 // What it moves, by mode:
 //   place   the entity's location (`:move` with `location`)
-//   parent  the entity's parent in its own tree (`:move` with `parent`): the
-//           component tree for a component, the system tree for a system. The
+//   parent  (a component only) its parent in the component tree (`:move` with
+//           `parent`). The
 //           server refuses a cycle; "No parent" makes it a root (an all-scoped
 //           move grant)
 //   system  (a component only) its system: join the destination, optionally
@@ -85,7 +85,7 @@ export default function MoveEntity(props: {
   const modes = createMemo(() => [
     { value: "place", label: "Another location" },
     ...(canSystem() ? [{ value: "system", label: "Another system" }] : []),
-    { value: "parent", label: props.kind === "component" ? "Under a component" : "Under a system" },
+    ...(props.kind === "component" ? [{ value: "parent", label: "Under a component" }] : []),
   ]);
 
   // What a half-done move still has to do (#4184): the systems to leave, and
@@ -265,10 +265,12 @@ export default function MoveEntity(props: {
       >
         <div class="flex flex-col gap-2 rounded-box border border-base-300 p-3">
           <span class="eyebrow">Move to...</span>
-          <SegmentedControl label="Destination kind" options={modes()} value={mode()} onChange={pickMode} />
+          <Show when={modes().length > 1}>
+            <SegmentedControl label="Destination kind" options={modes()} value={mode()} onChange={pickMode} />
+          </Show>
           <Picker
             aria-label="Destination"
-            placeholder={mode() === "place" ? "Choose a location" : mode() === "system" ? "Choose a system" : props.kind === "component" ? "Choose a component" : "Choose a system"}
+            placeholder={mode() === "place" ? "Choose a location" : mode() === "system" ? "Choose a system" : "Choose a component"}
             options={options()}
             read={props.reads?.[mode()]}
             value={dest()}

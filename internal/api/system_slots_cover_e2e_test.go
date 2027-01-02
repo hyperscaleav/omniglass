@@ -180,15 +180,15 @@ func TestAParentKeepsItsOwnCheck(t *testing.T) {
 	f.c.do(f.owner, http.MethodPatch, "/systems/ours", map[string]any{"label": "Ours"}, http.StatusOK)
 	tok := f.who(f.at("deploy", "hq"), f.at("viewer", "annex"))
 	blind := f.who(f.at("deploy", "hq"))
-	if got := f.everyWay(tok, roomWithDisplay(map[string]any{"parent": "seen"}), http.StatusForbidden); strings.Contains(got, "update") {
-		t.Errorf("a parent the caller may only read answers %q", got)
+	if got := f.everyWay(tok, roomWithDisplay(map[string]any{"member_of": "seen"}), http.StatusForbidden); !strings.Contains(got, "system:update") {
+		t.Errorf("a system the caller may only read answers %q", got)
 	}
-	hidden := f.everyWay(blind, roomWithDisplay(map[string]any{"parent": "seen"}), http.StatusNotFound)
-	if missing := f.everyWay(blind, roomWithDisplay(map[string]any{"parent": "no-such"}), http.StatusNotFound); hidden != missing {
+	hidden := f.everyWay(blind, roomWithDisplay(map[string]any{"member_of": "seen"}), http.StatusNotFound)
+	if missing := f.everyWay(blind, roomWithDisplay(map[string]any{"member_of": "no-such"}), http.StatusNotFound); hidden != missing {
 		t.Errorf("a hidden parent answers %q and a missing one %q", hidden, missing)
 	}
 	// A batch whose first row is allowed gives its second no way to the parent.
-	mixed := batchOf(map[string]any{"name": "first", "standard_id": "rights-room", "location": "hq"}, roomWithDisplay(map[string]any{"parent": "seen"}))
+	mixed := batchOf(map[string]any{"name": "first", "standard_id": "rights-room", "location": "hq"}, roomWithDisplay(map[string]any{"member_of": "seen"}))
 	if got := f.refused(tok, "/systems:batchCreate", mixed, http.StatusForbidden, 1); !strings.HasPrefix(got, "requests[1]: ") {
 		t.Errorf("a later row under a parent out of reach answers %q", got)
 	}
@@ -198,7 +198,7 @@ func TestAParentKeepsItsOwnCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := &apiClient{t: t, ctx: f.ctx, base: f.base}
-	c.do(tok, http.MethodPost, "/systems", roomWithDisplay(map[string]any{"parent": "ours"}), http.StatusCreated)
+	c.do(tok, http.MethodPost, "/systems", roomWithDisplay(map[string]any{"member_of": "ours"}), http.StatusCreated)
 	if err := f.conn.QueryRow(f.ctx, parent).Scan(&after); err != nil {
 		t.Fatal(err)
 	}
@@ -217,13 +217,13 @@ func TestABatchRowMayUseAnEarlierRow(t *testing.T) {
 	c := &apiClient{t: t, ctx: f.ctx, base: f.base}
 	c.do(tok, http.MethodPost, "/systems:batchCreate", batchOf(
 		roomWithDisplay(map[string]any{"name": "floor"}),
-		roomWithDisplay(map[string]any{"name": "bay", "parent": "floor"})), http.StatusCreated)
+		roomWithDisplay(map[string]any{"name": "bay", "member_of": "floor"})), http.StatusCreated)
 	taken := batchOf(roomWithDisplay(map[string]any{"name": "north"}),
 		roomWithDisplay(map[string]any{"name": "south", "slots": map[string]any{"screen": map[string]any{"product": "rights-screen-3"}}}))
 	if got := f.refused(tok, "/systems:batchCreate", taken, http.StatusUnprocessableEntity, 1); !strings.HasPrefix(got, "requests[1]: ") {
 		t.Errorf("a row that names an earlier row's component answers %q", got)
 	}
-	away := batchOf(roomWithDisplay(map[string]any{"name": "north"}), roomWithDisplay(map[string]any{"name": "south", "parent": "north", "location": "annex"}))
+	away := batchOf(roomWithDisplay(map[string]any{"name": "north"}), roomWithDisplay(map[string]any{"name": "south", "member_of": "north", "location": "annex"}))
 	if got := f.refused(tok, "/systems:batchCreate", away, http.StatusUnprocessableEntity, 1); !strings.HasPrefix(got, "requests[1]: ") {
 		t.Errorf("a child of an earlier row at a hidden location answers %q", got)
 	}

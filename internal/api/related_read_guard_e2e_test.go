@@ -85,7 +85,7 @@ func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
 	c.do(owner, http.MethodPost, "/locations", map[string]any{"name": "zq-site", "location_type": "building"}, http.StatusCreated)
 	c.do(owner, http.MethodPost, "/systems", map[string]any{"name": "zq-sys", "location": "zq-site"}, http.StatusCreated)
 	c.do(owner, http.MethodPost, "/systems", map[string]any{"name": "zq-psys"}, http.StatusCreated)
-	c.do(owner, http.MethodPost, "/systems", map[string]any{"name": "vis-sys", "parent": "zq-psys", "location": "zq-site"}, http.StatusCreated)
+	c.do(owner, http.MethodPost, "/systems", map[string]any{"name": "vis-sys", "member_of": "zq-psys", "location": "zq-site"}, http.StatusCreated)
 	c.do(owner, http.MethodPost, "/locations", map[string]any{"name": "vis-floor", "location_type": "floor", "parent": "zq-site"}, http.StatusCreated)
 	c.do(owner, http.MethodPost, "/components", map[string]any{"name": "zq-parent", "product": "generic-device", "location": "zq-site"}, http.StatusCreated)
 	c.do(owner, http.MethodPost, "/components", map[string]any{

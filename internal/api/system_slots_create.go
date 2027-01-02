@@ -47,11 +47,21 @@ func slotsNeeds(reqs ...createSystemInputBody) []storage.PlanRight {
 	return storage.PlanNeeds(attaches)
 }
 
+// systemSpecFor is systemSpecOf for a caller, whose system:update is what
+// making a system inside another takes.
+func systemSpecFor(ctx context.Context, a *authenticator, r createSystemInputBody) storage.SystemSpec {
+	spec := systemSpecOf(r)
+	if spec.MemberOf != nil {
+		spec.MemberOfWrite = a.scopeFor(ctx, "system", "update")
+	}
+	return spec
+}
+
 // systemSpecOf is the system a create body names.
 func systemSpecOf(r createSystemInputBody) storage.SystemSpec {
 	return storage.SystemSpec{
 		Name: r.Name, Label: r.Label, StandardID: ptrOrNil(r.StandardID), SystemTypeID: ptrOrNil(r.SystemTypeID),
-		ParentName: r.Parent, LocationName: r.Location, ExpectedName: r.ExpectedName,
+		MemberOf: r.MemberOf, LocationName: r.Location, ExpectedName: r.ExpectedName,
 	}
 }
 
@@ -211,7 +221,7 @@ func batchCreateSystemsWithSlots(ctx context.Context, a *authenticator, gw stora
 	for i, m := range made {
 		b := rel.systemBody(m.System)
 		if validateOnly {
-			dryIDs(minted, &b.ID, &b.ParentID)
+			dryIDs(minted, &b.ID, nil)
 		}
 		if len(reqs[i].Slots) > 0 {
 			b.Components = createdComponents(m.Components, plans[i].Pieces)

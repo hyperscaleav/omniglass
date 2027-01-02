@@ -43,13 +43,13 @@ func (p *PG) ExportGenerateName(ctx context.Context, stem string, parentID, loca
 // above, because the whole of a system's mint is derived from that one
 // reference: a test that resolved the stem itself would be comparing against a
 // restatement of the rule rather than against the rule.
-func (p *PG) ExportGenerateSystemName(ctx context.Context, systemTypeID, parentID, locationID, excludeID *string) (string, int, error) {
+func (p *PG) ExportGenerateSystemName(ctx context.Context, systemTypeID *string, outerName string, locationID, excludeID *string) (string, int, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return "", 0, fmt.Errorf("storage: begin export generate system name: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	return generateNameForSystemType(ctx, tx, systemTypeID, parentID, locationID, excludeID)
+	return generateNameForSystemType(ctx, tx, systemTypeID, outerName, locationID, excludeID)
 }
 
 // ExportGenerateLocationName is ExportGenerateName on the location tier
@@ -97,4 +97,9 @@ func ExportMintName(stem string, bareFirst bool, n int) string {
 // beside it prove the same rule end to end; this proves the rule itself.
 func ExportConfirmDraftedName(expected *string, allocated *int, name string) error {
 	return confirmDraftedName(expected, allocated, name)
+}
+
+// ExportFirstOuterName is the name a system's generated name goes under.
+func (p *PG) ExportFirstOuterName(ctx context.Context, systemID string) (string, error) {
+	return firstOuterName(ctx, p.pool, systemID)
 }

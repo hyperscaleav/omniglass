@@ -534,12 +534,8 @@ const inMatchScopeSQL = `svc_place as materialized (
 		select m.downstream_system_id from (select distinct component from aimed where component is not null) a
 		join membership_relationship m on m.upstream_component_id = a.component and m.is_primary
 		where not exists (select 1 from cplace where cplace.target = a.component)
-	), sup(target, parent_id, location_id, n) as (
-		select s.id, s.parent_id, s.location_id, 1 from sysneed x join system s on s.id = x.id
-		union all
-		select sup.target, s.parent_id, s.location_id, sup.n + 1 from sup join system s on s.id = sup.parent_id where sup.location_id is null and sup.n < 64
 	), splace as materialized (
-		select distinct on (target) target, location_id from sup where location_id is not null order by target, n
+		select s.id as target, s.location_id from sysneed x join system s on s.id = x.id where s.location_id is not null
 	), placed as materialized (
 		select a.*, case when a.component is not null then coalesce(cp.location_id,
 				(select sp.location_id from membership_relationship m join splace sp on sp.target = m.downstream_system_id where m.upstream_component_id = a.component and m.is_primary limit 1))

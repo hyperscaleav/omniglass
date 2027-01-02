@@ -72,7 +72,7 @@ func (r *placeRig) must(err error) {
 
 func (r *placeRig) system(name, location, parent string) {
 	r.t.Helper()
-	s, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: name, LocationName: nameOrNil(location), ParentName: nameOrNil(parent)}, all, all, all)
+	s, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: name, LocationName: nameOrNil(location), MemberOf: nameOrNil(parent), MemberOfWrite: everything}, all, all, all)
 	r.must(err)
 	r.ids[name] = s.ID
 }
@@ -90,18 +90,17 @@ func TestAMoveCountsEverythingThatComesAlong(t *testing.T) {
 	t.Parallel()
 	r := newPlaceRig(t)
 	r.system("wing", "here-b", "")
-	// With no location of its own, as one cleared since it was made (#4569),
-	// closet is still reached through wing, so it comes along.
-	r.system("closet", "", "wing")
-	r.unplace("closet")
-	r.component("amp", "", "", "closet")
+	// closet is inside wing and stays where it is when wing moves: a membership
+	// brings nothing along (ADR-4588), so no right over it is asked.
+	r.system("closet", "here-b", "wing")
+	r.component("amp", "", "", "wing")
 	r.component("card", "", "amp", "")
 	// Inside amp, with a location of its own: a role on a location reaches it
 	// there and not through amp, so it stays where it was and never counts.
 	r.component("panel", "here", "amp", "")
 	// In a system that moves and placed elsewhere: a role on where the system
 	// goes will reach it (ADR-4464).
-	r.component("desk", "here", "", "closet")
+	r.component("desk", "here", "", "wing")
 	r.component("rack", "here-b", "", "")
 
 	name := func(s string) *string { return &s }
@@ -131,7 +130,7 @@ func TestAMoveCountsEverythingThatComesAlong(t *testing.T) {
 		move                           func(context.Context) error
 		locations, systems, components []string
 	}{
-		{"a system to a location", system, nil, []string{"wing", "closet"}, []string{"amp", "card", "desk"}},
+		{"a system to a location", system, nil, []string{"wing"}, []string{"amp", "card", "desk"}},
 		{"a component to a location", component, nil, nil, []string{"amp", "card"}},
 		{"a location to another", building, []string{"here-b"}, []string{"wing", "closet"}, []string{"rack", "amp", "card", "desk"}},
 	} {

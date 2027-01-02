@@ -1091,7 +1091,7 @@ describe("a system's recorded health on its page (#3645)", () => {
   const slots = [{ name: "halves", label: "Halves", quorum: 2, assigned: 1, understaffed: 1, from_standard: true, holds: "systems", accepted_standards: [], accepted_types: [], pinned_products: [], assigned_to: ["half-a"], positions: [1], position_labels: [] }];
   const systems = [
     { id: SID, name: "boardroom", label: "Boardroom", standard: "huddle-room", location_id: room, actions: ["update"] },
-    { id: HALF, name: "half-a", label: "Half A", parent_id: SID, actions: [] },
+    { id: HALF, name: "half-a", label: "Half A", actions: [] },
   ];
   const mountParent = (over: object = {}, declared = slots) => mountPage(undefined, world({ health: { ...parent, ...over }, slots: declared, systems }));
 

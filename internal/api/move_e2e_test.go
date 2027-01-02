@@ -87,7 +87,7 @@ func TestMoveIsItsOwnPermission(t *testing.T) {
 				c.do(tok, http.MethodPost, "/systems", map[string]any{"name": name}, http.StatusCreated)
 			},
 			movePath: func(name string) string { return "/systems/" + name + ":move" },
-			moveBody: func(string) map[string]any { return map[string]any{"parent": ""} },
+			moveBody: func(string) map[string]any { return map[string]any{"location": ""} },
 		},
 		{
 			resource: "location",

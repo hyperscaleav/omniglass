@@ -133,7 +133,8 @@ func TestEveryMemberAndAssignmentMovesOnce(t *testing.T) {
 		t.Errorf("%d child memberships, want %d", n, children)
 	}
 	if n := scalar(`select count(*) from membership_relationship m join system c on c.id = m.upstream_system_id
-		where c.parent_id = m.downstream_system_id and m.created_at = timestamptz '2026-11-11'`); n != children {
+		join system o on o.id = m.downstream_system_id
+		where c.name = replace(o.name, 'room-', 'half-') and m.created_at = timestamptz '2026-11-11'`); n != children {
 		t.Errorf("%d child memberships name the child's parent and its fill time, want %d", n, children)
 	}
 	// One fill per assignment, same id, system, slot, position, route, filler

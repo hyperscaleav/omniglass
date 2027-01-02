@@ -58,7 +58,7 @@ func TestSeedCreatesThePlatformSystemOnce(t *testing.T) {
 	var systems int
 	var placed, generated bool
 	if err := conn.QueryRow(ctx, `
-		select count(*), bool_or(s.location_id is not null or s.parent_id is not null), bool_or(s.name_generated)
+		select count(*), bool_or(s.location_id is not null or exists (select 1 from membership_relationship m where m.upstream_system_id = s.id)), bool_or(s.name_generated)
 		from system s join system_type st on st.id = s.system_type_id
 		where st.namespace = 'builtin' and st.name = 'platform'`).Scan(&systems, &placed, &generated); err != nil {
 		t.Fatalf("count platform systems: %v", err)

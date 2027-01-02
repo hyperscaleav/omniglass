@@ -79,7 +79,14 @@ func (p *PG) BatchCreateLocations(ctx context.Context, actorID string, specs []L
 // system the batch created (#915): see healthDeferral.
 func (p *PG) BatchCreateSystems(ctx context.Context, actorID string, specs []SystemSpec, read, create, locationRead scope.Set, validateOnly bool) ([]*System, error) {
 	deferred := newHealthDeferral()
+	locked := false
 	return batchCreate(ctx, p, "systems", specs, validateOnly, func(ctx context.Context, tx pgx.Tx, s SystemSpec) (*System, error) {
+		if !locked {
+			if err := lockOuterSystems(ctx, tx, specs, read); err != nil {
+				return nil, err
+			}
+			locked = true
+		}
 		return p.createSystemTx(ctx, tx, actorID, s, read, create, locationRead, deferred)
 	}, func(ctx context.Context, tx pgx.Tx) error {
 		if err := deferred.flush(ctx, p, tx); err != nil {
@@ -113,6 +120,36 @@ func (p *PG) BatchCreateComponents(ctx context.Context, actorID string, specs []
 			return nil
 		})
 	})
+}
+
+// lockOuterSystems takes, before the first row of a batch, the staffing lock of
+// every system the batch makes one inside, in id order. A row takes the label
+// lock, and a standard change on an outer system holds its staffing lock while
+// it waits on that one. A name no system has yet is left to its row, which
+// refuses it or finds it made by an earlier row, unseen by anyone else.
+func lockOuterSystems(ctx context.Context, tx pgx.Tx, specs []SystemSpec, read scope.Set) error {
+	var ids []string
+	for _, s := range specs {
+		if s.MemberOf == nil {
+			continue
+		}
+		outer, err := resolveOuterSystem(ctx, tx, *s.MemberOf, read, s.MemberOfWrite)
+		var ambiguous *ErrAmbiguousName
+		if errors.Is(err, ErrOuterSystemNotFound) || errors.Is(err, ErrOuterSystemForbidden) || errors.As(err, &ambiguous) {
+			continue // the row that names it is refused, by its own number
+		}
+		if err != nil {
+			return err
+		}
+		ids = append(ids, outer.ID)
+	}
+	slices.Sort(ids)
+	for _, id := range slices.Compact(ids) {
+		if err := lockSystemForStaffing(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // lockBatch takes the placement lock for a batch of components when any of them

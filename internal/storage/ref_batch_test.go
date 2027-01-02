@@ -17,8 +17,9 @@ func TestRefIDsManyMatchesLoadByRef(t *testing.T) {
 	pool, ctx := batchPathPool(t), context.Background()
 	fx := buildBatchPathFixture(t, pool)
 	for _, sql := range []string{
-		`insert into system (name, parent_id) select 'wing', id from system where name = 'av'`,
-		`insert into system (name, parent_id) select 'bay', id from system where name = 'wing'`,
+		`insert into system (name) values ('wing'), ('bay')`,
+		`insert into membership_relationship (downstream_system_id, upstream_system_id, by)
+			select o.id, i.id, 'hand' from system o, system i where (o.name, i.name) in (('av', 'wing'), ('wing', 'bay'))`,
 		`insert into system (name, location_id) select 'av', id from location where name = 'boi'`,
 		`insert into system (name) values ('av')`,
 		`insert into location (name, location_type, parent_id) select 'floor', location_type, id from location where name in ('boi', '17c')`,
@@ -31,7 +32,7 @@ func TestRefIDsManyMatchesLoadByRef(t *testing.T) {
 		"", "av", "wing", "nowhere", "boi", "17c", "floor", "Not A Name",
 		fx.av, strings.ToUpper(fx.av), fx.boi, strings.ToUpper(fx.c17), "00000000-0000-0000-0000-000000000000",
 		"boi.17c", "boi.17c.415a", "boi.17c.nowhere", "boi.nowhere.415a", "nowhere.17c", "17c.415a", "boi.floor", "boi.17c.floor",
-		"boi.17c.$sys.av", "boi.$sys.av", "$sys.av", "$sys.spare-sys", "$sys.wing", "boi.17c.$sys.av.wing", "boi.17c.$sys.av.wing.bay",
+		"boi.17c.$sys.av", "boi.$sys.av", "$sys.av", "$sys.bay", "$sys.spare-sys", "$sys.wing", "boi.17c.$sys.av.wing", "boi.17c.$sys.av.wing.bay",
 		"boi.17c.$sys.av.bay", "boi.$sys.av.wing", "boi.nowhere.$sys.av", "boi.17c.$comp.av", "boi.17c.415a.$comp.dsp-1",
 		"boi.17c.$sys.av.$slot.screen", "boi..17c", "$sys", "boi.$loc.17c", "boi.$sys.av.$comp",
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
@@ -400,13 +401,16 @@ func systemActions() []actionRoute {
 	}
 }
 
+// matrixFillers is the location of the systems childSlotFixture makes.
+const matrixFillers = "az-fillers"
+
 // childSlotFixture declares a slot that holds systems on target and makes a
 // child system of target, named after the slot, to fill it (#3657).
 func childSlotFixture(c *apiClient, ownerTok, target, slot string) string {
 	c.do(ownerTok, http.MethodPatch, "/systems/"+target+"/slots/"+slot,
 		map[string]any{"label": "Matrix slot", "holds": "systems"}, http.StatusOK)
 	child := target + "-" + slot
-	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": child, "parent": target}, http.StatusCreated)
+	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": child, "member_of": target, "location": matrixFillers}, http.StatusCreated)
 	return child
 }
 
@@ -423,7 +427,13 @@ func (e scopedEntity) createBody(name, parent string) map[string]any {
 		b[e.typeField] = typeValue
 	}
 	if parent != "" {
-		b["parent"] = parent
+		// A system is made inside another by membership; the other trees
+		// still have a parent.
+		if e.resource == "system" {
+			b["member_of"] = parent
+		} else {
+			b["parent"] = parent
+		}
 	}
 	return b
 }
@@ -514,6 +524,21 @@ func runAuthzMatrix(t *testing.T, e scopedEntity) {
 	patch := map[string]any{"label": "x"}
 	path := func(name string) string { return e.base + "/" + name }
 
+	// A system another is in does not open it (#4588), so the in-scope users
+	// hold the inner one by a grant of its own.
+	var inner []grant
+	if e.resource == "system" {
+		rootOnly := userWithGrants(t, ctx, dsn, "root-only", []grant{{role: writerRole, scopeKind: e.resource, scopeID: rootID}})
+		c.do(rootOnly, http.MethodGet, path("az-child"), nil, http.StatusNotFound)
+		// The systems that fill a system-holding slot sit at a location of
+		// their own, which the same users may write.
+		c.do(ownerTok, http.MethodPost, "/locations", map[string]any{"name": matrixFillers, "location_type": "building"}, http.StatusCreated)
+		inner = []grant{
+			{role: writerRole, scopeKind: e.resource, scopeID: entityID(t, c, ownerTok, e.base, "az-child")},
+			{role: writerRole, scopeKind: "location", scopeID: entityID(t, c, ownerTok, "/locations", matrixFillers)},
+		}
+	}
+
 	// User 1: viewer@all (read everywhere, write nothing).
 	reader := userWithGrants(t, ctx, dsn, "reader", []grant{{role: "viewer", scopeKind: "all"}})
 	c.do(reader, http.MethodGet, path("az-other"), nil, http.StatusOK)            // reads anything
@@ -521,17 +546,17 @@ func runAuthzMatrix(t *testing.T, e scopedEntity) {
 
 	// User 2: write-only, scoped to root only (no @all). Read scope = root
 	// subtree (via floor); az-other is outside it.
-	narrow := userWithGrants(t, ctx, dsn, "narrow", append([]grant{{role: writerRole, scopeKind: e.resource, scopeID: rootID}}, componentEnd...))
+	narrow := userWithGrants(t, ctx, dsn, "narrow", slices.Concat([]grant{{role: writerRole, scopeKind: e.resource, scopeID: rootID}}, inner, componentEnd))
 	c.do(narrow, http.MethodPatch, path("az-child"), patch, http.StatusOK)       // write in scope
 	c.do(narrow, http.MethodGet, path("az-other"), nil, http.StatusNotFound)     // out of read scope -> non-disclosing 404
 	c.do(narrow, http.MethodPatch, path("az-other"), patch, http.StatusNotFound) // 404, not 403
 
 	// User 3: viewer@all + writer@root (the over-permit case): reads
 	// everywhere, writes only under root.
-	mixed := userWithGrants(t, ctx, dsn, "mixed", append([]grant{
+	mixed := userWithGrants(t, ctx, dsn, "mixed", slices.Concat([]grant{
 		{role: "viewer", scopeKind: "all"},
 		{role: writerRole, scopeKind: e.resource, scopeID: rootID},
-	}, componentEnd...))
+	}, inner, componentEnd))
 	c.do(mixed, http.MethodGet, path("az-other"), nil, http.StatusOK)     // readable (viewer@all)
 	c.do(mixed, http.MethodPatch, path("az-child"), patch, http.StatusOK) // write in scope
 	// The crown jewel: az-other is READABLE (viewer@all) but OUTSIDE the write

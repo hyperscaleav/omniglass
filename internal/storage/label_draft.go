@@ -127,7 +127,9 @@ type SystemLabelDraft struct {
 	SystemTypeRef string
 	StandardRef   string
 	Name          string
-	ParentName    string
+	// MemberOf and MemberOfWrite are SystemSpec's.
+	MemberOf      string
+	MemberOfWrite scope.Set
 	LocationName  string
 }
 
@@ -262,39 +264,27 @@ func (p *PG) RenderSystemDraftLabel(ctx context.Context, d SystemLabelDraft, rea
 	if err != nil {
 		return DraftLabel{}, err
 	}
-	parentID, err := draftParentID(systemConfig, d.ParentName, draftRootGate(create, d.LocationName, ErrSystemRootForbidden), func(ref string) (*System, error) {
-		return resolveSystemParent(ctx, p.pool, ref, read, create)
-	})
+	spec := SystemSpec{MemberOfWrite: d.MemberOfWrite}
+	if d.MemberOf != "" {
+		spec.MemberOf = &d.MemberOf
+	}
+	if d.LocationName != "" {
+		spec.LocationName = &d.LocationName
+	}
+	outer, locationID, err := resolveSystemPlace(ctx, p.pool, spec, read, create, locationRead)
 	if err != nil {
 		return DraftLabel{}, err
 	}
-	var (
-		pl         systemPlacement
-		locationID *string
-	)
-	// Inside another system with no location named, the create writes the outer
-	// system's (#4569) and stores the label it makes, whoever asks; the preview
-	// says the same (#702).
-	placeRef, placeRead := d.LocationName, locationRead
-	if placeRef == "" && parentID != nil {
-		var inherited string
-		if err := p.pool.QueryRow(ctx, `select coalesce(location_id::text, '') from system where id = $1`, *parentID).Scan(&inherited); err != nil {
-			return DraftLabel{}, fmt.Errorf("storage: read the outer system's location: %w", err)
-		}
-		placeRef, placeRead = inherited, scope.Set{All: true}
-	}
-	if placeRef != "" {
-		loc, err := p.GetLocation(ctx, placeRef, placeRead)
+	var pl systemPlacement
+	if locationID != nil {
+		// The outer system's location, with none named, is read whoever asks:
+		// the create writes it (#4569) and stores the label it makes, and the
+		// preview says the same (#702).
+		loc, err := p.GetLocation(ctx, *locationID, scope.Set{All: true})
 		if err != nil {
 			return DraftLabel{}, err
 		}
-		if d.LocationName != "" {
-			if err := draftRootPlace(ctx, p.pool, d.ParentName, loc.ID, create, ErrSystemRootForbidden); err != nil {
-				return DraftLabel{}, err
-			}
-		}
 		pl.locationLabel = locationReadLabel(loc)
-		locationID = &loc.ID
 		// The drafted system would join whatever already sits there, so any
 		// system at the location makes the place shared for it.
 		if err := p.pool.QueryRow(ctx, `select exists (select 1 from system where location_id = $1)`, loc.ID).Scan(&pl.sharesLocation); err != nil {
@@ -314,7 +304,11 @@ func (p *PG) RenderSystemDraftLabel(ctx context.Context, d SystemLabelDraft, rea
 		if in.stem == "" {
 			return DraftLabel{}, fmt.Errorf("%w: system_type %s", ErrSystemTypeNoStem, *systemTypeID)
 		}
-		name, ordinal, err := previewName(ctx, p.pool, systemMint(in.stem), systemNameScope(parentID, locationID))
+		mint := systemMint(in.stem)
+		if outer != nil {
+			mint.under = outer.Name
+		}
+		name, ordinal, err := previewName(ctx, p.pool, mint, systemNameScope(locationID))
 		if err != nil {
 			return DraftLabel{}, err
 		}

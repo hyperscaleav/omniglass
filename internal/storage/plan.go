@@ -165,6 +165,11 @@ func (p *PG) createPlanTx(ctx context.Context, tx pgx.Tx, actorID string, plan P
 	// Health is recomputed once, after the last piece, over everything the
 	// plan staffed (#915): see healthDeferral.
 	deferred := newHealthDeferral()
+	// A place of the plan takes the label lock, so the outer systems' staffing
+	// locks come before it.
+	if err := lockOuterSystems(ctx, tx, plannedSpecs(plan.Systems, sc), sc.SystemRead); err != nil {
+		return nil, err
+	}
 	locations := map[string]*Location{}
 	for _, pl := range plan.Locations {
 		spec := pl.Location
@@ -232,6 +237,9 @@ func (p *PG) createPlanTx(ctx context.Context, tx pgx.Tx, actorID string, plan P
 // per-system step, which a batch of systems runs once per request.
 func (p *PG) createPlannedSystemTx(ctx context.Context, tx pgx.Tx, actorID string, ps PlannedSystem, sc PlanScopes, deferred *healthDeferral) (PlannedSystemResult, error) {
 	spec := ps.System
+	// A create inside a system takes system:update on it, from the plan's own
+	// scopes like every other right the write uses.
+	spec.MemberOfWrite = sc.SystemUpdate
 	sys, err := p.createSystemTx(ctx, tx, actorID, spec, sc.SystemRead, sc.SystemCreate, sc.LocationRead, deferred)
 	if err != nil {
 		return PlannedSystemResult{}, &PlanError{Stage: "system", Err: err}
@@ -277,7 +285,14 @@ func (p *PG) createPlannedSystemTx(ctx context.Context, tx pgx.Tx, actorID strin
 func (p *PG) BatchCreatePlannedSystems(ctx context.Context, actorID string, systems []PlannedSystem, sc PlanScopes, validateOnly bool) ([]PlannedSystemResult, error) {
 	return retryDeadlock(ctx, func() ([]PlannedSystemResult, error) {
 		deferred := newHealthDeferral()
+		locked := false
 		return batchCreate(ctx, p, "systems", systems, validateOnly, func(ctx context.Context, tx pgx.Tx, ps PlannedSystem) (PlannedSystemResult, error) {
+			if !locked {
+				if err := lockOuterSystems(ctx, tx, plannedSpecs(systems, sc), sc.SystemRead); err != nil {
+					return PlannedSystemResult{}, err
+				}
+				locked = true
+			}
 			return p.createPlannedSystemTx(ctx, tx, actorID, ps, sc, deferred)
 		}, func(ctx context.Context, tx pgx.Tx) error {
 			if err := deferred.flush(ctx, p, tx); err != nil {
@@ -286,6 +301,17 @@ func (p *PG) BatchCreatePlannedSystems(ctx context.Context, actorID string, syst
 			return nil
 		})
 	})
+}
+
+// plannedSpecs is the planned systems' specs as their rows will write them, for
+// lockOuterSystems: a create inside a system takes system:update on it.
+func plannedSpecs(systems []PlannedSystem, sc PlanScopes) []SystemSpec {
+	specs := make([]SystemSpec, len(systems))
+	for i, ps := range systems {
+		specs[i] = ps.System
+		specs[i].MemberOfWrite = sc.SystemUpdate
+	}
+	return specs
 }
 
 // createPlannedComponentTx creates one planned component, its endpoints and

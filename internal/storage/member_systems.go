@@ -66,14 +66,21 @@ func (p *PG) ListMemberSystems(ctx context.Context, systemName string, read scop
 // memberSystemEnds resolves both ends of a membership between systems. Each
 // must be in the caller's system:read and system:update, the check filling a
 // slot with a system makes (assignChildOnce).
-func memberSystemEnds(ctx context.Context, q querier, systemName, memberName string, read, action scope.Set) (*System, *System, error) {
+func memberSystemEnds(ctx context.Context, q querier, systemName, memberName string, read, action scope.Set, add bool) (*System, *System, error) {
 	sys, err := resolveScoped(ctx, q, systemConfig, systemName, read, action)
 	if errors.Is(err, ErrSystemForbidden) {
 		return nil, nil, &SystemUpdateNeeded{System: systemName}
 	} else if err != nil {
 		return nil, nil, err
 	}
-	member, err := resolveChild(ctx, q, sys.ID, memberName, read, action)
+	// An add means any system by that name, so two of them are ambiguous even
+	// when one is in already. A removal means the one that is in.
+	var member *System
+	if add {
+		member, err = resolveScoped(ctx, q, systemConfig, memberName, read, action)
+	} else {
+		member, err = resolveChild(ctx, q, sys.ID, memberName, read, action)
+	}
 	if errors.Is(err, ErrSystemForbidden) {
 		return nil, nil, &SystemUpdateNeeded{System: memberName}
 	} else if err != nil {
@@ -128,6 +135,40 @@ func (p *PG) RemoveMemberSystem(ctx context.Context, actorID, systemName, member
 	return err
 }
 
+// joinSystemTx puts a system just made inside outer, with no slot, audited and
+// with outer's rules marked, the write AddMemberSystem makes for one that
+// exists. The caller holds outer's staffing lock and recomputes its health.
+func (p *PG) joinSystemTx(ctx context.Context, tx pgx.Tx, actorID string, outer, member *System) error {
+	before, err := memberSystemImage(ctx, tx, outer, member)
+	if err != nil {
+		return err
+	}
+	if _, err := addChildMemberTx(ctx, tx, outer.ID, member.ID); err != nil {
+		return err
+	}
+	after, err := memberSystemImage(ctx, tx, outer, member)
+	if err != nil {
+		return err
+	}
+	if err := writeMemberAudit(ctx, tx, actorID, "create", before, after); err != nil {
+		return err
+	}
+	return p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: []string{outer.ID}})
+}
+
+// firstOuterName is the name of the system this one joined first of those it is
+// in, "" when it is in none: the one whose name goes in front of a name the
+// platform makes for it (ADR-4588).
+func firstOuterName(ctx context.Context, q querier, systemID string) (string, error) {
+	var name string
+	err := q.QueryRow(ctx, `select o.name from membership_relationship m join system o on o.id = m.downstream_system_id
+		where m.upstream_system_id = $1::uuid order by m.created_at, m.id limit 1`, systemID).Scan(&name)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", fmt.Errorf("storage: read the system %s is in: %w", systemID, err)
+	}
+	return name, nil
+}
+
 // writeMemberSystem is one attempt at either write, in assignChildOnce's lock
 // order: the outer system's staffing lock, the loop lock, the member's row.
 func (p *PG) writeMemberSystem(ctx context.Context, actorID, systemName, memberName string, read, action scope.Set, add bool) error {
@@ -136,7 +177,7 @@ func (p *PG) writeMemberSystem(ctx context.Context, actorID, systemName, memberN
 		return fmt.Errorf("storage: begin member system write: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	sys, member, err := memberSystemEnds(ctx, tx, systemName, memberName, read, action)
+	sys, member, err := memberSystemEnds(ctx, tx, systemName, memberName, read, action, add)
 	if err != nil {
 		return err
 	}

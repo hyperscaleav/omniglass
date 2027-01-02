@@ -27,12 +27,12 @@ export async function removeMemberSystem(system: string, member: string): Promis
   if (error) throw error;
 }
 
-// A system inside another, at any depth: by its parent, or as a member.
+// A system inside another, as a member, at any depth.
 export type InnerSystem = { id?: string; name: string; label?: string; movable: boolean };
 
-type Held = { id: string; name: string; label?: string; parent_id?: string | null; actions?: string[] };
+type Held = { id: string; name: string; label?: string; actions?: string[] };
 
-// innerSystems walks both relations down from one system, each system once.
+// innerSystems walks the memberships down from one system, each system once.
 // One the reader may not open is named and cannot be moved from here.
 export async function innerSystems(system: string, systems: Held[]): Promise<InnerSystem[]> {
   const out: InnerSystem[] = [];
@@ -45,7 +45,6 @@ export async function innerSystems(system: string, systems: Held[]): Promise<Inn
   const walk = [system];
   for (let i = 0; i < walk.length; i++) {
     const at = walk[i];
-    for (const s of systems.filter((x) => x.parent_id === at)) add(s.id, { id: s.id, name: s.name, label: s.label, movable: !!s.actions?.includes("move") });
     for (const m of await memberSystems(at)) {
       const held = systems.find((x) => x.id === m.id);
       add(m.id ?? "", { id: m.id || undefined, name: m.name, label: m.label, movable: !!held?.actions?.includes("move") });

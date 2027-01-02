@@ -44,3 +44,4 @@ summary: "Placement and classification are mutable after create"
   of it on the API. It unblocks the [CRUD form primitive](/contributing/design-system/), whose generated
   edit form reads mutability off the create-minus-update schema difference and would otherwise render
   these fields read-only.
+- **Amended (#4588):** a system has no parent, so its location is the only placement it can change ([ADR-4588](/developer/architecture/decisions/adr-4588/)).

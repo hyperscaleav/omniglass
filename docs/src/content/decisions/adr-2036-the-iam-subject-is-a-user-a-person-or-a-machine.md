@@ -43,3 +43,4 @@ refs: [2036, 2028, 2075, 2076]
   considered; it kept `service`, which collides with a product's `service` kind, and kept a kind
   that the outpost row already answers. The pre-deployment stance makes this the cheapest the
   rename will ever be: one migration, no compatibility layer.
+- **Amended (#4588):** a system has no parent, so "parent system" is no longer a term; one system is inside another as its member ([ADR-4588](/developer/architecture/decisions/adr-4588/)).

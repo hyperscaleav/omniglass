@@ -372,7 +372,7 @@ type Gateway interface {
 	// own function, not a patch field, because a rename breaks the references an
 	// operator stored outside this system; the API gates it on system:rename.
 	RenameSystem(ctx context.Context, actorID, name, newName string, read, action scope.Set, validateOnly bool) (*System, error)
-	// MoveSystem relocates and/or re-parents the system, scoped exactly as the
+	// MoveSystem relocates the system, scoped exactly as the
 	// update is. Its own function, not a patch field (#627 Task 13), because a
 	// placement change is an authorization act; the API gates it on system:move.
 	// locationRead guards the destination, the same way it guards a create's

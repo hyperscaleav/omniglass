@@ -151,9 +151,9 @@ export function overrideBody(field: OverrideField, typed: string, capacity?: num
   return { quorum: n };
 }
 
-// assignChildSystem puts one of the system's own child systems in a slot that
-// holds systems. The server refuses a system that is not a child, one built to
-// a standard the slot does not accept, and one already in a slot.
+// assignChildSystem puts a system in a slot that holds systems. The server
+// refuses one built to a standard the slot does not accept, one already in a
+// slot, and one that would end up inside itself.
 export async function assignChildSystem(system: string, slot: string, child: string): Promise<void> {
   const { error } = await api.PUT("/systems/{name}/slots/{slot}/system-assignments/{child}", { params: { path: { name: system, slot, child } } });
   if (error) throw error;

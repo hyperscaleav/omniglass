@@ -74,17 +74,14 @@ func TestPlacementRoundTripsByName(t *testing.T) {
 	}
 	mustHave(b, "parent_id")
 
-	// Systems: placed at a location, parented to another system, both by name.
+	// Systems: placed at a location, made inside another system, both by name.
 	c.do(tok, http.MethodPost, "/systems", map[string]any{"name": "av", "location": "hq-b1"}, http.StatusCreated)
 	s := c.do(tok, http.MethodPost, "/systems",
-		map[string]any{"name": "av-sub", "parent": "av", "location": "hq-b1"}, http.StatusCreated)
-	if got, want := field(s, "parent"), "av"; got != want {
-		t.Errorf("system parent = %q, want %q", got, want)
-	}
+		map[string]any{"name": "av-sub", "member_of": "av", "location": "hq-b1"}, http.StatusCreated)
 	if got, want := field(s, "location"), "hq-b1"; got != want {
 		t.Errorf("system location = %q, want %q", got, want)
 	}
-	mustHave(s, "parent_id", "location_id")
+	mustHave(s, "location_id")
 
 	// Components: the body that started this, parent and location both by name.
 	c.do(tok, http.MethodPost, "/components", map[string]any{"name": "rack", "location": "hq-b1", "product": "generic-device"}, http.StatusCreated)
