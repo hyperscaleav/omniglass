@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -14,6 +15,49 @@ import (
 // though an earlier row of the batch takes the label lock.
 func TestABatchTakesItsOuterSystemsLocksFirst(t *testing.T) {
 	t.Parallel()
+	inner := func(outer *string, all scope.Set) storage.SystemSpec {
+		return storage.SystemSpec{Name: "inner", MemberOf: outer, MemberOfWrite: all}
+	}
+	for name, write := range map[string]func(context.Context, *healthFixture, string, *string) error{
+		"systems": func(ctx context.Context, f *healthFixture, loc string, outer *string) error {
+			_, err := f.gw.BatchCreateSystems(ctx, "", []storage.SystemSpec{
+				{Name: "first", LocationName: &loc}, inner(outer, f.all),
+			}, f.all, f.all, f.all, false)
+			return err
+		},
+		"systems with slots": func(ctx context.Context, f *healthFixture, loc string, outer *string) error {
+			_, err := f.gw.BatchCreatePlannedSystems(ctx, "", []storage.PlannedSystem{
+				{System: storage.SystemSpec{Name: "first", LocationName: &loc}},
+				{System: inner(outer, f.all)},
+			}, planScopes(f.all), false)
+			return err
+		},
+		"a plan": func(ctx context.Context, f *healthFixture, loc string, outer *string) error {
+			_, err := f.gw.CreatePlan(ctx, "", storage.Plan{Systems: []storage.PlannedSystem{
+				{System: storage.SystemSpec{Name: "first", LocationName: &loc}},
+				{System: inner(outer, f.all)},
+			}}, planScopes(f.all))
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			outerLocksFirst(t, write)
+		})
+	}
+}
+
+// planScopes is every right of a plan, over everything.
+func planScopes(all scope.Set) storage.PlanScopes {
+	return storage.PlanScopes{
+		LocationCreate: all, LocationRead: all, SystemCreate: all, SystemRead: all, SystemUpdate: all,
+		ComponentCommand: all, ComponentCreate: all, ComponentRead: all, ComponentUpdate: all,
+		EndpointCreate: all, SecretRead: all, SecretBind: all, SimulationUpdate: all, OutpostRead: all, SecretAdmin: all,
+		CoversOwnRows: true,
+	}
+}
+
+func outerLocksFirst(t *testing.T, write func(context.Context, *healthFixture, string, *string) error) {
 	ctx := context.Background()
 	f := newHealthFixture(t)
 	outer, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "outer"}, f.all, f.all, f.all)
@@ -33,13 +77,7 @@ func TestABatchTakesItsOuterSystemsLocksFirst(t *testing.T) {
 		t.Fatalf("hold the outer system's staffing lock: %v", err)
 	}
 	done := make(chan error, 1)
-	go func() {
-		_, err := f.gw.BatchCreateSystems(ctx, "", []storage.SystemSpec{
-			{Name: "first", LocationName: &loc.Name},
-			{Name: "inner", MemberOf: &outer.Name, MemberOfWrite: f.all},
-		}, f.all, f.all, f.all, false)
-		done <- err
-	}()
+	go func() { done <- write(ctx, f, loc.Name, &outer.Name) }()
 	var pid int
 	for pid == 0 {
 		select {

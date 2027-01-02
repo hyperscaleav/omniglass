@@ -47,6 +47,9 @@ func TestUpgradeDropsTheSystemParent(t *testing.T) {
 		{"long-a", "hall-a", "r1", long, false},
 		{"long-b", "hall-b", "r1", long, false},
 		{"stage", "hall-a", "r1", "stage", false},
+		// An inner system with the name of one that stands alone.
+		{"pa", "", "r1", "pa", false},
+		{"pa-in", "hall-a", "r1", "pa", false},
 		{"ring-a", "", "r1", "ring-a", false},
 		{"ring-b", "ring-a", "r1", "ring-b", false},
 		{"lost", "", "", "lost", false},
@@ -169,7 +172,7 @@ func TestUpgradeDropsTheSystemParent(t *testing.T) {
 
 	want := map[string][]string{
 		"memberships": {
-			"boardroom > bra", "bra > mics", "hall-a > audio-a", "hall-a > long-a", "hall-a > speakers-a",
+			"boardroom > bra", "bra > mics", "hall-a > audio-a", "hall-a > long-a", "hall-a > pa-in", "hall-a > speakers-a",
 			"hall-a > stage", "hall-b > audio-b", "hall-b > long-b", "hall-b > speakers-b", "lost > lost-inner",
 			"ring-b > ring-a",
 		},
@@ -200,6 +203,7 @@ func TestUpgradeDropsTheSystemParent(t *testing.T) {
 		"audio-a": "hall-a-audio @ r1", "audio-b": "hall-b-audio @ r1",
 		"speakers-a": "hall-a-speakers @ r1 #1", "speakers-b": "hall-b-speakers @ r1 #1",
 		"lost-inner": "lost-inner @ -", "stage": "stage @ r1",
+		"pa": "pa @ r1", "pa-in": "hall-a-pa @ r1",
 		"ring-a": "ring-a @ r1", "ring-b": "ring-b @ r1",
 	} {
 		if names[k] != w {
