@@ -684,9 +684,6 @@ and you can switch each off.
 The **Preview** starts with a picture that says the rule back as you build it. When open alarms already fit,
 it draws them.
 
-**Power** is for power cords. A rule lists PoE under it too, but does not yet group anything by PoE: what a
-switch powers is matched over its network link.
-
 The preview updates as you work and changes nothing. Under the picture it counts the open alarms that would roll up and says
 when there are none, and why. **Show names** lists them, with the endpoint or port of each. Tick
 **Include these open alarms** to apply the rule to them too. Left unticked, the rule is for new alarms.
@@ -912,6 +909,7 @@ An event rule's page lists the correlation rules that name the value it reads.
 
 ## Limits today
 
+- **Power groups by AC power only for now.** A rule over **Power** lists PoE too, but does not group anything by it. A device a switch powers is matched over its network link. Tracked in [#4613](https://github.com/hyperscaleav/omniglass/issues/4613).
 - **A preview does not list the links a `related_to` rule would make.** Switch the rule on to see them. Tracked in [#4579](https://github.com/hyperscaleav/omniglass/issues/4579).
 - **A correlation rule's preview lists component alarms only.** A system's own alarm follows the alarms of its members, so it can move too, and the preview does not list it. Tracked in [#4480](https://github.com/hyperscaleav/omniglass/issues/4480).
 - **A preview cannot see a host link that was removed.** Host links keep no history, so an alarm that cleared before the link went may read as standing alone. The preview says when a rule uses them. Tracked in [#3635](https://github.com/hyperscaleav/omniglass/issues/3635).
