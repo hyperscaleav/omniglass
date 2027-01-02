@@ -35,11 +35,11 @@ type corrFixture struct {
 // newCorrFixture is a switch with two displays and a decoder reached through
 // it, a video server feeding the decoder its stream, an amplifier feeding a
 // speaker, and one webhook action rule paging every high raise and clear.
-func newCorrFixture(t *testing.T) *corrFixture {
+func newCorrFixture(t *testing.T, opts ...storage.Option) *corrFixture {
 	t.Helper()
 	ctx := context.Background()
 	dsn := storagetest.NewDSN(t)
-	gw, err := storage.NewPG(ctx, dsn)
+	gw, err := storage.NewPG(ctx, dsn, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}

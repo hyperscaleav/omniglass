@@ -213,7 +213,7 @@ takes its closed hours from the trends.
 **Hourly time in state.** `property_state_trend` is the trend tier's twin for properties, kept
 sparse (#3169). A property series (owner, type, instance) has rows only for the closed UTC hours
 something happened to it, one per value it held in the hour, holding the seconds it held it, exact to
-the microsecond. It folds the observed and calculated transitions, what calc reads as truth; a
+the microsecond. It folds the observed and calculated transitions; a
 declared or intended value is not a state. A value carried in from an earlier transition counts from
 the hour's start, and each row says whether its value was the one held as the hour ended. An hour with
 no row holds that value whole until the series' next row, since a state holds until it changes, so

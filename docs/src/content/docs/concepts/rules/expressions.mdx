@@ -79,6 +79,15 @@ the builtins it admits, and its run budget. The table below is generated from th
   `related_event_port`. The values are those saved as each alarm opened; an event that opened no alarm has none. Reading one that is not there fails the
   expression, so the rule does not fit, unless `has` turned it away first. The keys come from the catalog, so the
   table lists only what every `when` can read.
+  Each event also has `component`, and under it `upstream`, what the component depends on, and `downstream`, what
+  depends on it (`related_event.component.upstream.network`). Under each is
+  what the connection carries, for example `network` or `power` (`ac_power` and `poe` together): a list with one
+  component for each connection. A member has `down`, it has stopped answering, `answers`, it has answered all along,
+  `has["<key>"]`, and `upstream` and `downstream` once more, with no `component` in between. Both `down` and `answers` are false when nobody knows.
+  Two steps is the most. Only a `caused_by` rule can read these, and they are read as the rule is checked, not saved.
+  A `when` that reads them does not run on the correlation budget in the table below. It gets the highest limit any
+  expression may have, and still shares the time a check gives every `when` together.
+  Tip: `all()` of an empty list is true, so write `any(list, ...) && all(list, ...)` when an empty list must not fit.
 - **action**: an [action rule's](/concepts/health-and-alarms/alarms-actions/#the-action_rule-when-a-message-is-sent)
   `when`, over one alarm transition: the alarm facts a notification renders, in snake_case, plus the
   severity's rank. A test holds the two to one declaration, so a predicate and a message see the same

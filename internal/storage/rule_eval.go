@@ -42,6 +42,9 @@ type ruleEvaluator struct {
 	// newestKnown is set by a batch that has checked each sample it evaluates
 	// against its series' newest already (the tick's, one statement a lane).
 	newestKnown bool
+	// hand is the values set by hand a batch read for its components, under its
+	// series locks: nil when it read none, and each evaluation asks.
+	hand map[string]map[string]handValue
 	// waited is set when judge passed over a rule that looks back, since the
 	// component's values are still changing hands (waitsSQL).
 	waited bool
@@ -380,6 +383,17 @@ func (e *ruleEvaluator) mark(ctx context.Context, tx pgx.Tx, ownerID, key, insta
 		if !on {
 			continue
 		}
+		// What the retry will read is the value set by hand, when one stands.
+		read, from := value, source
+		if r.SampleLane == rules.LaneProperty && instance == "" {
+			v, set, err := e.handSet(ctx, tx, r.ID, ownerID, key)
+			if err != nil {
+				return err
+			}
+			if set {
+				read, from = v.value, ""
+			}
+		}
 		history, err := e.p.ruleHistory(ctx, tx, r, o, instance)
 		if err != nil {
 			return err
@@ -387,7 +401,7 @@ func (e *ruleEvaluator) mark(ctx context.Context, tx pgx.Tx, ownerID, key, insta
 		if history.waits {
 			continue
 		}
-		action, ok := e.p.decide(r, o, instance, source, value, history)
+		action, ok := e.p.decide(r, o, instance, from, read, history)
 		if !ok || action == rules.Hold {
 			continue
 		}
@@ -481,10 +495,25 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 		return nil, err
 	}
 	var judged []string
+	lostOn := seriesMark{lane: lane, component: ownerID, key: key, instance: instance, source: source}
+	handRead := lane != rules.LaneProperty || instance != ""
 	for _, rule := range e.byKey[key] {
 		r, on := e.bound(rule, o, instance)
 		if !on {
 			continue
+		}
+		// A value set by hand is what the rule reads, whatever was just
+		// reported (#4549). It is read under the series lock, which a set or a
+		// clear holds from its evaluation to its commit.
+		if !handRead {
+			handRead = true
+			v, set, err := e.handSet(ctx, tx, r.ID, ownerID, key)
+			if err != nil {
+				return nil, err
+			}
+			if set {
+				value, source, managedBy = v.value, "", ""
+			}
 		}
 		evalRuleCountedOn(ctx, rule.ID, key)
 		history, err := e.p.ruleHistory(ctx, tx, r, o, instance)
@@ -495,7 +524,7 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 			e.waited = true
 			continue
 		}
-		if gone := e.lost[seriesMark{lane: lane, component: ownerID, key: key, instance: instance, source: source}]; len(gone) > 0 {
+		if gone := e.lost[lostOn]; len(gone) > 0 {
 			closed, err := e.p.closeOnLostPorts(ctx, tx, r, o, instance, gone, history)
 			if err != nil {
 				return nil, err
@@ -793,11 +822,25 @@ func laneTables(lane rules.Lane) (table, typeTable, value string) {
 // never a scan of the key's history (TestSeriesNewestIsAnIndexProbe): on the
 // metric lane each series' own probe; on the property lane each source a
 // step of a walk of property_source_series_idx and a probe of its own, and
-// a newest row that is not observed (a calculated key's, a declared or
-// intended value) one probe of property_series_idx, counted as it always
-// was. days is the metric lane's days (metricLane), which the series read's
+// a newest row that is not observed (a calculated key's, or an endpoint's
+// pin) one probe of property_series_idx. A command's intended value is never
+// read as truth. days is the metric lane's days (metricLane), which the series read's
 // block fallback needs.
 func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) string {
+	if lane == rules.LaneProperty {
+		// A value set by hand is the series' one observer (#4549).
+		return `select case when h.value is not null then ` + handObserversSQL + ` else s.value end as value
+			from (` + reportedNewestSQL(lane, component, typeID, instance, days) + `) s
+			left join lateral (` + handSetSQL("component_id", component, typeID) + `) h on ` + instance + ` = ''`
+	}
+	return reportedNewestSQL(lane, component, typeID, instance, days)
+}
+
+// handObserversSQL is the value set by hand, h, as seriesNewestSQL's array.
+const handObserversSQL = `jsonb_build_array(jsonb_build_array(h.source, h.value #>> '{}', h.source, null))`
+
+// reportedNewestSQL is seriesNewestSQL of what was reported or calculated.
+func reportedNewestSQL(lane rules.Lane, component, typeID, instance, days string) string {
 	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
 	if lane == rules.LaneMetric {
 		key := `(select k.name from metric_type k where k.id = ` + typeID + `)`
@@ -840,10 +883,12 @@ func observerWalkSQL(component, typeID, instance string) string {
 }
 
 // unobservedNewestSQL is a property series' newest row when that is not an
-// observed one.
+// observed one. It passes over a value set by hand, which the caller reads
+// first, and a command's intended value, which is never read as truth.
 func unobservedNewestSQL(component, typeID, instance string) string {
 	return fmt.Sprintf(`select t.source, t.value, t.source as observer, null::uuid as upstream_component_id from (select x.source, x.value #>> '{}' as value, x.provenance, x.ts from property x
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.instance = %[3]s
+				  and x.provenance <> 'intended' and not (x.provenance = 'declared' and x.instance = '')
 				order by x.ts desc, x.id desc limit 1) t
 			where t.provenance <> 'observed' and %[4]s`, component, typeID, instance, notOverSQL("null::uuid", component, typeID, "t.ts"))
 }
@@ -856,6 +901,14 @@ func unobservedNewestSQL(component, typeID, instance string) string {
 // seriesNewestSQL to find. That is rare, and its size costs a millisecond to plan
 // each time it is asked, on the path every evaluation takes.
 func propertyNewestSQL() string {
+	return `select case when h.value is not null then ` + handObserversSQL + ` else s.value end, h.value is null and s.short
+		from (` + reportedPropertyNewestSQL() + `) s(value, short)
+		left join lateral (` + handSetSQL("component_id", "$1::uuid", "$2::uuid") + `) h on $3 = ''`
+}
+
+// reportedPropertyNewestSQL is propertyNewestSQL of what was reported or
+// calculated.
+func reportedPropertyNewestSQL() string {
 	const component, typeID, instance, key = "$1::uuid", "$2::uuid", "$3", `(select k.name from property_type k where k.id = $2::uuid)`
 	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
 	return observerWalkSQL(component, typeID, instance) + fmt.Sprintf(`, b as materialized (
@@ -954,6 +1007,7 @@ func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compo
 				%[5]s as observer, %[1]s as value, s.provenance, s.upstream_component_id, s.record_id, s.ts, s.id, s.%[4]s_id as type_id
 			from %[2]s s join `+catalogRows(typeTable, "")+` t on t.id = s.%[4]s_id
 			where t.name = $1 and s.component_id is not null and ($2::uuid is null or s.component_id = $2::uuid)
+				and s.provenance <> 'intended' and not (s.provenance = 'declared' and s.instance = '')
 			order by s.component_id, s.instance, %[5]s, s.upstream_component_id, s.record_id, s.ts desc, s.id desc) x
 		where (x.provenance <> 'observed' or $1 = any(%[6]s) or %[7]s) and %[8]s
 		order by x.component_id, x.instance, x.observer, x.upstream_component_id, x.ts desc, x.id desc`, value, table, typeTable, typeTable, observer, native,
@@ -983,7 +1037,13 @@ func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compo
 		}
 		out = append(out, s)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if lane != rules.LaneProperty {
+		return out, nil
+	}
+	return withHandSet(ctx, tx, out, key, componentID)
 }
 
 // newestOfSeries reads one series' newest sample: an index probe
@@ -1328,6 +1388,12 @@ func (p *PG) sweepEventRulesWith(ctx context.Context, now time.Time, streaks fun
 	retry, err := p.recheckRoots(ctx, now)
 	if err != nil {
 		slog.Warn("the alarms whose cause may have gone could not be checked; the next sweep tries again", "facility", "rules", "error", err.Error())
+	}
+	// The alarms grouped by a rule that reads what other components show, which
+	// is read again (#4578). Before the promotions too, which tell of one that
+	// comes apart.
+	if err := p.sharpenReasons(ctx, now); err != nil {
+		slog.Warn("the reasons alarms are grouped by could not be checked again; the next sweep tries again", "facility", "rules", "error", err.Error())
 	}
 	// The services whose manages relationship ended, dropped from the
 	// firings and alarms that name them (#3633).

@@ -251,28 +251,85 @@ type whenRun struct {
 	// when reads was not saved when the event happened.
 	unsaved map[string]map[string]bool
 	failed  map[string]error // the first failure of each rule that is its own, by name
+	lists   *listWorld       // what the whens that read a list are answered from (#4578)
+	// unread says the lists are not read, and stand empty: an alarm is opening.
+	unread bool
+	// answered is what a when that reads lists alone said of them: one cause's
+	// lists are asked about by every alarm under it, and walking them for each
+	// grows with the square of the outage.
+	answered map[aroundAsked]bool
+	unasked  map[string]bool // the alarms a when could not be checked for
 }
+
+type aroundAsked struct {
+	when   *rules.CorrelationWhen
+	around [2]*rules.CorrelationAround
+}
+
+func (run *whenRun) isUnasked(alarmID string) bool { return run.unasked[alarmID] }
 
 func newWhenRun() *whenRun {
 	return &whenRun{left: correlationWhenBudget, unsaved: map[string]map[string]bool{}, failed: map[string]error{}}
 }
 
+// noLists is a side's lists where they are not read.
+var noLists = &rules.CorrelationAround{}
+
 var errWhensTookTooLong = errors.New("the rules' whens took too long together")
 
 // bind gives r its when, to be asked in this run.
 func (run *whenRun) bind(r *correlate.Rule, w *rules.CorrelationWhen) {
-	name, id, downstream := r.Name, r.ID, r.Downstream
+	name, id, downstream, shipped := r.Name, r.ID, r.Downstream, r.Shipped
+	if w != nil {
+		r.Checks = w.Checks()
+	}
 	r.When = func(event, related correlate.Alarm, e correlate.Edge) bool {
 		if w == nil {
 			return false
 		}
-		if run.left <= 0 {
-			run.warn(name, errWhensTookTooLong)
-			return false
+		mark := func() {
+			if run.unasked == nil {
+				run.unasked = map[string]bool{}
+			}
+			run.unasked[event.ID] = true
 		}
 		p := rules.CorrelationPair{Protocol: e.Protocol, EventPort: e.DependentPort, RelatedPort: e.Port}
 		if downstream {
 			p.EventPort, p.RelatedPort = e.Port, e.DependentPort
+		}
+		at, from := e.Dependent, e.Upstream
+		if downstream {
+			at, from = e.Upstream, e.Dependent
+		}
+		// A person's rule may claim on what is not there (none, !any, a count of
+		// nothing), and an unread list is not that: it waits for the sweep. The
+		// shipped whens are written to claim nothing from an empty list.
+		if run.unread && !shipped && w.ReadsAround() {
+			return false
+		}
+		// Only the sides the when reads are listed: the rest would be built for
+		// nothing, once for every alarm.
+		readsEvent, readsRelated := w.AroundRead()
+		for i, side := range [2]struct {
+			reads bool
+			at    string
+		}{{readsEvent, at}, {readsRelated, from}} {
+			switch {
+			case !side.reads:
+			case run.unread:
+				p.Around[i] = noLists
+			default:
+				p.Around[i] = run.lists.of(w, i, side.at, related.Since)
+			}
+		}
+		asked, once := aroundAsked{w, p.Around}, w.ReadsAroundAlone()
+		if holds, ok := run.answered[asked]; once && ok {
+			return holds
+		}
+		if run.left <= 0 {
+			run.warn(name, errWhensTookTooLong)
+			mark()
+			return false
 		}
 		p.Event, _ = event.Facts.(*rules.CorrelationFacts)
 		p.Related, _ = related.Facts.(*rules.CorrelationFacts)
@@ -285,8 +342,16 @@ func (run *whenRun) bind(r *correlate.Rule, w *rules.CorrelationWhen) {
 				run.unsaved[id] = map[string]bool{}
 			}
 			run.unsaved[id][event.ID] = true
+			mark()
 		case err != nil && !errors.Is(err, rules.ErrValueNotReported) && !errors.Is(err, rules.ErrValueSeveral):
 			run.warn(name, err)
+			mark()
+		}
+		if once && err == nil {
+			if run.answered == nil {
+				run.answered = map[aroundAsked]bool{}
+			}
+			run.answered[asked] = holds
 		}
 		return holds && err == nil
 	}

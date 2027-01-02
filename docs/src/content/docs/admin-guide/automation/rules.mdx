@@ -6,6 +6,7 @@ sidebar:
 ---
 
 import SeededSet from '../../../../components/SeededSet.astro';
+import CorrelationRuleWhen from '../../../../components/CorrelationRuleWhen.astro';
 
 **Catalog, under Actions: Event rules** (with `rule:read`) is where alarms come from when nobody raises
 them by hand, and where what happened is recorded when nobody needs paging. An **event rule** watches
@@ -737,7 +738,8 @@ To write, change or delete a rule, or to switch one on or off, you need `rule:cr
 
 `--event` and `--related-event` each take a list. Any event of one list pairs with any event of the other,
 within the one time limit, connection and type of the rule. The order of a list means nothing. This one
-groups a component that stopped answering, or lost its signal, under either on what gives it its network:
+is for a component that stopped answering or lost its signal. It groups that alarm when what gives the component
+its network has either problem too:
 
 ```bash
 omniglass correlation-rule create --name network-or-signal-lost --label "Network or signal lost" \
@@ -817,14 +819,33 @@ omniglass correlation-rule create --name battery-ran-out --label "Battery ran ou
 ```
 
 A camera last read at 80% stands alone and people are told. One last read at 4% is grouped under the outlet.
-The shipped `upstream-power-lost` does not ask about batteries. Switch it off, or it still groups both. Alarms
+The shipped `upstream-power-lost` and `upstream-down` do not check whether this camera's battery is empty. They
+only leave battery devices out of what the outlet powers. Switch them off, or they still group both cameras. Alarms
 behind a dead switch, or on a host that is down, have shipped rules of their own and are still grouped.
 
 `when` only narrows. The other fields pick the two alarms, and `when` can then say no. It reads the two
 events and the connection between them. The [table of expressions](/concepts/rules/expressions/) lists each
 field, under `correlation`.
 
-- **The values are those from when each alarm opened.** They are saved then, and a later reading changes nothing.
+- **A rule can read what is connected to a component.** `event` and `related_event` each have a `component`,
+  and under it `upstream`, what the component depends on, and `downstream`, what depends on it. Under each you name what the connection
+  carries: a protocol of the [connection catalog](/concepts/fleet/core-entities/#connections-and-hosts-what-a-component-needs), such as `network` or `poe`, or
+  `power` for `ac_power` and `poe` together. So `related_event.component.downstream.poe` is what a switch powers over PoE. Each is a list with one
+  entry for each connection, so a component on two power cords is listed twice under what it depends on. An entry
+  has `down`, `answers`, `has["<key>"]` (it reports that key), and `upstream` and `downstream` of its own. Two
+  steps is the most. A third step, or a name that is spelt wrong, is refused when you save the rule.
+- **The shipped power rules are written this way.** `upstream-power-lost` is:
+
+  <CorrelationRuleWhen name="upstream-power-lost" />
+
+  It takes what runs on the cause's power alone. If all of that stopped answering, and something else on the
+  cause's switch still answers, power was lost. Copy it and change it to write your own. Of two rules that fit
+  one alarm, the one whose `when` reads more is named, and a rule of your own wins a tie with a shipped one. Your
+  rule is checked a few seconds after the alarm opens.
+- **Say `any()` before `all()`.** `all()` of an empty list is true, so a component that powers nothing would
+  pass `all(fed, .down)`. Write `any(fed, .down) && all(fed, .down)`. In the same way,
+  `none(related_event.component.upstream.network, .answers)` is true before anything has been checked.
+- **The values are those from when each alarm opened.** They are saved then, and a later reading changes nothing. What `upstream` and `downstream` show is the exception.
 - **A value from several parts must name one.** A receiver with two battery packs reports two charges. Put the
   pack's name after the key: `value["battery-charge"]["1"]`.
 - **When in doubt, no link.** If a value is missing or the expression fails, the rule does not fit. The alarm
@@ -850,7 +871,9 @@ were at the time. You see only what you may read, and a preview never hints that
 **The first rule to read a value previews as grouping nothing.** A value is saved as an alarm opens, and only once
 a rule that is on reads it. The alarms from before have no battery charge saved, so the rule cannot check them.
 `not_saved` in the answer says how many those are. Switch the rule on for new alarms and let some open. From then
-on, a preview can check those.
+on, a preview can check those. A rule that reads `upstream` or `downstream` counts every cleared alarm as
+`not_saved` for good: those lists are read only while an alarm is open, so only the open ones are checked
+([ADR-4578](/developer/architecture/decisions/adr-4578/)).
 
 To see the most the rule could group before you switch it on, preview it without its `when`. `when` only narrows,
 so the rule never groups more than this:
@@ -911,6 +934,9 @@ An event rule's page lists the correlation rules that name the value it reads.
 
 - **Power groups by AC power only for now.** A rule over **Power** lists PoE too, but does not group anything by it. A device a switch powers is matched over its network link. Tracked in [#4613](https://github.com/hyperscaleav/omniglass/issues/4613).
 - **A preview does not list the links a `related_to` rule would make.** Switch the rule on to see them. Tracked in [#4579](https://github.com/hyperscaleav/omniglass/issues/4579).
+- **A key counts as reported after its endpoint is gone.** `has["<key>"]` looks at every reading the component ever
+  had, so a component that no longer reports a battery is still treated as having one. Tracked in
+  [#4621](https://github.com/hyperscaleav/omniglass/issues/4621).
 - **A correlation rule's preview lists component alarms only.** A system's own alarm follows the alarms of its members, so it can move too, and the preview does not list it. Tracked in [#4480](https://github.com/hyperscaleav/omniglass/issues/4480).
 - **A preview cannot see a host link that was removed.** Host links keep no history, so an alarm that cleared before the link went may read as standing alone. The preview says when a rule uses them. Tracked in [#3635](https://github.com/hyperscaleav/omniglass/issues/3635).
 - **Trend rules are written outside the console.** The console drawer does not edit a sample window, so a trend rule is written from the CLI or the API. Tracked in [#2315](https://github.com/hyperscaleav/omniglass/issues/2315).

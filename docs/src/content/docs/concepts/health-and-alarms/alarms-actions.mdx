@@ -287,6 +287,10 @@ On a component, an alarm whose time had already run out when the relationship en
 **Taking components out of a system** does the same to its calculated values: when the components that gave a
 value leave their slots or are deleted, and none left ever gave it, the alarms on that value clear with
 `link_ended` ([losing its components](/concepts/rules/calculations/)).
+**A value set by hand stays** when an endpoint is deleted, a driver stops reading the property or a table row
+ends, so an alarm it trips stays open. When you then clear it and nothing is left, an event alarm on the
+property closes with no `cleared_reason`, and an alarm on a value worked out from it, or a system's, closes as
+`link_ended` ([what makes a rule run again](/concepts/rules/#what-makes-a-rule-run-again)).
 
 **A hand clear leaves the firing.** Firing is the firing row, not the alarm, so the next alarm opens only
 on the next new transition, the same manual close a Zabbix trigger allows
@@ -821,7 +825,7 @@ display behind a dead switch is still a worn lamp. An alarm raised by hand stand
 rule says what it is about.
 
 - **The root is the nearest upstream that a rule fits.** The shipped `upstream-power-lost`,
-  `upstream-network-lost`, `host-down` and `source-down` ask for one that stopped answering: its alarm must be
+  `upstream-down`, `upstream-network-lost`, `host-down` and `source-down` ask for one that stopped answering: its alarm must be
   at a [severity level](#severity-a-catalog-of-named-levels) that takes its component out, and its rule must
   read `endpoint-reachable`. So with the shipped rules a switch that runs hot explains
   nothing behind it, however severe its alarm. A rule of your own names its own related event and effect.
@@ -832,6 +836,28 @@ rule says what it is about.
   own root on, so when a PDU takes down a switch and the switch takes down a display, both alarms name
   the PDU's. A shipped rule speaks of the shipped keys: an alarm on a key of your own with the same name is
   not one it covers.
+- **Power or network is said only when other components show it.** A PDU that lost power and a PDU that lost its
+  network look the same from the server: it stops answering. So does the display it powers
+  ([ADR-4578](/developer/architecture/decisions/adr-4578/)). The display's alarm is grouped under the PDU's, and
+  the rule it names says how much is known:
+
+  | What the other components show | The rule named |
+  | --- | --- |
+  | Everything the PDU powers stopped answering, and another component on the PDU's switch still answers | `upstream-power-lost` |
+  | Nothing says more | `upstream-down` |
+  | Something the PDU powers has answered all along | none: the PDU is not the cause, so the display's alarm stands alone and people are told |
+  | The switch is down | `upstream-network-lost`, on the alarms under the switch |
+
+  "What it powers" leaves out a component with a second power feed, or one that reports a battery charge, since
+  it keeps running without the PDU. A component counts as stopped or answering only when it was checked after
+  the PDU's alarm opened. One that nobody monitors proves nothing. While an alarm is within its rule's time limit
+  and the PDU's alarm is open, the other components are looked at again every few seconds. The reason only gets
+  sharper, and nobody is told again.
+
+  Two cases read more than they show. A PDU that powers one component, with a peer still answering, reads that
+  one component's own failure as lost power if the PDU's network port goes dark at the same time. A PDU that
+  powers its own switch, where only the switch dies, groups the alarms under the PDU as `upstream-down` unless
+  something else the PDU powers still answers.
 - **A port speaks for what is plugged into it.** On a network link that names a port, an open alarm on
   the switch about that port explains the component plugged into it, and not what is on the other ports. There is
   one exception: what is plugged into it may be why the others went dark. A power strip on port 9 that feeds the
@@ -903,16 +929,19 @@ rule says what it is about.
   behind the switch all go down in one round, the switch's alarm and the display's both name the
   PDU's, as they would had they opened one after another. An alarm that clears in the same round
   roots nothing. The open alarms a new outage takes in are moved under it in one write for the
-  round, however many there are. Where the connections loop (a switch powered by a PDU whose
-  management port is on that switch), the alarm that opened first stays the root: a new outage
-  never takes in an alarm that its own root leads back to, so two alarms never name each other. In such a
-  loop, which alarm opened first can also decide what a dark port is under.
+  round, however many there are. A switch powered by a PDU whose management port is on that switch
+  is not a loop for this: a component is never put down to lost network on one it powers, so the PDU is the root
+  whichever opens first, while a power rule fits the switch
+  ([ADR-4578](/developer/architecture/decisions/adr-4578/)). Where the connections do loop, the alarm that opened
+  first stays the root: a new outage never takes in an alarm that its own root leads back to, so two alarms never
+  name each other. In such a loop, which alarm opened first can also decide what a dark port is under.
 - **An open alarm goes by the rules it opened under.** Switching a rule on or off, changing it or deleting it is for the
   alarms that open after that. One that is already open stays as it is, also when it is checked again. A person
   can choose to include the open ones once a preview has shown what would happen to them
   ([see what a change would do](/admin-guide/automation/rules/#see-what-a-change-would-do),
   [ADR-4197](/developer/architecture/decisions/adr-4197/)). The values a `when` reads are saved as the alarm
-  opens, so a check a day later gives the same answer. An alarm that opened before any rule read a value has
+  opens, so a check a day later gives the same answer. What `upstream` and `downstream` show is the exception: it
+  is read as the rule is checked ([ADR-4578](/developer/architecture/decisions/adr-4578/)). An alarm that opened before any rule read a value has
   none saved: a rule that reads one does not fit it. Nor does it fit an alarm whose first check failed.
 - **A rule of your own has no cap.** It groups every alarm it fits, as a shipped one does. A rule that is too
   wide can hide a real fault, so [preview it first](/admin-guide/automation/rules/#when-a-rule-groups-too-much).
@@ -951,7 +980,9 @@ rule says what it is about.
 - **An alarm says how it was linked.** Every alarm read carries `cause`: the alarm that caused it
   directly, the rule that linked the two, the `pair` of the rule's events that matched, and the relationship from its own component (what the
   connection carries and the port it comes from). A reader who may not open the cause's component sees its name
-  and label, and not the rule. The console shows the rule and the pair on the alarm, under **Grouped by**. `GET /components/{name}/alarms/{id}:correlation` answers
+  and label, and not the rule. Nor is the rule told to a reader who may not open a component one or two
+  connections away, of any kind, from any component between the alarm's and its cause's, whatever rules are on
+  now ([ADR-4578](/developer/architecture/decisions/adr-4578/)). The console shows the rule and the pair on the alarm, under **Grouped by**. `GET /components/{name}/alarms/{id}:correlation` answers
   why an alarm is grouped. For one that stands alone it names each rule and the first thing that did not fit:
   the rule is `off`, it is `newer` than the alarm, the alarm is about another `event`, no such `relationship` is there, no
   `related_event` is open, its `alarm_effect` is too mild, it is not itself `caused` by something else, it is not the `same_port`, the `time_limit` has

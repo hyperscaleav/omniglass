@@ -391,8 +391,8 @@ func TestARemovedCableClosesAnAlarmWhoseRuleNoLongerTrips(t *testing.T) {
 	}
 }
 
-// A calculated value still stands under a value a person declared on top of it,
-// so a cable still runs the rule that reads it (#4411).
+// A cable still runs the rule that reads a calculated value a person declared a
+// value on top of (#4411), and the rule reads the declared one (#4549).
 func TestAPortRuleReadsACalculatedValueUnderADeclaredOne(t *testing.T) {
 	t.Parallel()
 	r := &busyRig{connRig: newConnRig(t, "sw", "tv")}
@@ -406,10 +406,10 @@ func TestAPortRuleReadsACalculatedValueUnderADeclaredOne(t *testing.T) {
 		`insert into component_calc_rule (name, label, description, reduce, output_lane, output_property_type_id)
 			select 'derived-link', 'Derived link', '', '{}', 'property', id from property_type where name = 'link-state'`,
 		`insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source, source_rule, source_rule_version)
-			select now() - interval '1 minute', 'component', c.id, t.id, '', '"down"', 'calculated', 'calc', 'derived-link', 1 from component c, property_type t
+			select now() - interval '1 minute', 'component', c.id, t.id, '', '"up"', 'calculated', 'calc', 'derived-link', 1 from component c, property_type t
 			where c.name = 'sw' and t.name = 'link-state'`,
 		`insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
-			select now(), 'component', c.id, t.id, '', '"up"', 'declared', 'operator' from component c, property_type t
+			select now(), 'component', c.id, t.id, '', '"down"', 'declared', 'operator' from component c, property_type t
 			where c.name = 'sw' and t.name = 'link-state'`,
 	} {
 		if _, err := r.conn.Exec(r.ctx, q); err != nil {

@@ -332,7 +332,15 @@ func bindingsAt(t reflect.Type, prefix string) []Binding {
 			name = f.Name
 		}
 		if f.Type.Kind() == reflect.Struct {
-			out = append(out, bindingsAt(f.Type, prefix+name+".")...)
+			t := f.Type
+			// Fields tagged alike differ in name alone: the first stands for
+			// them all, under the word the tag gives.
+			if word := f.Tag.Get("alike"); word != "" && t.NumField() > 0 {
+				first := t.Field(0)
+				first.Tag = reflect.StructTag(fmt.Sprintf(`expr:"<%s>" doc:%q`, word, f.Tag.Get("each")))
+				t = reflect.StructOf([]reflect.StructField{first})
+			}
+			out = append(out, bindingsAt(t, prefix+name+".")...)
 			continue
 		}
 		// A list of records: the list itself, then each record's fields by

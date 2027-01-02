@@ -586,10 +586,9 @@ func TestAMoveAndABatchTakeTheMarksBeforeTheHealthLock(t *testing.T) {
 	}
 }
 
-// The backstop evaluates the newest sample a landing could have marked, never
-// an operator's declared value (#3249): a declared row newer than the observed
-// sample its mark names is not the reading, as it never was at ingest.
-func TestTheBackstopEvaluatesTheObservedValueNotADeclaredOne(t *testing.T) {
+// The backstop evaluates the value set by hand over the observed sample its mark
+// names (#4549), as every read of the series does.
+func TestTheBackstopEvaluatesTheHandSetValueOverTheObservedOne(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
 	ctx := context.Background()
@@ -620,7 +619,7 @@ func TestTheBackstopEvaluatesTheObservedValueNotADeclaredOne(t *testing.T) {
 	if err := gw.EventTick(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if n := openAlarms(t, f, "bar-1"); n != 1 {
-		t.Fatalf("the backstop left %d alarms on an observed down, want the rule's one", n)
+	if n := openAlarms(t, f, "bar-1"); n != 0 {
+		t.Fatalf("the backstop left %d alarms on an observed down set to up by hand, want none", n)
 	}
 }

@@ -169,6 +169,13 @@ func (p *PG) SetProperty(ctx context.Context, actorID, ownerKind, ownerID, prope
 		// explicit null set would silently read back as unset.
 		return nil, fmt.Errorf("storage: set property value %s/%s: a declared value requires a value", ownerID, propertyName)
 	}
+	return retryDeadlock(ctx, func() (*Property, error) {
+		return p.setPropertyOnce(ctx, actorID, ownerKind, ownerID, propertyName, instance, value, read, action)
+	})
+}
+
+// setPropertyOnce is one attempt at SetProperty.
+func (p *PG) setPropertyOnce(ctx context.Context, actorID, ownerKind, ownerID, propertyName, instance string, value json.RawMessage, read, action scope.Set) (*Property, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin set property value: %w", err)
@@ -258,6 +265,14 @@ func (p *PG) setPropertyTx(ctx context.Context, tx pgx.Tx, actorID, ownerKind, o
 		auditProperty(ownerKind, ownerID, propertyName, instance, pv.Value)); err != nil {
 		return nil, err
 	}
+	if change, read := handChange(ownerKind, arc, propertyName, instance); read {
+		if err := noteHandSet(ctx, tx, arc, pv.PropertyTypeID); err != nil {
+			return nil, err
+		}
+		if err := p.rerunRules(ctx, tx, change); err != nil {
+			return nil, err
+		}
+	}
 	return pv, nil
 }
 
@@ -330,6 +345,14 @@ func (p *PG) ClearProperty(ctx context.Context, actorID, ownerKind, ownerID, pro
 	if err != nil {
 		return err
 	}
+	_, err = retryDeadlock(ctx, func() (struct{}, error) {
+		return struct{}{}, p.clearPropertyOnce(ctx, actorID, col, ownerKind, ownerID, propertyName, instance, read, action)
+	})
+	return err
+}
+
+// clearPropertyOnce is one attempt at ClearProperty.
+func (p *PG) clearPropertyOnce(ctx context.Context, actorID, col, ownerKind, ownerID, propertyName, instance string, read, action scope.Set) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin clear property value: %w", err)
@@ -368,9 +391,9 @@ func (p *PG) ClearProperty(ctx context.Context, actorID, ownerKind, ownerID, pro
 		select $1, $2, (select id from property_type_in_effect() property_type where name = $3), $4, '`+declaredProvenance+`', 'null'::jsonb
 		from cur
 		where cur.value is not null
-		returning id::text`, col, col)
-	var tombstoneID string
-	if err := tx.QueryRow(ctx, sql, ownerKind, arc, propertyName, instance).Scan(&tombstoneID); err != nil {
+		returning id::text, property_type_id::text`, col, col)
+	var tombstoneID, typeID string
+	if err := tx.QueryRow(ctx, sql, ownerKind, arc, propertyName, instance).Scan(&tombstoneID, &typeID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrPropertyNotFound
 		}
@@ -380,8 +403,20 @@ func (p *PG) ClearProperty(ctx context.Context, actorID, ownerKind, ownerID, pro
 		auditProperty(ownerKind, ownerID, propertyName, instance, prior), nil); err != nil {
 		return err
 	}
+	change, ruled := handChange(ownerKind, arc, propertyName, instance)
+	if ruled {
+		if err := noteHandCleared(ctx, tx, ownerKind, arc, typeID); err != nil {
+			return err
+		}
+		if err := p.rerunRules(ctx, tx, change); err != nil {
+			return err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit clear property value: %w", err)
+	}
+	if ruled {
+		p.settleHandCleared(ctx, arc, typeID)
 	}
 	return nil
 }

@@ -32,6 +32,9 @@ const (
 	changedValues
 	// changedPorts: a component gained or lost something connected to a port.
 	changedPorts
+	// changedByHand: a person set or cleared a property on a component or
+	// system. Only the rules that read that key are evaluated.
+	changedByHand
 	// changedRows: a component's table rows ended, and with them what only
 	// they gave, or rows that had ended came back. An event rule on the row itself lets go apart
 	// (releaseEndedInstances).
@@ -48,6 +51,8 @@ type dataChange struct {
 	// lost is the ports that lost a network link, what an alarm's cause may have
 	// gone with.
 	lost []string
+	// property is the key set or cleared by hand.
+	property string
 	// types are the ids of the metric and property types that lost a value, or got it back.
 	types []string
 }
@@ -64,6 +69,7 @@ var reruns = map[changeKind][]rerunStep{
 	changedStaffing: {rerunSystemCalcs},
 	changedValues:   {rerunComponentCalcs, rerunSystemCalcs, rerunSystemRulesOfValues, rerunEventRules},
 	changedPorts:    {rerunPortRules},
+	changedByHand:   {holdHandRules, rerunHandCalcs, rerunHandSystems, rerunHandEvents},
 	changedRows:     {rerunRowSystemRules, rerunRowCalcs},
 }
 
