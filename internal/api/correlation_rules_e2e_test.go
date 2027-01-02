@@ -106,8 +106,8 @@ func TestCorrelationRulesOverHTTP(t *testing.T) {
 	f := newDependencyE2E(t)
 	viewer := userWithGrants(t, f.ctx, f.dsn, "viewer-1", []grant{{role: "viewer", scopeKind: "all"}})
 	body := func(change map[string]any) map[string]any {
-		b := map[string]any{"name": "not-a-shipped-rule", "event": map[string]any{"sample_key": "signal-state"},
-			"related_event": map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"},
+		b := map[string]any{"name": "not-a-shipped-rule", "event": []any{map[string]any{"sample_key": "signal-state"}},
+			"related_event": []any{map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"}},
 			"relationship":  map[string]any{"side": "upstream", "protocols": []string{"network"}}, "time_limit": "10m", "type": "caused_by"}
 		maps.Copy(b, change)
 		return b
@@ -117,18 +117,22 @@ func TestCorrelationRulesOverHTTP(t *testing.T) {
 		change map[string]any
 		says   string
 	}{
-		"when":            {map[string]any{"when": "related.up"}, "when: "},
-		"a port unnamed":  {map[string]any{"when": `related_event.value["link-state"] == "down"`}, "name one"},
-		"on at once":      {map[string]any{"enabled": true}, "a new rule starts off"},
-		"event_type":      {map[string]any{"event": map[string]any{"event_type": "rule-fired"}}, "Use type related_to"},
-		"caused":          {map[string]any{"related_event": map[string]any{"sample_key": "endpoint-reachable", "caused": true}}, "caused is read with side downstream alone"},
-		"downstream":      {map[string]any{"relationship": map[string]any{"side": "downstream", "protocols": []string{"network"}, "same_port": true}}, "side downstream needs caused true"},
-		"same system":     {map[string]any{"relationship": map[string]any{"side": "same_system"}}, "related_to"},
-		"another type":    {map[string]any{"type": "prevents"}, `type: \"prevents\" is not a type`},
-		"the old cause":   {map[string]any{"cause": true}, `"location":"body.cause"`},
-		"an old protocol": {map[string]any{"relationship": map[string]any{"side": "upstream", "protocols": []string{"path"}}}, "is not one a connection carries"},
-		"a bad limit":     {map[string]any{"time_limit": "soon"}, "is not a duration"},
-		"an unknown key":  {map[string]any{"explains": []string{"x"}}, "unexpected property"},
+		"when":             {map[string]any{"when": "related.up"}, "when: "},
+		"a port unnamed":   {map[string]any{"when": `related_event.value["link-state"] == "down"`}, "name one"},
+		"on at once":       {map[string]any{"enabled": true}, "a new rule starts off"},
+		"event_type":       {map[string]any{"event": []any{map[string]any{"event_type": "rule-fired"}}}, "Use type related_to"},
+		"caused":           {map[string]any{"related_event": []any{map[string]any{"sample_key": "endpoint-reachable", "caused": true}}}, "caused is read with side downstream alone"},
+		"downstream":       {map[string]any{"relationship": map[string]any{"side": "downstream", "protocols": []string{"network"}}}, "related_event 1: side downstream needs caused true"},
+		"an empty side":    {map[string]any{"event": []any{}}, `"location":"body.event"`},
+		"an old shape":     {map[string]any{"event": map[string]any{"sample_key": "signal-state"}}, `"location":"body.event"`},
+		"an old same_port": {map[string]any{"relationship": map[string]any{"side": "upstream", "protocols": []string{"network"}, "same_port": true}}, `"location":"body.relationship.same_port"`},
+		"listed twice":     {map[string]any{"event": []any{map[string]any{"sample_key": "signal-state"}, map[string]any{"sample_key": "signal-state"}}}, "event 2: the same event as event 1"},
+		"same system":      {map[string]any{"relationship": map[string]any{"side": "same_system"}}, "related_to"},
+		"another type":     {map[string]any{"type": "prevents"}, `type: \"prevents\" is not a type`},
+		"the old cause":    {map[string]any{"cause": true}, `"location":"body.cause"`},
+		"an old protocol":  {map[string]any{"relationship": map[string]any{"side": "upstream", "protocols": []string{"path"}}}, "is not one a connection carries"},
+		"a bad limit":      {map[string]any{"time_limit": "soon"}, "is not a duration"},
+		"an unknown key":   {map[string]any{"explains": []string{"x"}}, "unexpected property"},
 	} {
 		if raw := f.c.do(f.owner, http.MethodPost, rules, body(c.change), http.StatusUnprocessableEntity); !strings.Contains(string(raw), c.says) {
 			t.Errorf("%s: %s, want it to say %q", name, raw, c.says)
@@ -163,18 +167,20 @@ func TestCorrelationRulesOverHTTP(t *testing.T) {
 	f.c.do(f.owner, http.MethodDelete, rules+"/builtin/upstream-power-lost", nil, http.StatusConflict)
 	f.c.do(f.owner, http.MethodGet, rules+"/builtin/no-such-rule", nil, http.StatusNotFound)
 	var port struct {
-		Related struct {
+		Event []struct {
+			SamePort bool `json:"same_port"`
+		} `json:"event"`
+		Related []struct {
 			Caused bool `json:"caused"`
 		} `json:"related_event"`
 		Relationship struct {
-			Side     string `json:"side"`
-			SamePort bool   `json:"same_port"`
+			Side string `json:"side"`
 		} `json:"relationship"`
 	}
 	if err := json.Unmarshal(f.c.do(viewer, http.MethodGet, rules+"/builtin/connected-component-down", nil, http.StatusOK), &port); err != nil {
 		t.Fatal(err)
 	}
-	if !port.Related.Caused || port.Relationship.Side != "downstream" || !port.Relationship.SamePort {
+	if len(port.Related) != 1 || !port.Related[0].Caused || port.Relationship.Side != "downstream" || len(port.Event) != 1 || !port.Event[0].SamePort {
 		t.Errorf("connected-component-down = %+v, want caused, downstream, the same port", port)
 	}
 	var list struct {
@@ -243,7 +249,7 @@ func TestACorrelationRuleIsPreviewedAndThenApplied(t *testing.T) {
 	}
 	f.stopAnswering("pdu-1", "pdu unreachable")
 	child := f.stopAnswering("codec-1", "codec unreachable")
-	rule := map[string]any{"event": map[string]any{"sample_key": "endpoint-reachable"}, "related_event": map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"},
+	rule := map[string]any{"event": []any{map[string]any{"sample_key": "endpoint-reachable"}}, "related_event": []any{map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"}},
 		"relationship": map[string]any{"side": "upstream", "protocols": []string{"ac_power"}}, "time_limit": "10m", "type": "caused_by"}
 	if p, raw := preview(f.owner, rule); p.OpenAlarms.Grouped != 1 || p.OpenAlarms.Alarms[0].AlarmID != child || p.OpenAlarms.Alarms[0].To == nil || p.OpenAlarms.Alarms[0].To.Component != "pdu-1" || !p.Enabled || p.EnabledNow {
 		t.Errorf("a new rule's preview says %s, want the codec grouped under pdu-1", raw)
@@ -292,8 +298,8 @@ func TestAKeyACorrelationRuleReadsIsAConflictToDelete(t *testing.T) {
 	f := newDependencyE2E(t)
 	f.c.do(f.owner, http.MethodPost, "/property-types", map[string]any{"name": "own-key", "label": "Own key", "data_type": "string"}, http.StatusCreated)
 	f.c.do(f.owner, http.MethodPost, "/metric-types", map[string]any{"name": "own-metric", "label": "Own metric", "data_type": "float"}, http.StatusCreated)
-	f.c.do(f.owner, http.MethodPost, "/correlation-rules", map[string]any{"name": "reads-both", "event": map[string]any{"sample_key": "endpoint-reachable"},
-		"related_event": map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"}, "relationship": map[string]any{"side": "upstream", "protocols": []string{"ac_power"}},
+	f.c.do(f.owner, http.MethodPost, "/correlation-rules", map[string]any{"name": "reads-both", "event": []any{map[string]any{"sample_key": "endpoint-reachable"}},
+		"related_event": []any{map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"}}, "relationship": map[string]any{"side": "upstream", "protocols": []string{"ac_power"}},
 		"time_limit": "10m", "type": "caused_by", "when": `event.has["own-key"] && event.value["own-metric"] > 1`}, http.StatusCreated)
 	f.c.do(f.owner, http.MethodPatch, "/correlation-rules/local/reads-both", map[string]any{"enabled": true}, http.StatusOK)
 	for _, path := range []string{"/property-types/local/own-key", "/metric-types/local/own-metric"} {

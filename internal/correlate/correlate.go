@@ -36,9 +36,12 @@ type Edge struct {
 // Protocol and Port the relationship its component is on: the component at the
 // other end, what the relationship carries and the port there. Via is the
 // cause's own component, or one with no alarm the walk passed on its way to it.
+// Event and Related are the pair of values the rule linked by: the alarm's own,
+// and the one the rule looked for at the other end of the first relationship.
 // The zero value is an alarm that stands alone.
 type Cause struct {
 	Alarm, Rule, Via, Protocol, Port string
+	Event, Related                   string
 }
 
 // Rooting is where an alarm stands: the root it names, "" for none, and its
@@ -182,7 +185,8 @@ func newGraph(rules []Rule, edges []Edge, alarms []Alarm) *graph {
 	// component with no alarm the walk keeps the one pick would: the rule whose
 	// when reads more, then a person's own, then by name.
 	slices.SortFunc(g.rules, func(a, b Rule) int {
-		return cmp.Or(cmp.Compare(b.Checks, a.Checks), compareOwnFirst(a.Shipped, b.Shipped), cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID), cmp.Compare(a.Since, b.Since))
+		return cmp.Or(cmp.Compare(b.Checks, a.Checks), compareOwnFirst(a.Shipped, b.Shipped), cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID), cmp.Compare(a.Since, b.Since),
+			cmp.Compare(a.Event, b.Event), cmp.Compare(a.Related, b.Related))
 	})
 	for i, r := range g.rules {
 		g.byEvent[r.Event] = append(g.byEvent[r.Event], i)
@@ -220,7 +224,7 @@ func (g *graph) root(x Alarm) (named, bool) {
 		return named{}, false
 	}
 	o := pick(found)
-	return named{o.alarm.rootID(), o.alarm.rootSince(), Cause{o.alarm.ID, o.first.rule, o.first.via, o.first.edge.Protocol, o.first.edge.Port}}, true
+	return named{o.alarm.rootID(), o.alarm.rootSince(), Cause{o.alarm.ID, o.first.rule, o.first.via, o.first.edge.Protocol, o.first.edge.Port, x.Key, o.first.related}}, true
 }
 
 // state is a component as a walk along the rules passes it: what it would
@@ -230,11 +234,12 @@ func (g *graph) root(x Alarm) (named, bool) {
 // the walk came by no port.
 type state struct{ component, key, port string }
 
-// hop is one step of a walk: the rule (by id), the component it reached and the
-// edge it went along.
+// hop is one step of a walk: the rule (by id), the component it reached, the
+// edge it went along and the value it looked for there.
 type hop struct {
 	rule, via string
 	edge      Edge
+	related   string
 	// What the rule says of itself, for choosing between two that fit.
 	checks  int
 	shipped bool
@@ -260,8 +265,9 @@ type visit struct {
 }
 
 // seen tells a caller asking why what a walk met on its way: at each edge a
-// rule travels, how far the alarms on the other end (via) came. Nil asks nothing.
-type seen func(miss Miss, alarm, via string, e Edge)
+// rule travels, how far the alarms on the other end (via) came, and the value
+// the first step looked for. Nil asks nothing.
+type seen func(miss Miss, alarm, via string, e Edge, related string)
 
 // offered is the alarms x's component's relationships offer as its cause. The
 // walk goes up a level at a time from x, each step a rule: along a protocol the
@@ -341,7 +347,7 @@ func (g *graph) offered(x Alarm, only string, tell seen) []offer {
 					}
 					first := v.first
 					if depth == 0 {
-						first = hop{rule: r.ID, via: e.Upstream, edge: e, checks: r.Checks, shipped: r.Shipped}
+						first = hop{rule: r.ID, via: e.Upstream, edge: e, related: r.Related, checks: r.Checks, shipped: r.Shipped}
 					}
 					asks := v.asks
 					if r.When != nil {
@@ -349,7 +355,7 @@ func (g *graph) offered(x Alarm, only string, tell seen) []offer {
 					}
 					over := r.SamePort
 					if tell != nil {
-						tell(MissRelated, "", e.Upstream, e)
+						tell(MissRelated, "", e.Upstream, e, first.related)
 					}
 					for _, i := range g.byComp[e.Upstream] {
 						a := g.alarms[i]
@@ -374,7 +380,7 @@ func (g *graph) offered(x Alarm, only string, tell seen) []offer {
 							}
 						}
 						if tell != nil {
-							tell(miss, a.ID, e.Upstream, e)
+							tell(miss, a.ID, e.Upstream, e, first.related)
 						}
 					}
 					at := state{component: e.Upstream, key: r.Related}
@@ -447,7 +453,7 @@ func pick(found []offer) offer {
 			cmp.Compare(a.alarm.Instance, b.alarm.Instance), cmp.Compare(a.alarm.EventRule, b.alarm.EventRule), cmp.Compare(a.alarm.ID, b.alarm.ID),
 			cmp.Compare(a.first.edge.Upstream, b.first.edge.Upstream), cmp.Compare(a.first.edge.Protocol, b.first.edge.Protocol),
 			cmp.Compare(a.first.edge.Port, b.first.edge.Port), cmp.Compare(a.first.edge.DependentPort, b.first.edge.DependentPort),
-			cmp.Compare(b.first.checks, a.first.checks), compareOwnFirst(a.first.shipped, b.first.shipped), cmp.Compare(a.first.rule, b.first.rule))
+			cmp.Compare(b.first.checks, a.first.checks), compareOwnFirst(a.first.shipped, b.first.shipped), cmp.Compare(a.first.rule, b.first.rule), cmp.Compare(a.first.related, b.first.related))
 	})
 }
 

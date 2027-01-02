@@ -203,6 +203,12 @@ type AlarmCause struct {
 	ViaLabel       string `json:"via_label"`
 	Protocol       string `json:"protocol"`
 	Port           string `json:"port"`
+	// EventKey and RelatedKey are the pair the rule linked by: what this alarm's
+	// event rule read, and what the rule looked for at the other end of the
+	// relationship. Both are "" for an alarm linked before they were kept whose
+	// rule is gone.
+	EventKey   string `json:"event_key"`
+	RelatedKey string `json:"related_key"`
 }
 
 // Active reports whether the alarm is still raised.
@@ -339,7 +345,8 @@ const alarmCauseSQL = `case when a.cause_component_id is not null then (select j
 		'alarm_id', coalesce(ca.id::text, ''), 'component_id', coalesce(cc.id::text, ''), 'component', coalesce(cc.name, ''), 'component_label', coalesce(cc.label, ''),
 		'rule_id', coalesce(cr.id::text, ''), 'rule', coalesce(cr.name, ''), 'rule_label', coalesce(cr.label, ''),
 		'via_id', coalesce(v.id::text, ''), 'via', coalesce(v.name, ''), 'via_label', coalesce(v.label, ''),
-		'protocol', coalesce(a.cause_protocol, ''), 'port', coalesce(a.cause_port, ''))
+		'protocol', coalesce(a.cause_protocol, ''), 'port', coalesce(a.cause_port, ''),
+		'event_key', coalesce(a.cause_event_key, ''), 'related_key', coalesce(a.cause_related_key, ''))
 	from (select) one left join alarm ca on ca.id = a.cause_alarm_id left join component cc on cc.id = ca.component_id
 	left join correlation_rule cr on cr.id = a.correlation_rule_id left join component v on v.id = a.cause_component_id) end`
 

@@ -74,9 +74,9 @@ func (g *graph) plugged(x Alarm, ri int, tell seen) []offer {
 			continue
 		}
 		if tell != nil {
-			tell(MissRelated, "", e.Dependent, e)
+			tell(MissRelated, "", e.Dependent, e, r.Related)
 		}
-		first := hop{r.ID, e.Dependent, e, r.Checks, r.Shipped}
+		first := hop{rule: r.ID, via: e.Dependent, edge: e, related: r.Related, checks: r.Checks, shipped: r.Shipped}
 		for _, i := range g.byComp[e.Dependent] {
 			a := g.alarms[i]
 			if g.hidden[a.ID] {
@@ -99,7 +99,7 @@ func (g *graph) plugged(x Alarm, ri int, tell seen) []offer {
 				}
 			}
 			if tell != nil {
-				tell(miss, a.ID, e.Dependent, e)
+				tell(miss, a.ID, e.Dependent, e, r.Related)
 			}
 		}
 	}

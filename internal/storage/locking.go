@@ -85,7 +85,8 @@ import (
 //     for it, so nothing waits on it (waitOutEvaluations).
 //   - The last step (lookAgain) takes 5 key share, for the components and then the
 //     systems it looks at, then the rows of record_value_move it is done with,
-//     then 9 and 11.
+//     then 7 where a value is gone (#4547), then 9 and 11. A component delete
+//     takes those rows with it, and waits for this step at 5.
 //
 // Moving the stored values (SettleRecordValues) takes the rows of
 // record_value_move it works on, by id, then the block fold lock, then the rows

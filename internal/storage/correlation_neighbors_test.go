@@ -1,0 +1,350 @@
+package storage_test
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/connection"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+)
+
+// What other components show, read live (#4578, ADR-4578): the reason an alarm
+// is grouped by gets sharper as they are read, nobody is told again, and one that
+// is shown not to be caused comes apart and is told.
+
+// rack is a switch with a PDU and another component on it, and a display and a
+// camera the PDU powers. Every one of them was read as answering an hour ago.
+func newRack(t *testing.T) *causeRig {
+	t.Helper()
+	r := newCauseRig(t)
+	for _, name := range []string{"core-1", "pdu-1", "peer-1", "tv-1", "cam-1"} {
+		c, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: name}, r.all, r.all, r.all, r.all, r.all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.comps[name] = c.ID
+		// A probe's readings are live only while their endpoint is there.
+		if _, err := r.gw.CreateEndpoint(r.ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &name, Params: []byte(`{"target":"127.0.0.1:1"}`)}, r.all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bindOfficialRules(t, r.gw, "generic-device")
+	for _, e := range []struct{ dep, up, kind, port string }{
+		{"pdu-1", "core-1", connection.KindNetworkLink, "p1"},
+		{"peer-1", "core-1", connection.KindNetworkLink, "p2"},
+		{"tv-1", "pdu-1", connection.KindPowerCord, "1"},
+		{"cam-1", "pdu-1", connection.KindPowerCord, "2"},
+	} {
+		if _, err := storagetest.Connect(r.ctx, r.gw, "", e.dep, storagetest.Link{Upstream: e.up, Kind: e.kind, Port: e.port}, r.all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"core-1", "pdu-1", "peer-1", "tv-1", "cam-1"} {
+		r.answered(t, name, "up", time.Now().Add(-time.Hour))
+	}
+	return r
+}
+
+// answered lands one reading of comp's probe taken at ts, as its poll does: a
+// value that holds is kept as one change and stamped as checked again.
+func (r *causeRig) answered(t *testing.T, comp, value string, ts time.Time) {
+	t.Helper()
+	w := storage.OutpostWriter(comp, "tcp")
+	res, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: comp + value + ts.String(), Writer: w, Groups: []storage.IngestGroup{{TaskID: "poll", Writer: w,
+		Properties: []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: comp, Key: "endpoint-reachable", Instance: "tcp", Value: value, TS: ts.UTC()}}}}})
+	if err != nil || !res.Landed || len(res.Refused) > 0 {
+		t.Fatalf("land %s %s: %+v, %v", comp, value, res, err)
+	}
+}
+
+// stops has comp stop answering, noticed ago, and returns its alarm.
+func (r *causeRig) stops(t *testing.T, comp string, ago time.Duration) *storage.Alarm {
+	t.Helper()
+	err := storage.ExportBindRule(r.ctx, r.gw, "reachability-lost", storage.EventRuleBindingSpec{Component: comp,
+		Overrides: storage.EventRuleOverrides{FireSustain: new(time.Duration(0))}})
+	if err != nil && !errors.Is(err, storage.ErrEventRuleBindingExists) {
+		t.Fatal(err)
+	}
+	r.answered(t, comp, "down", time.Now().Add(-ago))
+	r.sweep(t)
+	return r.raisedBy(t, comp, "reachability-lost")
+}
+
+// reason is the rule a is grouped by and the component of its root, "" for one
+// that stands alone.
+func (r *causeRig) reason(t *testing.T, a *storage.Alarm) string {
+	t.Helper()
+	got := r.alarm(t, a.ComponentName, a.ID)
+	if !got.Caused() || got.Cause == nil {
+		return ""
+	}
+	return got.RootComponentName + " " + got.Cause.RuleName
+}
+
+func TestAReasonSharpensAsOtherComponentsAreRead(t *testing.T) {
+	t.Parallel()
+	r := newRack(t)
+	tv := r.stops(t, "tv-1", 30*time.Second)
+	r.stops(t, "pdu-1", 30*time.Second)
+	// The camera and the peer have not been read since.
+	if got := r.reason(t, tv); got != "pdu-1 upstream-down" {
+		t.Fatalf("as it opened: %q, want pdu-1 upstream-down", got)
+	}
+	cam := r.stops(t, "cam-1", 20*time.Second)
+	r.answered(t, "peer-1", "up", time.Now())
+	// Each is read again by its next poll.
+	r.answered(t, "tv-1", "down", time.Now())
+	r.answered(t, "cam-1", "down", time.Now())
+	r.sweep(t)
+	for name, a := range map[string]*storage.Alarm{"tv-1": tv, "cam-1": cam} {
+		if got := r.reason(t, a); got != "pdu-1 upstream-power-lost" {
+			t.Errorf("%s: %q, want pdu-1 upstream-power-lost", name, got)
+		}
+	}
+	told := r.sent(t)
+	if told[tv.ID] != 0 || told[cam.ID] != 0 {
+		t.Errorf("the display was told %d times and the camera %d, want nobody told of either", told[tv.ID], told[cam.ID])
+	}
+	// Power returns. The camera answers first, and the reason stays as it was.
+	r.answered(t, "cam-1", "up", time.Now())
+	r.sweep(t)
+	if got := r.reason(t, tv); got != "pdu-1 upstream-power-lost" {
+		t.Errorf("as power returns: %q, want the reason kept", got)
+	}
+}
+
+func TestOneStillAnsweringShowsThePDUIsNotTheCause(t *testing.T) {
+	t.Parallel()
+	r := newRack(t)
+	pdu := r.stops(t, "pdu-1", 30*time.Second)
+	tv := r.stops(t, "tv-1", 30*time.Second)
+	if got := r.reason(t, tv); got != "pdu-1 upstream-down" {
+		t.Fatalf("as it opened: %q, want pdu-1 upstream-down", got)
+	}
+	r.answered(t, "cam-1", "up", time.Now())
+	r.sweep(t)
+	r.sweep(t)
+	if got := r.reason(t, tv); got != "" {
+		t.Errorf("the display is under %q, want it to stand alone: the camera on the same PDU answers", got)
+	}
+	told := r.sent(t)
+	if told[tv.ID] == 0 || told[tv.ID] != told[pdu.ID] {
+		t.Errorf("the display was told %d times and the PDU %d, want each told alike", told[tv.ID], told[pdu.ID])
+	}
+}
+
+// The PDU lost its network and its switch with it: no reason says power.
+func TestNothingSaysPowerWhenTheSwitchDies(t *testing.T) {
+	t.Parallel()
+	r := newRack(t)
+	core := r.stops(t, "core-1", 40*time.Second)
+	var all []*storage.Alarm
+	for _, name := range []string{"pdu-1", "peer-1", "tv-1", "cam-1"} {
+		all = append(all, r.stops(t, name, 30*time.Second))
+	}
+	r.sweep(t)
+	for _, a := range all {
+		want := "core-1 upstream-network-lost"
+		if a.ComponentName == "tv-1" || a.ComponentName == "cam-1" {
+			want = "core-1 upstream-down"
+		}
+		if got := r.reason(t, a); got != want {
+			t.Errorf("%s: %q, want %q", a.ComponentName, got, want)
+		}
+	}
+	if got := r.reason(t, core); got != "" {
+		t.Errorf("the switch is under %q", got)
+	}
+}
+
+// A person's rule reads the same lists the shipped ones do. The preview says
+// what switching it on would do to the alarms open now, and switched on for the
+// alarms that open after, it is the one named.
+func TestAPersonsOwnRuleReadsWhatOtherComponentsShow(t *testing.T) {
+	t.Parallel()
+	r := newRack(t)
+	r.enable(t, "upstream-power-lost", false)
+	own := storage.CorrelationRuleSpec{Name: "own-power-lost", Label: "Own power lost",
+		Event:        []storage.CorrelationEvent{reachEvent()},
+		Related:      []storage.CorrelationRelated{{CorrelationEvent: reachEvent(), AlarmEffect: "outage"}},
+		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"ac_power"}},
+		TimeLimit:    10 * time.Minute, Type: "caused_by",
+		When: `any(related_event.component.downstream.power, .down) && all(related_event.component.downstream.power, .down) && any(related_event.component.upstream.network, any(.downstream.network, .answers))`}
+	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", own, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.stops(t, "pdu-1", 30*time.Second)
+	tv := r.stops(t, "tv-1", 30*time.Second)
+	r.stops(t, "cam-1", 30*time.Second)
+	r.answered(t, "tv-1", "down", time.Now())
+	r.answered(t, "cam-1", "down", time.Now())
+	r.answered(t, "peer-1", "up", time.Now())
+	r.sweep(t)
+	if got := r.reason(t, tv); got != "pdu-1 upstream-down" {
+		t.Fatalf("with the person's rule off: %q, want pdu-1 upstream-down", got)
+	}
+	p := r.preview(t, turned("own-power-lost", true), r.all)
+	var relinked []string
+	for _, m := range p.Open.Moves {
+		if m.Change == storage.CorrelationRelinked {
+			relinked = append(relinked, m.ComponentName)
+		}
+	}
+	slices.Sort(relinked)
+	if !slices.Equal(relinked, []string{"cam-1", "tv-1"}) || p.Open.NotSaved != 0 || p.Failed != "" {
+		t.Errorf("the preview relinks %v (not saved %d, failed %q), want cam-1 and tv-1", relinked, p.Open.NotSaved, p.Failed)
+	}
+	r.enable(t, "own-power-lost", true)
+	r.sweep(t)
+	if got := r.reason(t, tv); got != "pdu-1 upstream-down" {
+		t.Errorf("an alarm open when the rule was switched on: %q, want it left as it was", got)
+	}
+}
+
+// A person's rule that fits only once the lists are read groups its alarms on
+// the sweep after they open.
+func TestARuleThatNeedsTheListsReadGroupsOnTheSweep(t *testing.T) {
+	t.Parallel()
+	r := newRack(t)
+	r.enable(t, "upstream-power-lost", false)
+	r.enable(t, "upstream-down", false)
+	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", storage.CorrelationRuleSpec{Name: "own-peer-answers", Label: "Own peer answers",
+		Event:        []storage.CorrelationEvent{reachEvent()},
+		Related:      []storage.CorrelationRelated{{CorrelationEvent: reachEvent(), AlarmEffect: "outage"}},
+		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"ac_power"}},
+		TimeLimit:    10 * time.Minute, Type: "caused_by", When: `any(related_event.component.upstream.network, any(.downstream.network, .answers))`}, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.enable(t, "own-peer-answers", true)
+	r.stops(t, "pdu-1", 30*time.Second)
+	tv := r.stops(t, "tv-1", 30*time.Second)
+	r.answered(t, "peer-1", "up", time.Now())
+	r.sweep(t)
+	if got := r.reason(t, tv); got != "pdu-1 own-peer-answers" {
+		t.Errorf("after the sweep: %q, want pdu-1 own-peer-answers", got)
+	}
+}
+
+// A server that has just started has read no rules yet, and still checks the
+// reasons of the alarms that are open.
+func TestAServerJustStartedChecksReasonsAgain(t *testing.T) {
+	t.Parallel()
+	r := newRack(t)
+	r.stops(t, "pdu-1", 30*time.Second)
+	tv := r.stops(t, "tv-1", 30*time.Second)
+	r.stops(t, "cam-1", 30*time.Second)
+	r.answered(t, "tv-1", "down", time.Now())
+	r.answered(t, "cam-1", "down", time.Now())
+	r.answered(t, "peer-1", "up", time.Now())
+	fresh, err := storage.NewPG(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(fresh.Close)
+	if err := fresh.SweepEventRules(r.ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.reason(t, tv); got != "pdu-1 upstream-power-lost" {
+		t.Errorf("after the new server's sweep: %q, want pdu-1 upstream-power-lost", got)
+	}
+}
+
+// Past the rule's time limit the reason stays as it is.
+func TestAReasonStopsChangingAfterTheTimeLimit(t *testing.T) {
+	t.Parallel()
+	r := newRack(t)
+	r.stops(t, "pdu-1", 30*time.Second)
+	tv := r.stops(t, "tv-1", 30*time.Second)
+	r.stops(t, "cam-1", 30*time.Second)
+	later := time.Now().Add(11 * time.Minute)
+	r.answered(t, "peer-1", "up", later)
+	r.answered(t, "tv-1", "down", later)
+	r.answered(t, "cam-1", "down", later)
+	if err := r.gw.SweepEventRules(r.ctx, later); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.reason(t, tv); got != "pdu-1 upstream-down" {
+		t.Errorf("after the time limit: %q, want pdu-1 upstream-down kept", got)
+	}
+}
+
+// A person's rule that claims on what is not there claims nothing while the
+// lists are not read: as an alarm opens they stand empty, and say nothing.
+func TestAnUnreadListProvesNothingForAPersonsRule(t *testing.T) {
+	t.Parallel()
+	r := newRack(t)
+	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", storage.CorrelationRuleSpec{Name: "own-net-lost", Label: "Own network lost",
+		Event:        []storage.CorrelationEvent{reachEvent()},
+		Related:      []storage.CorrelationRelated{{CorrelationEvent: reachEvent(), AlarmEffect: "outage"}},
+		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"ac_power"}},
+		TimeLimit:    10 * time.Minute, Type: "caused_by", When: `none(related_event.component.upstream.network, any(.downstream.network, .answers))`}, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.enable(t, "own-net-lost", true)
+	r.stops(t, "pdu-1", 30*time.Second)
+	// The peer is read after the PDU stopped, and before the display does.
+	r.answered(t, "peer-1", "up", time.Now())
+	tv := r.stops(t, "tv-1", 30*time.Second)
+	if got := r.reason(t, tv); got != "pdu-1 upstream-down" {
+		t.Errorf("%q while the peer answers, want pdu-1 upstream-down", got)
+	}
+}
+
+// An alarm the sweep takes off its root is looked at again by what hangs below
+// it: one behind it does not stay under the component shown not to be the cause.
+func TestWhatIsBehindAReleasedAlarmFollowsIt(t *testing.T) {
+	t.Parallel()
+	r := newRack(t)
+	for _, name := range []string{"sw-2", "box-1"} {
+		c, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: name}, r.all, r.all, r.all, r.all, r.all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.comps[name] = c.ID
+		if _, err := r.gw.CreateEndpoint(r.ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &c.Name, Params: []byte(`{"target":"127.0.0.1:1"}`)}, r.all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bindOfficialRules(t, r.gw, "generic-device")
+	for _, e := range []struct{ dep, up, kind, port string }{
+		{"sw-2", "pdu-1", connection.KindPowerCord, "3"},
+		{"sw-2", "core-1", connection.KindNetworkLink, "p3"},
+		{"box-1", "sw-2", connection.KindNetworkLink, "p1"},
+	} {
+		if _, err := storagetest.Connect(r.ctx, r.gw, "", e.dep, storagetest.Link{Upstream: e.up, Kind: e.kind, Port: e.port}, r.all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.stops(t, "pdu-1", 30*time.Second)
+	sw := r.stops(t, "sw-2", 30*time.Second)
+	box := r.stops(t, "box-1", 30*time.Second)
+	r.answered(t, "cam-1", "up", time.Now())
+	for range 4 {
+		r.sweep(t)
+	}
+	if got := r.reason(t, sw); got != "" {
+		t.Errorf("sw-2 = %q, want it to stand alone", got)
+	}
+	if got := r.reason(t, box); !strings.HasPrefix(got, "sw-2 ") {
+		t.Errorf("box-1 = %q, want it under sw-2", got)
+	}
+}
+
+// A related_to rule is not checked with the lists, so one that reads them is
+// refused as it is saved: it would never fit.
+func TestARelatedToRuleThatReadsAListIsRefused(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	_, err := r.gw.CreateCorrelationRule(r.ctx, "", storage.CorrelationRuleSpec{Name: "own-link",
+		Event:        []storage.CorrelationEvent{reachEvent()},
+		Related:      related(reachEvent()),
+		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"ac_power"}},
+		TimeLimit:    10 * time.Minute, Type: storage.CorrelationRelatedTo, When: `any(related_event.component.downstream.power, .down)`}, r.all, r.all)
+	if !errors.Is(err, storage.ErrCorrelationRuleInvalid) || !strings.Contains(err.Error(), "component.downstream") {
+		t.Errorf("err = %v, want the rule refused, naming the lists", err)
+	}
+}

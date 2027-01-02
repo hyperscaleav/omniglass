@@ -3,7 +3,7 @@ title: "What caused what is a rule people can see"
 date: 2026-12-29
 status: Accepted
 summary: "The three causes in the code are three shipped correlation rules in a table. Each can be switched off, each has a time limit of ten minutes, and each grouped alarm names the rule, its direct cause and the relationship between them. The API says why an alarm is grouped, or why it is not. A rule that cannot be asked links nothing, and people are told."
-refs: [4174, 2895, 3737, 3752, 3869, 4196, 3635, 3638, 4166, 4197, 4198, 4574]
+refs: [4174, 2895, 3737, 3752, 3869, 4196, 3635, 3638, 4166, 4197, 4198, 4574, 4591]
 ---
 
 - **Date:** 2026-12-29 | **Status:** Accepted | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms), [alarms](/user-guide/daily-work/alarms/#one-outage-not-a-storm), [rules and severity](/admin-guide/automation/rules/#correlation-rules)
@@ -11,6 +11,8 @@ refs: [4174, 2895, 3737, 3752, 3869, 4196, 3635, 3638, 4166, 4197, 4198, 4574]
   1. **A correlation rule is a kind of rule of its own.** It names an event, a related event, the
      relationship that joins their two components, and the longest time between them. There is one small list
      for the whole platform. A rule is never bound to a product, a component or a system.
+     **Amended (#4591):** a rule names a list of events and a list of related events, and any one of one pairs
+     with any one of the other ([ADR-4591](/developer/architecture/decisions/adr-4591/)).
   2. **The three causes in the code are now three shipped rules:** `upstream-down`, `switch-port-down` and
      `source-down`. Like a shipped action rule, only the switch of a shipped rule is the operator's, and an upgrade
      keeps the choice. An operator's own rule is off until it is switched on.

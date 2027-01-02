@@ -132,17 +132,25 @@ func shippedWhens(t *testing.T) ([]correlate.Rule, map[string]*rules.Correlation
 	whens := map[string]*rules.CorrelationWhen{}
 	none := rules.CorrelationEnvSpec{Property: func(string) (string, bool) { return "", false }, Metric: func(k string) bool { return k == "battery-charge" }}
 	for _, s := range specs {
-		r := correlate.Rule{ID: "r-" + s.Name, Name: s.Name, Shipped: true, Event: s.Event.SampleKey, Related: s.Related.SampleKey,
-			Effect: s.Related.AlarmEffect, Protocols: s.Relationship.Protocols, SamePort: s.Relationship.SamePort,
-			Downstream: s.Relationship.Side == "downstream", Caused: s.Related.Caused != nil && *s.Related.Caused, TimeLimit: s.TimeLimit}
+		var when *rules.CorrelationWhen
 		if s.When != "" {
-			w, err := rules.CompileCorrelation(none, s.When)
+			when, err = rules.CompileCorrelation(none, s.When)
 			if err != nil {
 				t.Fatalf("%s: %v", s.Name, err)
 			}
-			whens[r.ID], r.Checks = w, w.Checks()
+			whens["r-"+s.Name] = when
 		}
-		out = append(out, r)
+		for _, e := range s.Event {
+			for _, rel := range s.Related {
+				r := correlate.Rule{ID: "r-" + s.Name, Name: s.Name, Shipped: true, Event: e.SampleKey, Related: rel.SampleKey,
+					Effect: rel.AlarmEffect, Protocols: s.Relationship.Protocols, SamePort: e.SamePort || rel.SamePort,
+					Downstream: s.Relationship.Side == "downstream", Caused: rel.Caused != nil && *rel.Caused, TimeLimit: s.TimeLimit}
+				if when != nil {
+					r.Checks = when.Checks()
+				}
+				out = append(out, r)
+			}
+		}
 	}
 	return out, whens
 }

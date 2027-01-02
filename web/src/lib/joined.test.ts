@@ -65,7 +65,8 @@ describe("joinRows", () => {
   it("says of an outage what the catalog and the correlation rules say", () => {
     const read = (f: string) => JSON.parse(readFileSync(resolve(process.cwd(), "../docs/src/generated", f), "utf8"));
     const { kinds, protocols } = read("connections.json") as { kinds: { name: string; reached_through: boolean; carries: { protocol: string }[] }[]; protocols: { name: string; takes_down: string }[] };
-    const { rules } = read("correlation-rules.json") as { rules: { event: { sample_key: string }; relationship: { protocols: string[]; side: string; same_port?: boolean } }[] };
+    type Entry = { sample_key: string; same_port?: boolean };
+    const { rules } = read("correlation-rules.json") as { rules: { event: Entry[]; related_event: Entry[]; relationship: { protocols: string[]; side: string } }[] };
     const ways = [...kinds.map((k) => ({ name: k.name, waits: k.reached_through, carries: k.carries.map((c) => c.protocol) })), { name: "host", waits: false, carries: ["host"] }];
     for (const way of ways) {
       const joining = rules.filter((r) => r.relationship.protocols.some((p) => way.carries.includes(p)));
@@ -77,8 +78,8 @@ describe("joinRows", () => {
         const hint = joinedBy(way.name, side, "ge2").hint?.("switch-1") ?? "";
         const at = `${way.name}, ${side}`;
         expect(/shown as the cause/.test(hint), `${at}: names a cause`).toBe(along.length > 0);
-        expect(/signal/.test(hint), `${at}: no signal`).toBe(along.some((r) => r.event.sample_key === "signal-state"));
-        expect(/the port goes down/.test(hint), `${at}: a dark port`).toBe(along.some((r) => r.relationship.same_port === true));
+        expect(/signal/.test(hint), `${at}: no signal`).toBe(along.some((r) => r.event.some((e) => e.sample_key === "signal-state")));
+        expect(/the port goes down/.test(hint), `${at}: a dark port`).toBe(along.some((r) => r.related_event.some((e) => e.same_port === true)));
         expect(/cause of the dark port/.test(hint), `${at}: what is plugged in explains the port`).toBe(side === "down" && plugged);
         expect(/checks on .* pause/.test(hint), `${at}: polls wait`).toBe(way.waits);
         expect(/restart/.test(hint), `${at}: a restart`).toBe(restarts);

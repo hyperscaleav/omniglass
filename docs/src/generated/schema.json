@@ -2248,6 +2248,16 @@
       "name": "until_at",
       "type": "timestamp with time zone",
       "nullable": true
+     },
+     {
+      "name": "gone_reason",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "gone_detail",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [
@@ -7043,6 +7053,16 @@
       "name": "correlation_facts",
       "type": "jsonb",
       "nullable": true
+     },
+     {
+      "name": "cause_event_key",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "cause_related_key",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [
@@ -8924,41 +8944,6 @@
       "default": "''::text"
      },
      {
-      "name": "event_sample_key",
-      "type": "text",
-      "nullable": false,
-      "default": "''::text"
-     },
-     {
-      "name": "event_event_type",
-      "type": "text",
-      "nullable": false,
-      "default": "''::text"
-     },
-     {
-      "name": "related_sample_key",
-      "type": "text",
-      "nullable": false,
-      "default": "''::text"
-     },
-     {
-      "name": "related_event_type",
-      "type": "text",
-      "nullable": false,
-      "default": "''::text"
-     },
-     {
-      "name": "related_alarm_effect",
-      "type": "text",
-      "nullable": false,
-      "default": "''::text"
-     },
-     {
-      "name": "related_caused",
-      "type": "boolean",
-      "nullable": true
-     },
-     {
       "name": "side",
       "type": "text",
       "nullable": false
@@ -8967,12 +8952,6 @@
       "name": "protocols",
       "type": "ARRAY",
       "nullable": false
-     },
-     {
-      "name": "same_port",
-      "type": "boolean",
-      "nullable": false,
-      "default": "false"
      },
      {
       "name": "time_limit",
@@ -9026,6 +9005,16 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "events",
+      "type": "jsonb",
+      "nullable": false
+     },
+     {
+      "name": "related_events",
+      "type": "jsonb",
+      "nullable": false
      }
     ],
     "checks": [
@@ -9034,12 +9023,8 @@
       "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
      },
      {
-      "name": "correlation_rule_effect_check",
-      "expr": "CHECK ((related_alarm_effect = ANY (ARRAY[''::text, 'outage'::text, 'degraded'::text])))"
-     },
-     {
-      "name": "correlation_rule_event_check",
-      "expr": "CHECK (((event_sample_key = ''::text) \u003c\u003e (event_event_type = ''::text)))"
+      "name": "correlation_rule_events_check",
+      "expr": "CHECK (\nCASE\n    WHEN ((jsonb_typeof(events) = 'array'::text) AND (jsonb_typeof(related_events) = 'array'::text)) THEN ((jsonb_array_length(events) \u003e 0) AND (jsonb_array_length(related_events) \u003e 0))\n    ELSE false\nEND)"
      },
      {
       "name": "correlation_rule_namespace_check",
@@ -9048,10 +9033,6 @@
      {
       "name": "correlation_rule_protocols_check",
       "expr": "CHECK (((side = 'same_system'::text) OR (cardinality(protocols) \u003e 0)))"
-     },
-     {
-      "name": "correlation_rule_related_check",
-      "expr": "CHECK (((related_sample_key = ''::text) \u003c\u003e (related_event_type = ''::text)))"
      },
      {
       "name": "correlation_rule_side_check",
@@ -10464,26 +10445,6 @@
       "nullable": false
      },
      {
-      "name": "event_sample_key",
-      "type": "text",
-      "nullable": false
-     },
-     {
-      "name": "related_sample_key",
-      "type": "text",
-      "nullable": false
-     },
-     {
-      "name": "related_alarm_effect",
-      "type": "text",
-      "nullable": false
-     },
-     {
-      "name": "related_caused",
-      "type": "boolean",
-      "nullable": true
-     },
-     {
       "name": "side",
       "type": "text",
       "nullable": false
@@ -10491,11 +10452,6 @@
      {
       "name": "protocols",
       "type": "ARRAY",
-      "nullable": false
-     },
-     {
-      "name": "same_port",
-      "type": "boolean",
       "nullable": false
      },
      {
@@ -10540,6 +10496,16 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "events",
+      "type": "jsonb",
+      "nullable": false
+     },
+     {
+      "name": "related_events",
+      "type": "jsonb",
+      "nullable": false
      }
     ],
     "checks": [

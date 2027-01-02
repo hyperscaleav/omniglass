@@ -1132,7 +1132,7 @@ func (p *PG) evaluateFill(ctx context.Context, tx pgx.Tx, sys ownerRef, r evalua
 		return err
 	}
 	return p.endSystemFiring(ctx, tx, "", &r.SystemEventRule, sys, identity, h.alarmID, h.firing, nil,
-		ClearReasonLinkEnded, "the record it stood on is not about this system any more")
+		ClearReasonLinkEnded, "what it stood on was removed")
 }
 
 // stepStandardRule advances one fill's streak by a decision and applies

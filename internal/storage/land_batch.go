@@ -370,7 +370,7 @@ func (p *PG) landBatch(ctx context.Context, b IngestBatch, isolate bool, drop ma
 				return err
 			}
 		}
-		if err := recordTableReads(ctx, bt, tableReads(groups, res.Refused)); err != nil {
+		if err := p.recordTableReads(ctx, bt, tableReads(groups, res.Refused)); err != nil {
 			return err
 		}
 		if err := p.confirmCommands(ctx, bt, readings); err != nil {
@@ -491,7 +491,7 @@ func (g IngestGroup) collectionFailed() bool {
 // the outpost lane lands one publisher's batches in order, and an outpost's
 // own clock may run ahead (a read it future-dated would otherwise outrank
 // every later one).
-func recordTableReads(ctx context.Context, tx pgx.Tx, reads []tableRead) error {
+func (p *PG) recordTableReads(ctx context.Context, tx pgx.Tx, reads []tableRead) error {
 	for _, r := range reads {
 		if r.read == nil {
 			if _, err := tx.Exec(ctx, `update table_read tr set stale_since = coalesce(tr.stale_since, now())
@@ -504,19 +504,22 @@ func recordTableReads(ctx context.Context, tx pgx.Tx, reads []tableRead) error {
 		if instances == nil {
 			instances = []string{}
 		}
-		if _, err := tx.Exec(ctx, `with t as (
+		rows, err := tx.Query(ctx, `with t as (
 				insert into table_read (endpoint_id, function_name, read_at, refused_instances, refused_digest)
 				select k.endpoint_id, k.spec->>'function', now(), $3, $4 from task k
 					where k.id = $1 and coalesce(k.spec->>'function', '') <> ''
 				on conflict (endpoint_id, function_name) do update set read_at = excluded.read_at, stale_since = null,
 					refused_instances = excluded.refused_instances, refused_digest = excluded.refused_digest
-				returning endpoint_id, function_name, read_at)
-			insert into table_instance (endpoint_id, function_name, instance, last_observed_at, last_outpost_read_at)
+				returning endpoint_id, function_name, read_at),
+			back as (`+rowsBackSQL+`),
+			ins as (insert into table_instance (endpoint_id, function_name, instance, last_observed_at, last_outpost_read_at)
 			select t.endpoint_id, t.function_name, i.instance, t.read_at, $5::timestamptz from t,
 				(select distinct instance from unnest($2::text[]) as u(instance)) i
 			on conflict (endpoint_id, function_name, instance) do update set last_observed_at = excluded.last_observed_at,
-				last_outpost_read_at = excluded.last_outpost_read_at, missing_since = null, ended_at = null, end_reason = null`,
-			r.task, instances, r.read.Refused, r.read.RefusedDigest, outpostTime(r.read.ReadAt)); err != nil {
+				last_outpost_read_at = excluded.last_outpost_read_at, missing_since = null, ended_at = null, end_reason = null)
+			select component_id::text, type_id::text from back`,
+			r.task, instances, r.read.Refused, r.read.RefusedDigest, outpostTime(r.read.ReadAt))
+		if err := p.rerunRowsBack(ctx, tx, rows, err); err != nil {
 			return fmt.Errorf("storage: land batch: record table read of task %s: %w", r.task, err)
 		}
 		if _, err := tx.Exec(ctx, `update table_instance ti set missing_since = tr.read_at

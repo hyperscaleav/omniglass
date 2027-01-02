@@ -672,12 +672,12 @@ omniglass correlation-rule update builtin/upstream-power-lost --enabled=false
 ```
 
 A shipped rule takes no other change. To change what one says, switch it off and create your own copy with
-the change. To add a rule, name both events by the value they read, what the connection between the two components carries, and the longest time between the events:
+the change. To add a rule, name the events by the value they read, what the connection between the two components carries, and the longest time between the events:
 
 ```bash
 omniglass correlation-rule create --name network-lost --label "Network lost" \
-  --event '{"sample_key":"signal-state"}' \
-  --related-event '{"sample_key":"endpoint-reachable","alarm_effect":"outage"}' \
+  --event '[{"sample_key":"signal-state"}]' \
+  --related-event '[{"sample_key":"endpoint-reachable","alarm_effect":"outage"}]' \
   --relationship '{"side":"upstream","protocols":["network"]}' \
   --time-limit 10m --type caused_by
 omniglass correlation-rule update network-lost --enabled
@@ -693,9 +693,31 @@ To write, change or delete a rule, or to switch one on or off, you need `rule:cr
 `rule:delete` on a grant over the whole install. The
 [roles page](/admin-guide/access/roles/#roles) shows which roles have these.
 
+### Several events in one rule
+
+`--event` and `--related-event` each take a list. Any event of one list pairs with any event of the other,
+within the one time limit, connection and type of the rule. The order of a list means nothing. This one
+is for a component that stopped answering or lost its signal. It groups that alarm when what gives the component
+its network has either problem too:
+
+```bash
+omniglass correlation-rule create --name network-or-signal-lost --label "Network or signal lost" \
+  --event '[{"sample_key":"endpoint-reachable"},{"sample_key":"signal-state"}]' \
+  --related-event '[{"sample_key":"endpoint-reachable","alarm_effect":"outage"},{"sample_key":"signal-state"}]' \
+  --relationship '{"side":"upstream","protocols":["network"]}' \
+  --time-limit 10m --type caused_by
+```
+
+A setting about one event stays with it: `alarm_effect`, `caused` and `same_port` go on the entry. In a
+`caused_by` rule every entry names a `sample_key`, because each side has to raise an alarm. A change to a
+list replaces the whole list. A grouped alarm, a preview and an explanation name the pair that matched.
+
+One `when` is asked of every pair, and it cannot tell which event of a list happened. Two events that need
+different checks still need two rules.
+
 A cause can also be on the other side of the connection: a component that depends on the one with the alarm.
-Such a rule says `"side":"downstream"`, and it needs `"caused":true` in the related event and
-`"same_port":true` in the relationship. It then explains an alarm about a port by the component plugged into that
+Such a rule says `"side":"downstream"`, and it needs `"caused":true` on every related event and
+`"same_port":true` on every event. It then explains an alarm about a port by the component plugged into that
 port, and only when something else took that component down.
 
 ### Show two events together
@@ -710,8 +732,8 @@ This one shows a firmware change beside a link that dropped soon after. `firmwar
 ```bash
 omniglass event-type create --name firmware-changed
 omniglass correlation-rule create --name link-lost-after-firmware \
-  --event '{"sample_key":"link-state"}' \
-  --related-event '{"event_type":"firmware-changed"}' \
+  --event '[{"sample_key":"link-state"}]' \
+  --related-event '[{"event_type":"firmware-changed"}]' \
   --time-limit 10m --type related_to
 omniglass correlation-rule update link-lost-after-firmware --enabled
 ```
@@ -742,8 +764,8 @@ the outlet did not stop it. Unless the battery was empty. `when` says so, in the
 
 ```bash
 omniglass correlation-rule create --name battery-ran-out --label "Battery ran out" \
-  --event '{"sample_key":"endpoint-reachable"}' \
-  --related-event '{"sample_key":"endpoint-reachable","alarm_effect":"outage"}' \
+  --event '[{"sample_key":"endpoint-reachable"}]' \
+  --related-event '[{"sample_key":"endpoint-reachable","alarm_effect":"outage"}]' \
   --relationship '{"side":"upstream","protocols":["ac_power"]}' \
   --time-limit 24h --type caused_by \
   --when 'event.value["battery-charge"] < 0.1'

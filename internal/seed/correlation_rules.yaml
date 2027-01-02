@@ -8,18 +8,22 @@
 # operator, so a rule they turned off stays off across restarts and upgrades.
 #
 # Fields of a rule:
-#   event          sample_key is the value the caused alarm's rule reads
-#   related_event  sample_key is the value the cause's rule reads; alarm_effect is
-#                  what the cause's alarm does to its component (outage or
-#                  degraded; left out, anything); caused, that the cause's alarm
-#                  must itself have a cause, one that is not the alarm being
-#                  explained (it goes with side: downstream)
+#   event          the events being explained, one or more: sample_key is the
+#                  value the caused alarm's rule reads
+#   related_event  the events that explain them, one or more: sample_key is the
+#                  value the cause's rule reads; alarm_effect is what the cause's
+#                  alarm does to its component (outage or degraded; left out,
+#                  anything); caused, that the cause's alarm must itself have a
+#                  cause, one that is not the alarm being explained (it goes with
+#                  side: downstream)
 #   relationship   side is where the cause is from the caused alarm: upstream,
 #                  the component it depends on, or downstream, a component that
 #                  depends on it; protocols what the connection carries, by the
-#                  names in internal/connection/catalog.yaml; and same_port that
-#                  the alarm on the component depended on is about the very port
-#                  the connection comes from (always so with side: downstream)
+#                  names in internal/connection/catalog.yaml
+#   same_port      on an entry about the component depended on (related_event on
+#                  side upstream, event on side downstream): its alarm is about
+#                  the very port the connection comes from (always so with side:
+#                  downstream)
 #   time_limit     the longest time between the two events
 #   when           left out here: an expression that narrows what the fields above
 #                  picked (#4197)
@@ -29,8 +33,8 @@ correlation_rules:
   - name: source-down
     label: Source down
     description: A component stopped answering, so a component it feeds has no signal.
-    event: { sample_key: signal-state }
-    related_event: { sample_key: endpoint-reachable, alarm_effect: outage }
+    event: [{ sample_key: signal-state }]
+    related_event: [{ sample_key: endpoint-reachable, alarm_effect: outage }]
     relationship: { side: upstream, protocols: [video, audio] }
     time_limit: 10m
     type: caused_by
@@ -38,9 +42,9 @@ correlation_rules:
   - name: switch-port-down
     label: Switch port down
     description: A switch port lost its link, so the component plugged into it stopped answering.
-    event: { sample_key: endpoint-reachable }
-    related_event: { sample_key: link-state }
-    relationship: { side: upstream, protocols: [network], same_port: true }
+    event: [{ sample_key: endpoint-reachable }]
+    related_event: [{ sample_key: link-state, same_port: true }]
+    relationship: { side: upstream, protocols: [network] }
     time_limit: 10m
     type: caused_by
 
@@ -50,8 +54,8 @@ correlation_rules:
   - name: upstream-power-lost
     label: Upstream power lost
     description: A component lost its power. Everything it powers stopped answering too, and another on its network still answers.
-    event: { sample_key: endpoint-reachable }
-    related_event: { sample_key: endpoint-reachable, alarm_effect: outage }
+    event: [{ sample_key: endpoint-reachable }]
+    related_event: [{ sample_key: endpoint-reachable, alarm_effect: outage }]
     relationship: { side: upstream, protocols: [ac_power] }
     time_limit: 10m
     when: let fed = filter(related_event.component.downstream.power, len(.upstream.power) == 1 && !.has["battery-charge"]); any(fed, .down) && all(fed, .down) && any(related_event.component.upstream.network, any(.downstream.network, .answers))
@@ -60,8 +64,8 @@ correlation_rules:
   - name: upstream-down
     label: Upstream down
     description: A component stopped answering, so a component it gives power to stopped answering. Whether it lost power or its network is not known.
-    event: { sample_key: endpoint-reachable }
-    related_event: { sample_key: endpoint-reachable, alarm_effect: outage }
+    event: [{ sample_key: endpoint-reachable }]
+    related_event: [{ sample_key: endpoint-reachable, alarm_effect: outage }]
     relationship: { side: upstream, protocols: [ac_power] }
     time_limit: 10m
     when: let fed = filter(related_event.component.downstream.power, len(.upstream.power) == 1 && !.has["battery-charge"]); none(fed, .answers)
@@ -70,8 +74,8 @@ correlation_rules:
   - name: upstream-network-lost
     label: Upstream network lost
     description: A component stopped answering, so a component it gives a network to stopped answering.
-    event: { sample_key: endpoint-reachable }
-    related_event: { sample_key: endpoint-reachable, alarm_effect: outage }
+    event: [{ sample_key: endpoint-reachable }]
+    related_event: [{ sample_key: endpoint-reachable, alarm_effect: outage }]
     relationship: { side: upstream, protocols: [network] }
     time_limit: 10m
     type: caused_by
@@ -79,8 +83,8 @@ correlation_rules:
   - name: host-down
     label: Host down
     description: A component stopped answering, so a component that runs on it stopped answering.
-    event: { sample_key: endpoint-reachable }
-    related_event: { sample_key: endpoint-reachable, alarm_effect: outage }
+    event: [{ sample_key: endpoint-reachable }]
+    related_event: [{ sample_key: endpoint-reachable, alarm_effect: outage }]
     relationship: { side: upstream, protocols: [host] }
     time_limit: 10m
     type: caused_by
@@ -88,8 +92,8 @@ correlation_rules:
   - name: connected-component-down
     label: Connected component down
     description: Something else, such as a power strip that lost power, made a component stop answering, so the switch port it is plugged into lost its link.
-    event: { sample_key: link-state }
-    related_event: { sample_key: endpoint-reachable, alarm_effect: outage, caused: true }
-    relationship: { side: downstream, protocols: [network], same_port: true }
+    event: [{ sample_key: link-state, same_port: true }]
+    related_event: [{ sample_key: endpoint-reachable, alarm_effect: outage, caused: true }]
+    relationship: { side: downstream, protocols: [network] }
     time_limit: 10m
     type: caused_by

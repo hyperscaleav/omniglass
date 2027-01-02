@@ -1406,6 +1406,13 @@ var hostKeyFingerprint = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
 // rule's firing and alarm on a series it alone observed end with it, the alarm
 // clearing with the endpoint gone (#2888).
 func (p *PG) DeleteEndpoint(ctx context.Context, actorID, ref string, read, action scope.Set) error {
+	_, err := retryDeadlock(ctx, func() (struct{}, error) {
+		return struct{}{}, p.deleteEndpointOnce(ctx, actorID, ref, read, action)
+	})
+	return err
+}
+
+func (p *PG) deleteEndpointOnce(ctx context.Context, actorID, ref string, read, action scope.Set) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin delete endpoint: %w", err)
@@ -1439,6 +1446,11 @@ func (p *PG) DeleteEndpoint(ctx context.Context, actorID, ref string, read, acti
 		return err
 	}
 	if err := recordDeletedEndpointInstances(ctx, tx, before.ID); err != nil {
+		return err
+	}
+	// The calc and system rules that read its values look again once this
+	// commits (#4547). The event rules holding them are released below.
+	if err := p.noteEndpointValues(ctx, tx, `e.id = $1::uuid`, before.ID, endpointGoneCause(before.Name)); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `delete from endpoint where id = $1`, before.ID); err != nil {

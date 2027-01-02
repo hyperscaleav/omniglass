@@ -95,7 +95,7 @@ func TestAnAlarmKeepsTheRulesItOpenedUnder(t *testing.T) {
 		// The recheck and an outage that opens later answer the same.
 		stood := camera
 		if c.want != "" {
-			stood.Root, stood.Cause = "outlet", correlate.Cause{Alarm: "outlet", Rule: "mine", Via: "outlet", Protocol: "network"}
+			stood.Root, stood.Cause = "outlet", correlate.Cause{Alarm: "outlet", Rule: "mine", Via: "outlet", Protocol: "network", Event: correlate.ReachableKey, Related: correlate.ReachableKey}
 			round.Alarms, round.Raised = []correlate.Alarm{gone("outlet", 0), stood}, []string{"camera"}
 			if moved := correlate.Recheck(round); len(moved) != 0 {
 				t.Errorf("opened at version %d: the recheck moves it to %v, want nothing moved", c.version, moved)

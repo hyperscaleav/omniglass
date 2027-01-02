@@ -210,8 +210,8 @@ func TestWithNoRuleOnEveryAlarmStandsAlone(t *testing.T) {
 
 // ownRule is a rule an operator may write: a stream lost for want of a network.
 func ownRule() storage.CorrelationRuleSpec {
-	return storage.CorrelationRuleSpec{Name: "not-a-shipped-rule", Event: storage.CorrelationEvent{SampleKey: correlate.SignalKey},
-		Related:      storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: correlate.ReachableKey}, AlarmEffect: "outage"},
+	return storage.CorrelationRuleSpec{Name: "not-a-shipped-rule", Event: []storage.CorrelationEvent{{SampleKey: correlate.SignalKey}},
+		Related:      []storage.CorrelationRelated{{CorrelationEvent: storage.CorrelationEvent{SampleKey: correlate.ReachableKey}, AlarmEffect: "outage"}},
 		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"network"}},
 		TimeLimit:    10 * time.Minute, Type: storage.CorrelationCausedBy}
 }
@@ -242,8 +242,9 @@ func TestAnOperatorsRuleLinksAlarms(t *testing.T) {
 // What a rule may not say is refused with a message that says so, and one
 // needs an all-scope grant.
 func portRule(s *storage.CorrelationRuleSpec) {
-	s.Event.SampleKey, s.Related.SampleKey, s.Related.Caused = "link-state", "endpoint-reachable", new(true)
-	s.Relationship = storage.CorrelationRelationship{Side: "downstream", Protocols: []string{"network"}, SamePort: true}
+	s.Event[0].SampleKey, s.Related[0].SampleKey, s.Related[0].Caused = "link-state", "endpoint-reachable", new(true)
+	s.Event[0].SamePort = true
+	s.Relationship = storage.CorrelationRelationship{Side: "downstream", Protocols: []string{"network"}}
 }
 
 func TestACorrelationRuleSaysOnlyWhatIsRead(t *testing.T) {
@@ -253,16 +254,16 @@ func TestACorrelationRuleSaysOnlyWhatIsRead(t *testing.T) {
 		change func(*storage.CorrelationRuleSpec)
 		says   string
 	}{
-		"an event type":           {func(s *storage.CorrelationRuleSpec) { s.Event = storage.CorrelationEvent{EventType: "rule-fired"} }, "Use type related_to"},
-		"a related event type":    {func(s *storage.CorrelationRuleSpec) { s.Related.EventType = "rule-fired" }, "Use type related_to"},
-		"no event":                {func(s *storage.CorrelationRuleSpec) { s.Event.SampleKey = "" }, "event: name the sample_key"},
-		"no related event":        {func(s *storage.CorrelationRuleSpec) { s.Related.SampleKey = "" }, "related_event: name the sample_key"},
-		"caused":                  {func(s *storage.CorrelationRuleSpec) { s.Related.Caused = new(true) }, "caused is read with side downstream alone"},
-		"not caused":              {func(s *storage.CorrelationRuleSpec) { s.Related.Caused = new(false) }, "caused false is not read"},
-		"an unknown effect":       {func(s *storage.CorrelationRuleSpec) { s.Related.AlarmEffect = "bad" }, "is not outage or degraded"},
-		"downstream, not caused":  {func(s *storage.CorrelationRuleSpec) { portRule(s); s.Related.Caused = nil }, "side downstream needs caused true"},
-		"downstream, any port":    {func(s *storage.CorrelationRuleSpec) { portRule(s); s.Relationship.SamePort = false }, "side downstream needs same_port true"},
-		"downstream, not a port":  {func(s *storage.CorrelationRuleSpec) { portRule(s); s.Event.SampleKey = "endpoint-reachable" }, "same_port needs an event about a port"},
+		"an event type":           {func(s *storage.CorrelationRuleSpec) { s.Event[0] = storage.CorrelationEvent{EventType: "rule-fired"} }, "Use type related_to"},
+		"a related event type":    {func(s *storage.CorrelationRuleSpec) { s.Related[0].EventType = "rule-fired" }, "Use type related_to"},
+		"no event":                {func(s *storage.CorrelationRuleSpec) { s.Event[0].SampleKey = "" }, "event 1: name the sample_key"},
+		"no related event":        {func(s *storage.CorrelationRuleSpec) { s.Related[0].SampleKey = "" }, "related_event 1: name the sample_key"},
+		"caused":                  {func(s *storage.CorrelationRuleSpec) { s.Related[0].Caused = new(true) }, "caused is read with side downstream alone"},
+		"not caused":              {func(s *storage.CorrelationRuleSpec) { s.Related[0].Caused = new(false) }, "caused false is not read"},
+		"an unknown effect":       {func(s *storage.CorrelationRuleSpec) { s.Related[0].AlarmEffect = "bad" }, "is not outage or degraded"},
+		"downstream, not caused":  {func(s *storage.CorrelationRuleSpec) { portRule(s); s.Related[0].Caused = nil }, "side downstream needs caused true"},
+		"downstream, any port":    {func(s *storage.CorrelationRuleSpec) { portRule(s); s.Event[0].SamePort = false }, "side downstream needs same_port true"},
+		"downstream, not a port":  {func(s *storage.CorrelationRuleSpec) { portRule(s); s.Event[0].SampleKey = "endpoint-reachable" }, "same_port needs an event about a port"},
 		"an unknown side":         {func(s *storage.CorrelationRuleSpec) { s.Relationship.Side = "left" }, "is not upstream, downstream or same_system"},
 		"no protocol":             {func(s *storage.CorrelationRuleSpec) { s.Relationship.Protocols = nil }, "name at least one protocol"},
 		"an unknown protocol":     {func(s *storage.CorrelationRuleSpec) { s.Relationship.Protocols = []string{"path"} }, "is not one a connection carries"},
@@ -271,8 +272,8 @@ func TestACorrelationRuleSaysOnlyWhatIsRead(t *testing.T) {
 		"another type":            {func(s *storage.CorrelationRuleSpec) { s.Type = "prevents" }, `type: "prevents" is not a type`},
 		"no time limit":           {func(s *storage.CorrelationRuleSpec) { s.TimeLimit = 0 }, "time_limit: name one from"},
 		"too long a time limit":   {func(s *storage.CorrelationRuleSpec) { s.TimeLimit = 8 * 24 * time.Hour }, "time_limit: name one from"},
-		"an unknown key":          {func(s *storage.CorrelationRuleSpec) { s.Event.SampleKey = "no-such-key" }, "is not a registered property or metric"},
-		"same port, not a port's": {func(s *storage.CorrelationRuleSpec) { s.Relationship.SamePort = true }, "same_port needs a related_event about a port"},
+		"an unknown key":          {func(s *storage.CorrelationRuleSpec) { s.Event[0].SampleKey = "no-such-key" }, "is not a registered property or metric"},
+		"same port, not a port's": {func(s *storage.CorrelationRuleSpec) { s.Related[0].SamePort = true }, "same_port needs a related_event about a port"},
 	} {
 		s := ownRule()
 		c.change(&s)
@@ -292,7 +293,7 @@ func TestACorrelationRuleSaysOnlyWhatIsRead(t *testing.T) {
 	down := ownRule()
 	down.Name = "own-port-rule"
 	portRule(&down)
-	if got, err := r.gw.CreateCorrelationRule(r.ctx, "", down, r.all, r.all); err != nil || got.Related.Caused == nil || !*got.Related.Caused || got.Relationship.Side != "downstream" {
+	if got, err := r.gw.CreateCorrelationRule(r.ctx, "", down, r.all, r.all); err != nil || got.Related[0].Caused == nil || !*got.Related[0].Caused || got.Relationship.Side != "downstream" {
 		t.Errorf("a rule on side downstream = %+v, %v, want it kept as written", got, err)
 	}
 	none := time.Duration(0)
@@ -591,7 +592,7 @@ func TestEveryShippedCorrelationRuleNamesShippedValues(t *testing.T) {
 	var names []string
 	for _, rule := range rules {
 		names = append(names, rule.Name)
-		for _, key := range []string{rule.Event.SampleKey, rule.Related.SampleKey} {
+		for _, key := range []string{rule.Event[0].SampleKey, rule.Related[0].SampleKey} {
 			var n int
 			if err := r.conn.QueryRow(r.ctx, `select count(*) from property_type where namespace = 'builtin' and name = $1`, key).Scan(&n); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				t.Fatal(err)
