@@ -573,18 +573,18 @@ const correlationStampWait = 500 * time.Millisecond
 // alarm. wait, when not zero, is the longest the read may take. A set older
 // than the database's is read again and the round with it.
 func (p *PG) readRound(ctx context.Context, tx pgx.Tx, raised []string, adopt bool, wait time.Duration) (correlate.Round, *ruleSet, error) {
-	return p.readRoundAs(ctx, tx, raised, adopt, wait, &scope.Set{All: true})
+	return p.readRoundAs(ctx, tx, raised, adopt, wait, &listsFrom{read: scope.Set{All: true}})
 }
 
-// readRoundAs is readRound with the lists a rule reads taken from the components
-// read admits alone, for an answer given to one reader. With no read the lists
+// readRoundAs is readRound with the lists a rule reads taken as from says: for an
+// answer given to one reader, from the components it admits alone. With no from the lists
 // are not read and stand empty, as an alarm opens: they cost a read of every
 // component around a cause, which the sweep does once for a whole round.
-func (p *PG) readRoundAs(ctx context.Context, tx pgx.Tx, raised []string, adopt bool, wait time.Duration, read *scope.Set) (correlate.Round, *ruleSet, error) {
+func (p *PG) readRoundAs(ctx context.Context, tx pgx.Tx, raised []string, adopt bool, wait time.Duration, from *listsFrom) (correlate.Round, *ruleSet, error) {
 	var round correlate.Round
 	var set *ruleSet
 	err := p.inCorrelationSavepoint(ctx, tx, wait, func() (err error) {
-		if round, set, err = p.readRoundIn(ctx, tx, raised, adopt, read); err != nil {
+		if round, set, err = p.readRoundIn(ctx, tx, raised, adopt, from); err != nil {
 			return fmt.Errorf("the root inputs of %d alarms: %w", len(raised), err)
 		}
 		return nil
@@ -674,7 +674,7 @@ func (p *PG) stampUnasked(ctx context.Context, tx pgx.Tx, alarms []string) error
 	return err
 }
 
-func (p *PG) readRoundIn(ctx context.Context, tx pgx.Tx, raised []string, adopt bool, read *scope.Set) (correlate.Round, *ruleSet, error) {
+func (p *PG) readRoundIn(ctx context.Context, tx pgx.Tx, raised []string, adopt bool, from *listsFrom) (correlate.Round, *ruleSet, error) {
 	set := p.correlation.Load()
 	for range 4 {
 		if set == nil {
@@ -692,9 +692,9 @@ func (p *PG) readRoundIn(ctx context.Context, tx pgx.Tx, raised []string, adopt 
 			return correlate.Round{}, nil, err
 		}
 		if version == set.version {
-			if read == nil {
+			if from == nil {
 				run.unread = true
-			} else if err := set.loadLists(ctx, tx, round, run, *read); err != nil {
+			} else if err := set.loadLists(ctx, tx, round, run, *from); err != nil {
 				return correlate.Round{}, nil, err
 			}
 			round.Unasked = run.isUnasked
@@ -1007,11 +1007,12 @@ func splitRoots(m map[string]string) ([]string, []string) {
 
 // rootNow is where the chooser puts an open component alarm now, whatever root
 // it names today, the zero value for a root of its own, and the rules it was
-// asked by. It writes nothing. When it cannot be asked it stands alone. It is
-// asked once for each alarm released, so the lists a rule reads are left unread,
-// as when an alarm opens: the sweep reads them once for the batch (ADR-4578).
-func (p *PG) rootNow(ctx context.Context, tx pgx.Tx, alarmID string) (correlate.Rooting, *ruleSet, error) {
-	round, set, err := p.readRoundAs(ctx, tx, []string{alarmID}, false, correlationWait, nil)
+// asked by. It writes nothing. When it cannot be asked it stands alone. The
+// lists are read, or promotion would put back under its root one that a component
+// was just shown to answer for; batch has them read once for the alarms released
+// together.
+func (p *PG) rootNow(ctx context.Context, tx pgx.Tx, alarmID string, batch listBatch) (correlate.Rooting, *ruleSet, error) {
+	round, set, err := p.readRoundAs(ctx, tx, []string{alarmID}, false, correlationWait, &listsFrom{scope.Set{All: true}, batch})
 	if errors.Is(err, errNotCorrelated) {
 		slog.Warn("an alarm whose root cleared was not checked for another cause, so it stands alone", "facility", "rules", "alarm", alarmID, "error", err.Error())
 		return correlate.Rooting{}, nil, nil
@@ -1074,8 +1075,9 @@ func (p *PG) promoteDue(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return fmt.Errorf("storage: due promotions: %w", err)
 	}
+	batch := listBatch{}
 	for _, id := range ids {
-		if err := p.promoteOne(ctx, id, now); err != nil {
+		if err := p.promoteOne(ctx, id, now, batch); err != nil {
 			slog.Warn("a caused alarm whose root cleared was not promoted", "facility", "rules", "alarm", id, "error", err.Error())
 		}
 	}
@@ -1087,7 +1089,7 @@ func (p *PG) promoteDue(ctx context.Context, now time.Time) error {
 // upstream now explains it, it is re-pointed there and stays a caused alarm;
 // otherwise it is promoted, audited, health recomputed, and announced as
 // raised through the one queue seam, as a snooze's end announces (ADR-1318).
-func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) error {
+func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time, batch listBatch) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin promote: %w", err)
@@ -1122,7 +1124,7 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 	if !due {
 		return nil
 	}
-	other, set, err := p.rootNow(ctx, tx, alarmID)
+	other, set, err := p.rootNow(ctx, tx, alarmID, batch)
 	if err != nil {
 		return err
 	}

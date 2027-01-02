@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -298,45 +299,95 @@ func readListWorld(ctx context.Context, q querier, components []string, reads li
 	return w, nil
 }
 
-// loadLists reads, into run, the lists a round's rules may read, as far as read
+// listsFrom is where a round's lists are read from: the components read admits
+// and, for alarms asked one at a time, what the batch has read already.
+type listsFrom struct {
+	read  scope.Set
+	batch listBatch
+}
+
+// listBatch is the lists one batch has read, by the rules and the components
+// they are of: alarms released together are mostly under one cause.
+type listBatch map[listBatchKey]*listWorld
+
+type listBatchKey struct {
+	set   *ruleSet
+	sides string
+}
+
+// loadLists reads, into run, the lists a round's rules may read, as far as from
 // admits.
-func (s *ruleSet) loadLists(ctx context.Context, q querier, round correlate.Round, run *whenRun, read scope.Set) error {
+func (s *ruleSet) loadLists(ctx context.Context, q querier, round correlate.Round, run *whenRun, from listsFrom) error {
 	sides := s.listSides(round)
 	if len(sides) == 0 {
 		return nil
 	}
-	w, err := readListWorld(ctx, q, sides, s.listReads(), read)
+	key := listBatchKey{s, strings.Join(sides, " ")}
+	if w, ok := from.batch[key]; ok {
+		run.lists = w
+		return nil
+	}
+	w, err := readListWorld(ctx, q, sides, s.listReads(), from.read)
 	if err != nil {
 		return err
+	}
+	if from.batch != nil {
+		from.batch[key] = w
 	}
 	run.lists = w
 	return nil
 }
 
 // sharpenRules is the rules whose answer can change with what other components
-// show: each form with a list, its time limit and the value its events are read
-// from, as parallel lists. Any of them may fit an alarm it did not as the alarm
-// opened, with the lists unread: which other rule, if any, fitted then turns on
-// which are switched on.
-func (s *ruleSet) sharpenRules() (ids []string, limits []time.Duration, keys []string) {
+// show: each form with a list, and its time limit, as parallel lists. Some may
+// also fit an alarm they did not as it opened, with the lists unread, and those
+// come apart (keys), with the values their events are read from: every rule a
+// person wrote, and a shipped one where no rule in force fits an unread list on
+// the same value and relationship (as with "Upstream down" off). Asking about
+// ungrouped alarms costs a read every sweep, so it is done only then.
+func (s *ruleSet) sharpenRules() (ids []string, limits []time.Duration, keys []string, within []time.Duration) {
 	if s == nil || !s.whens.any() {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
+	type link struct {
+		event, protocol string
+		downstream      bool
+	}
+	unread := map[link]bool{}
 	for _, r := range s.rules {
-		if w := s.whens.of[formOf(r)]; w != nil && w.ReadsAround() {
-			ids, limits, keys = append(ids, r.ID), append(limits, r.TimeLimit), append(keys, r.Event)
+		if w := s.whens.of[formOf(r)]; w != nil && r.Shipped && r.Until == 0 && w.ReadsAround() && fitsUnread(w) {
+			for _, protocol := range r.Protocols {
+				unread[link{r.Event, protocol, r.Downstream}] = true
+			}
 		}
 	}
-	return ids, limits, keys
+	for _, r := range s.rules {
+		w := s.whens.of[formOf(r)]
+		if w == nil || !w.ReadsAround() {
+			continue
+		}
+		ids, limits = append(ids, r.ID), append(limits, r.TimeLimit)
+		if !r.Shipped || slices.ContainsFunc(r.Protocols, func(protocol string) bool { return !unread[link{r.Event, protocol, r.Downstream}] }) {
+			keys, within = append(keys, r.Event), append(within, r.TimeLimit)
+		}
+	}
+	return ids, limits, keys, within
+}
+
+// fitsUnread reports whether a shipped when holds with its lists unread, as an
+// alarm opens.
+func fitsUnread(w *rules.CorrelationWhen) bool {
+	holds, err := w.Holds(rules.CorrelationPair{Around: [2]*rules.CorrelationAround{noLists, noLists}})
+	return err == nil && holds
 }
 
 // sharpenDueSQL is the open alarms that opened, at $3, within the time limit of a
-// rule that reads a list (after $5, the earliest of those), read through
+// rule that reads a list (after $6, the earliest of those), read through
 // alarm_opened_idx: past that the reason
 // stays as it is. Of those, each one grouped by one of the rules $1 within that
 // rule's time limit ($2), with its direct cause still open. And, for each value
-// $4 such a rule explains, each one on it that opened within
-// that rule's time limit ($2): with no cause, or grouped by any rule with its
+// $4 such a rule may newly fit, each one on it that opened within
+// that rule's time limit ($5): with no cause, or grouped by any rule with its
 // direct cause still open, since a rule that reads no list may have grouped it
 // as it opened, before a rule that reads one could fit.
 const sharpenDueSQL = `with recent as materialized (
@@ -344,13 +395,13 @@ const sharpenDueSQL = `with recent as materialized (
 			coalesce(a.event_at, a.raised_at) as opened
 		from alarm a
 		where a.cleared_at is null and a.promoted_at is null
-			and coalesce(a.event_at, a.raised_at) > $5::timestamptz
+			and coalesce(a.event_at, a.raised_at) > $6::timestamptz
 	)
 	select a.id::text from unnest($1::uuid[], $2::interval[]) as r(id, within)
 	join recent a on a.correlation_rule_id = r.id and a.root_alarm_id is not null and a.opened > $3::timestamptz - r.within
 	join alarm c on c.id = a.cause_alarm_id and c.cleared_at is null
 	union
-	select a.id::text from unnest($4::text[], $2::interval[]) as r(key, within)
+	select a.id::text from unnest($4::text[], $5::interval[]) as r(key, within)
 	join component_event_rule e on e.sample_key = r.key
 	join recent a on a.raised_by_rule_id = e.id and a.opened > $3::timestamptz - r.within
 	left join alarm c on c.id = a.cause_alarm_id
@@ -366,9 +417,9 @@ const sharpenDueSQL = `with recent as materialized (
 func (p *PG) sharpenReasons(ctx context.Context, now time.Time) error {
 	set := p.correlation.Load()
 	var ids, keys []string
-	var limits []time.Duration
+	var limits, within []time.Duration
 	if set != nil {
-		if ids, limits, keys = set.sharpenRules(); len(ids) == 0 {
+		if ids, limits, keys, within = set.sharpenRules(); len(ids) == 0 {
 			return nil
 		}
 	}
@@ -395,11 +446,11 @@ func (p *PG) sharpenReasons(ctx context.Context, now time.Time) error {
 			return nil
 		}
 		p.correlation.CompareAndSwap(nil, set)
-		if ids, limits, keys = set.sharpenRules(); len(ids) == 0 {
+		if ids, limits, keys, within = set.sharpenRules(); len(ids) == 0 {
 			return nil
 		}
 	}
-	due, err := collectStrings(ctx, tx, sharpenDueSQL, ids, limits, now, keys, now.Add(-slices.Max(limits)))
+	due, err := collectStrings(ctx, tx, sharpenDueSQL, ids, limits, now, keys, within, now.Add(-slices.Max(append(slices.Clone(limits), within...))))
 	if err != nil {
 		return fmt.Errorf("storage: alarms whose reason may change: %w", err)
 	}

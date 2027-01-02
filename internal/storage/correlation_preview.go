@@ -260,10 +260,10 @@ func (p *PG) openOutcome(ctx context.Context, tx pgx.Tx, now *ruleSet, before, a
 	would := round
 	was := now.rulesFor(&round, taken)
 	run := next.rulesFor(&would, taken)
-	if err := now.loadLists(ctx, tx, round, was, read); err != nil {
+	if err := now.loadLists(ctx, tx, round, was, listsFrom{read: read}); err != nil {
 		return nil, err
 	}
-	if err := next.loadLists(ctx, tx, would, run, read); err != nil {
+	if err := next.loadLists(ctx, tx, would, run, listsFrom{read: read}); err != nil {
 		return nil, err
 	}
 	return &changeOutcome{round: round, set: next, move: correlate.Change(round, would.Rules), run: run}, nil

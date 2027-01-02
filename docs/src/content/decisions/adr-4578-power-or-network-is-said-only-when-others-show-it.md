@@ -23,13 +23,15 @@ refs: [4578, 4174, 4197]
      shipped one. So the sharper reason is said when it holds, and nobody has to set a priority.
   4. **The reason is checked again** while the alarm is within the rule's time limit and the cause is open, by the rule
      sweep. It only gets sharper, and nobody is told again. An alarm that no rule fits any more comes apart and is told.
-     The lists are not read as an alarm opens, or as one is released when its root clears: `upstream-power-lost` claims nothing from an empty one,
+     The lists are not read as an alarm opens: `upstream-power-lost` claims nothing from an empty one,
      `upstream-down` fits it, and a person's rule that reads one waits for the sweep, also where a rule that reads
      none grouped the alarm as it opened.
   5. **The lists are read live, not saved.** This is the exception to [ADR-4197](/developer/architecture/decisions/adr-4197/)
      point 6. That point keeps a value from changing what a rule said of an alarm. Here what other components show is
      the thing being asked, and it arrives after the alarm opens. They are read once for a whole check, only the steps and
-     keys the enabled rules name, only when a rule that reads one can apply, and never for an alarm that has closed: a preview of those counts them as not saved.
+     keys the enabled rules name, only when a rule that reads one can apply, and never for an alarm that has closed: a preview of those counts them as not saved. Alarms released when their root clears are
+     asked with the lists read, once for those under the same components: read unread, `upstream-down` would take back
+     one that a component was just shown to answer for.
   6. **A component is not put down to lost network on one it powers.** A switch on a PDU that carries the PDU's
      network is not why the PDU stopped: the PDU is the root, whichever opens first, while a rule about power fits
      the switch. This narrows ADR-4174 point 8, which gives a loop to the alarm that opened first.
