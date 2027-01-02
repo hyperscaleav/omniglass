@@ -345,7 +345,7 @@ func (p *PG) EnsurePlatform(ctx context.Context) error {
 		// The name is minted in the unplaced bucket, bare first: `platform`,
 		// or the next free `platform-<n>` when an operator's own system
 		// already holds it, so a release meeting that system still boots.
-		name, _, err := generateName(ctx, tx, systemMint(PlatformSystemName), systemNameScope(nil, nil), nil)
+		name, _, err := generateName(ctx, tx, systemMint(PlatformSystemName), systemNameScope(nil), nil)
 		if err != nil {
 			return fmt.Errorf("storage: name the platform system: %w", err)
 		}

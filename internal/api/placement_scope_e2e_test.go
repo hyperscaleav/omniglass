@@ -186,17 +186,17 @@ func TestASystemCreateRefusesALocationTheCallerCannotRead(t *testing.T) {
 	f := newPlacementFixture(t)
 
 	got := f.c.do(f.narrow, http.MethodPost, "/systems", map[string]any{
-		"name": "sub-a", "system_type_id": "board", "parent": "av-a", "location": "wing-a",
+		"name": "sub-a", "system_type_id": "board", "member_of": "av-a", "location": "wing-a",
 	}, http.StatusCreated)
 	if !strings.HasPrefix(label(t, got), "Wing A") {
 		t.Fatalf("in-scope create stored %q, want it to open with the location's label", label(t, got))
 	}
 
 	leakBody := map[string]any{
-		"name": "sub-b", "system_type_id": "board", "parent": "av-a", "location": "wing-b",
+		"name": "sub-b", "system_type_id": "board", "member_of": "av-a", "location": "wing-b",
 	}
 	f.c.do(f.narrow, http.MethodPost, "/systems:renderLabel", map[string]any{
-		"name": "sub-b", "system_type_id": "board", "parent": "av-a", "location": "wing-b",
+		"name": "sub-b", "system_type_id": "board", "member_of": "av-a", "location": "wing-b",
 	}, http.StatusUnprocessableEntity)
 	f.c.do(f.narrow, http.MethodPost, "/systems", leakBody, http.StatusUnprocessableEntity)
 
@@ -220,7 +220,7 @@ func TestAMoveRefusesALocationTheCallerCannotRead(t *testing.T) {
 		"name": "panel-a", "product": f.product.Name, "parent": f.rackID, "location": "wing-a",
 	}, http.StatusCreated)
 	f.c.do(f.narrow, http.MethodPost, "/systems", map[string]any{
-		"name": "sub-a", "system_type_id": "board", "parent": "av-a", "location": "wing-a",
+		"name": "sub-a", "system_type_id": "board", "member_of": "av-a", "location": "wing-a",
 	}, http.StatusCreated)
 
 	f.c.do(f.narrow, http.MethodPost, "/components/panel-a:move",
@@ -299,17 +299,14 @@ func TestAGrantOnOnlyTheWrittenTierBindsNoPlacement(t *testing.T) {
 	f.c.do(componentOnly, http.MethodPost, "/components/panel-unplaced:move",
 		map[string]any{"location": "wing-a"}, http.StatusUnprocessableEntity)
 
-	// The system tier is the same sentence with the other scope kind: a grant at
-	// av-a resolves system:create there and location:read nowhere.
+	// A system grant creates no system, inside another or not (#4588): a system
+	// it did not name is never in it.
 	systemOnly := userWithGrants(t, f.c.ctx, f.dsn, "av-a-deploy", []grant{
 		{role: "deploy", scopeKind: "system", scopeID: f.sysAID},
 	})
 	f.c.do(systemOnly, http.MethodPost, "/systems", map[string]any{
-		"name": "sub-unplaced", "system_type_id": "board", "parent": "av-a",
-	}, http.StatusCreated)
-	f.c.do(systemOnly, http.MethodPost, "/systems", map[string]any{
-		"name": "sub-placed", "system_type_id": "board", "parent": "av-a", "location": "wing-a",
-	}, http.StatusUnprocessableEntity)
+		"name": "sub-unplaced", "system_type_id": "board", "member_of": "av-a",
+	}, http.StatusForbidden)
 
 	// The read floor restores the bind. Same narrow write grant, plus the
 	// all-scoped viewer a real user carries beside it, and the body refused

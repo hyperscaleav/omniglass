@@ -25,7 +25,7 @@ What you see follows your grant, the same way as on [secrets](/admin-guide/value
 |---|---|
 | Everything | every location, system and component, and the platform |
 | A location | that location, the locations below it, and every system and component there |
-| A system | that system, the systems inside it, and the components in the one you were given |
+| A system | that system and the components in it, not the systems inside it |
 | A component | that component and the components below it |
 
 To give everything at a location one value, set it on the location.
@@ -51,7 +51,7 @@ other console fields that take a whole number, such as a property value or a con
 A rule's criteria may read a number variable (`int` or `float`) by name, `var["max-temperature"]`
 ([reading a variable](/concepts/rules/expressions/#reading-a-variable)), `int` and `float` only (tracked
 in [#3294](https://github.com/hyperscaleav/omniglass/issues/3294)). Saving a variable a rule reads evaluates
-the components under its owner whose rules read it again at once, and marks the systems under it due for
+the components under its owner whose rules read it again at once, and marks the systems it reaches due for
 the next tick. Its last row cannot be deleted while a rule reads it, on its own or with its owner, nor a
 row of another type created under its name: each is refused (409) naming the rules you may read.
 

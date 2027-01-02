@@ -11699,7 +11699,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "batchCreate",
 					Short:   "Create many systems in one write",
-					Long:    "Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs system:read, component:create and component:read, each reaching the system or the components it creates (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names); one that is missing or does not reach is a 403 naming it, before the write starts. Filling the slots of the system it makes needs no update permission, except that making the connections the standard declares needs component:update and command:issue on both ends. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403). Admission, as POST /systems: the batch's systems, and the drivers their slots attach, are checked together, so capacity_warnings names the queues they take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.",
+					Long:    "Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may be made inside (member_of) one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs system:read, component:create and component:read, each reaching the system or the components it creates (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names); one that is missing or does not reach is a 403 naming it, before the write starts. Filling the slots of the system it makes needs no update permission, except that making the connections the standard declares needs component:update and command:issue on both ends. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403). Admission, as POST /systems: the batch's systems, and the drivers their slots attach, are checked together, so capacity_warnings names the queues they take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.",
 					Example: "  omniglass system batchCreate --requests <json>",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -11714,7 +11714,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fRequests, "requests", "", "The systems to create, each the body POST /systems takes, in order: a parent before its children (a JSON array)")
+				cmd.Flags().StringVar(&fRequests, "requests", "", "The systems to create, each the body POST /systems takes, in order: a system before those made inside it (a JSON array)")
 				_ = cmd.MarkFlagRequired("requests")
 				cmd.Flags().BoolVar(&fValidateOnly, "validate-only", false, "Run every request in the transaction and roll it back: the response is what the write would create (names minted, ids empty), or the row that would refuse it, and nothing is written")
 				return cmd
@@ -11724,12 +11724,12 @@ func generatedCommands() []*cobra.Command {
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				var fLocation string
+				var fMemberOf string
 				var fName string
-				var fParent string
 				cmd := &cobra.Command{
 					Use:     "checkName",
 					Short:   "Check a system name",
-					Long:    "Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the root/unplaced bucket). Advisory (Save is still gated by the unique constraint). Gated by system:update. It serves a create form; a rename form checks its name with :rename and validate_only. The parent resolves within the caller's system:read scope and the location within location:read, so a reference outside read answers exactly what a reference to nothing answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.",
+					Long:    "Reports whether a proposed name is a valid slug and currently free where a create would put it (the location named, else that of member_of, else among the systems at no location). Advisory (Save is still gated by the unique constraint). Gated by system:update. It serves a create form; a rename form checks its name with :rename and validate_only. member_of resolves within the caller's system:read scope and the location within location:read, so a reference outside read answers exactly what a reference to nothing answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.",
 					Example: "  omniglass system checkName --name name",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -11738,19 +11738,19 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("location") {
 							body["location"] = fLocation
 						}
+						if cmd.Flags().Changed("member-of") {
+							body["member_of"] = fMemberOf
+						}
 						if cmd.Flags().Changed("name") {
 							body["name"] = fName
-						}
-						if cmd.Flags().Changed("parent") {
-							body["parent"] = fParent
 						}
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fLocation, "location", "", "The location (by name or uuid) the entity would be placed at, if any and if unparented; ignored by the locations check")
+				cmd.Flags().StringVar(&fLocation, "location", "", "The location (by name or uuid) the system would be placed at; omit with no member_of for one at no location")
+				cmd.Flags().StringVar(&fMemberOf, "member-of", "", "The system (by name or uuid) the new one would be made inside, whose location it takes when none is named")
 				cmd.Flags().StringVar(&fName, "name", "", "The proposed name to check")
 				_ = cmd.MarkFlagRequired("name")
-				cmd.Flags().StringVar(&fParent, "parent", "", "The parent (by name or uuid) the entity would be created under, if any; omit for a root/unplaced check")
 				return cmd
 			}()
 			return cmd
@@ -11841,16 +11841,16 @@ func generatedCommands() []*cobra.Command {
 				var fExpectedName string
 				var fLabel string
 				var fLocation string
+				var fMemberOf string
 				var fName string
 				var fOutpost string
-				var fParent string
 				var fSlots string
 				var fStandardId string
 				var fSystemTypeId string
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a system",
-					Long:    "Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs system:read, component:create and component:read, each reaching the system or the components it creates, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it; one that is missing or does not reach is a 403 naming it, before the write starts), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Filling the slots of the system it makes needs no update permission, except that making the connections the standard declares needs component:update and command:issue on both ends. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403). Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: the create is checked with the drivers its slots attach (each an attach, as POST /endpoints is); when it takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.",
+					Long:    "Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs system:read, component:create and component:read, each reaching the system or the components it creates, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it; one that is missing or does not reach is a 403 naming it, before the write starts), optionally inside another system (member_of: it is added there with no slot, which takes system:update on that system), at a location, conforming to a standard, and classified as a system_type. Filling the slots of the system it makes needs no update permission, except that making the connections the standard declares needs component:update and command:issue on both ends. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403). Gated by system:create. It takes an all-scoped system:create grant, or a location (the one named, else the outer system's) inside one of the caller's location-scoped system:create grants; any other is a 403 that says what would do. A member_of system the caller cannot read is the same 404 as one that does not exist, and one it can read but not update is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: the create is checked with the drivers its slots attach (each an attach, as POST /endpoints is); when it takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.",
 					Example: "  omniglass system create --name boardroom-a",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -11865,14 +11865,14 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("location") {
 							body["location"] = fLocation
 						}
+						if cmd.Flags().Changed("member-of") {
+							body["member_of"] = fMemberOf
+						}
 						if cmd.Flags().Changed("name") {
 							body["name"] = fName
 						}
 						if cmd.Flags().Changed("outpost") {
 							body["outpost"] = fOutpost
-						}
-						if cmd.Flags().Changed("parent") {
-							body["parent"] = fParent
 						}
 						if cmd.Flags().Changed("slots") {
 							body["slots"] = jsonOrString(fSlots)
@@ -11889,9 +11889,9 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fExpectedName, "expected-name", "", "The name a create form previewed (POST /systems:renderLabel returns it). The create is refused with a 409 naming what it would produce instead, rather than silently landing a different name, if the number was taken or the system_type's stem moved while the form was open. It does not name the row (the platform still does, and the row is still name_generated): it only asserts what that name will be. Applies only when the platform names the row: sending it beside a name is a 422.")
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads; the name is the address")
 				cmd.Flags().StringVar(&fLocation, "location", "", "Location name this system is placed at")
+				cmd.Flags().StringVar(&fMemberOf, "member-of", "", "A system to make this one inside, by name or uuid: it is added there with no slot. With no location named it takes that system's. Takes system:update on that system. Omit to make it inside none")
 				cmd.Flags().StringVar(&fName, "name", "", "Name, unique within its placement (the address; lowercase letters, digits, hyphens). Omit to have the platform generate one from the system_type's stem.")
 				cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost the endpoints of the slots' components are placed on; needed when any slot attaches. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read")
-				cmd.Flags().StringVar(&fParent, "parent", "", "Parent system name; omit for a root system")
 				cmd.Flags().StringVar(&fSlots, "slots", "", "A product per slot of the standard the system is built to, by slot name: each slot named gets a component of its product, filled to the slot's quorum and assigned, in the same transaction; a slot left out lands empty and understaffed. The product must be one of the slot's pinned products when it pins any, else a product of a type it accepts (a 422 naming the slot otherwise). Needs standard_id naming a standard you hold, and beside system:create the permissions the create's own description lists (a JSON object)")
 				cmd.Flags().StringVar(&fStandardId, "standard-id", "", "The standard it conforms to, by handle or uuid; omit for a one-off system")
 				cmd.Flags().StringVar(&fSystemTypeId, "system-type-id", "", "The system_type it is classified as (what it is for), by name or uuid; omit to leave it unclassified")
@@ -11904,7 +11904,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <name>",
 					Short:   "Delete a system",
-					Long:    "Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split. A component with no location of its own sits where its primary system does. A delete that leaves a member in one other system moves it, and is refused (403) if that would give you a right over it that you do not hold now. Connections belong to their components, so they stay when a system is deleted. Hard delete: the row is removed.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+					Long:    "Deletes a system, refused (409) while it is still referenced elsewhere. The systems in it stay: only their membership goes. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split. A component with no location of its own sits where its primary system does. A delete that leaves a member in one other system moves it, and is refused (403) if that would give you a right over it that you do not hold now. Connections belong to their components, so they stay when a system is deleted. Hard delete: the row is removed.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 					Example: "  omniglass system delete <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -12406,11 +12406,10 @@ func generatedCommands() []*cobra.Command {
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				var fLocation string
-				var fParent string
 				cmd := &cobra.Command{
 					Use:     "move <name>",
 					Short:   "Move a system",
-					Long:    "Relocates and/or re-parents a system: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is scope-injected, and one that would put the system inside itself, or inside a system it already holds through parents and memberships at any depth, is a 422 naming both; clearing parent to root requires an all-scoped move grant. A separate act from update, and a separately grantable one (system:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. A relocate or a reparent recomputes location health at both ends (the place it left and the one it is at now), since a location counts a system only when no system around it is at that location too. A taken name at the destination is a 409. A move can RENAME the system: a platform-generated name is scoped to its placement bucket, so a move that changes the bucket re-mints the name and the ordinal in the destination. A move that changes no bucket, including a re-stated placement and a relocate of a parented system (a parent wins over a location), leaves the name alone, and an operator-typed name is never touched. Gated by system:move; read and move scopes drive the 404 versus 403 split, for the system moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). system:move has to hold at the destination too (403). A component that moves along and is in more than one system takes component:move on the components of every one of them (403, naming none). A move is refused (403) if it would give you a right, over anything that moves, that you do not hold now. The refusal names no row. What moves is this row, what is inside it, and the components in a system that moves.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+					Long:    "Relocates a system: location is required (422 otherwise), a name to set it and an empty string to clear it. Putting a system inside another is a membership, not a move (/systems/{name}/member-systems). A separate act from update, and a separately grantable one (system:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one location's roles and under another's. Recorded under its own audit verb, move, distinct from update. A move recomputes location health at both ends (the place it left and the one it is at now). A taken name at the destination is a 409. A move can RENAME the system: a platform-generated name is scoped to its location, so a move that changes it re-mints the name and the ordinal in the destination. A re-stated location leaves the name alone, and an operator-typed name is never touched. Gated by system:move; read and move scopes drive the 404 versus 403 split, and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). system:move has to hold at the destination too (403). A component that moves along and is in more than one system takes component:move on the components of every one of them (403, naming none). A move is refused (403) if it would give you a right, over anything that moves, that you do not hold now. The refusal names no row. What moves is this row and the components that take their location from it.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 					Example: "  omniglass system move <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -12419,14 +12418,10 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("location") {
 							body["location"] = fLocation
 						}
-						if cmd.Flags().Changed("parent") {
-							body["parent"] = fParent
-						}
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
 				cmd.Flags().StringVar(&fLocation, "location", "", "Relocates the system to this location name. An empty string clears its placement.")
-				cmd.Flags().StringVar(&fParent, "parent", "", "Re-parents the system within the system tree to this system name; scope-injected, and refused when this system already holds that one, through parents or memberships. An empty string makes it a root system (requires an all-scoped move grant).")
 				return cmd
 			}()
 			return cmd
@@ -12658,14 +12653,14 @@ func generatedCommands() []*cobra.Command {
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				var fLocation string
+				var fMemberOf string
 				var fName string
-				var fParent string
 				var fStandardId string
 				var fSystemTypeId string
 				cmd := &cobra.Command{
 					Use:     "renderLabel",
 					Short:   "Draft the name and label a system create would store",
-					Long:    "The system tier of :renderLabel on components. Drafts the name and the label a system create would stamp, allocating nothing: the ordinal is read from the placement bucket and the drafted name is posted back as expected_name on the create. A system suppresses the first ordinal in a bucket, so the first board-meeting in a room drafts as board-meeting and the second as board-meeting-2. Omitting name drafts the name the platform would mint and refuses (422) an unclassified system, the same refusal a nameless create gives, since the stem lives on the system_type. Gated by system:create; the parent resolves exactly as the create resolves it (within system:create, a parent outside system:read the same 404 as one that does not exist) and the location ref within location:read, because a system's label can carry its location's. Omitting parent drafts a root, admitted exactly where the create admits it: an all-scoped system:create grant, or a location inside one of the caller's location-scoped system:create grants. A root the create refuses on its grant is refused (403) with the create's own refusal.",
+					Long:    "The system tier of :renderLabel on components. Drafts the name and the label a system create would stamp, allocating nothing: the ordinal is read from the placement bucket and the drafted name is posted back as expected_name on the create. A system suppresses the first ordinal in a bucket, so the first board-meeting in a room drafts as board-meeting and the second as board-meeting-2. Omitting name drafts the name the platform would mint and refuses (422) an unclassified system, the same refusal a nameless create gives, since the stem lives on the system_type. Gated by system:create; member_of and the location are admitted exactly as the create admits them, and refused with its refusals.",
 					Example: "  omniglass system renderLabel",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -12674,11 +12669,11 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("location") {
 							body["location"] = fLocation
 						}
+						if cmd.Flags().Changed("member-of") {
+							body["member_of"] = fMemberOf
+						}
 						if cmd.Flags().Changed("name") {
 							body["name"] = fName
-						}
-						if cmd.Flags().Changed("parent") {
-							body["parent"] = fParent
 						}
 						if cmd.Flags().Changed("standard-id") {
 							body["standard_id"] = fStandardId
@@ -12690,8 +12685,8 @@ func generatedCommands() []*cobra.Command {
 					},
 				}
 				cmd.Flags().StringVar(&fLocation, "location", "", "The location this system will sit at, by name or uuid. Resolved within the caller's location:read scope.")
+				cmd.Flags().StringVar(&fMemberOf, "member-of", "", "The system the new one would be made inside, by name or uuid. Its name goes in front of a drafted name. Takes system:update on it, as the create does.")
 				cmd.Flags().StringVar(&fName, "name", "", "The name the row will carry. Omit it to draft the name and label the platform would produce; supply it to draft the label an operator-named row would carry, which has no ordinal at all.")
-				cmd.Flags().StringVar(&fParent, "parent", "", "The parent system, by name or uuid. Part of the placement bucket a generated name's ordinal is read from. Resolved within the caller's system:create scope.")
 				cmd.Flags().StringVar(&fStandardId, "standard-id", "", "The standard this system conforms to, by name or uuid; omit for a one-off system")
 				cmd.Flags().StringVar(&fSystemTypeId, "system-type-id", "", "The system_type this system is classified by, by name or uuid. Required to render a generated name's label: the stem lives on that catalog row.")
 				return cmd
@@ -12969,7 +12964,7 @@ func generatedCommands() []*cobra.Command {
 						cmd := &cobra.Command{
 							Use:     "delete <name> <slot> <child>",
 							Short:   "Take a system out of a slot",
-							Long:    "Takes a system out of the slot, leaving the slot short until another fills it. Taking it out of its last slot on this system ends its membership; a child stays a child of this system. A system that was not filling the slot is a 404. Audited. Gated by system:update, needed on both systems, as assigning does. Hard delete: the row is removed.\n\nArguments:\n  <name>  The parent system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.\n  <child>  The system that fills the slot: its name (looked up among this system's children first), uuid or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+							Long:    "Takes a system out of the slot, leaving the slot short until another fills it. Taking it out of its last slot on this system ends its membership, so it is no longer inside this system; add it as a member again if it should stay. A system that was not filling the slot is a 404. Audited. Gated by system:update, needed on both systems, as assigning does. Hard delete: the row is removed.\n\nArguments:\n  <name>  The outer system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.\n  <child>  The system that fills the slot: its name (looked up among this system's members first), uuid or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 							Example: "  omniglass system slot system-assignment delete <name> <slot> codec-a",
 							Args:    pathArgs(3),
 							RunE: func(cmd *cobra.Command, args []string) error {
@@ -12986,7 +12981,7 @@ func generatedCommands() []*cobra.Command {
 						cmd := &cobra.Command{
 							Use:     "update <name> <slot> <child>",
 							Short:   "Put a system in a slot",
-							Long:    "Puts a system in a slot that holds systems, which makes it a member of this system. It need not be a child of this system: any system the caller may update fills a slot on any other. The child counts as satisfying the slot unless it has an outage-level open alarm, so the shipped system rules raise on the parent when the child is in outage; its own health never moves the parent's directly. Refused with a 409 naming both systems when this system is the child, or the child already holds this system: through systems that are its members or that it is the parent of, at any depth. Refused with a 409 when either system is the platform system, which takes no system as a member and joins none. Refused with a 422 when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on its parent: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403.\n\nArguments:\n  <name>  The parent system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.\n  <child>  The system that fills the slot: its name (looked up among this system's children first), uuid or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+							Long:    "Puts a system in a slot that holds systems, which makes it a member of this system. Any system the caller may update fills a slot on any other. The child counts as satisfying the slot unless it has an outage-level open alarm, so the shipped system rules raise on this system when the child is in outage; its own health never moves this system's directly. Refused with a 409 naming both systems when this system is the child, or the child already holds this system: through systems that are its members, at any depth. Refused with a 409 when either system is the platform system, which takes no system as a member and joins none. Refused with a 422 when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on a system: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403.\n\nArguments:\n  <name>  The outer system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.\n  <child>  The system that fills the slot: its name (looked up among this system's members first), uuid or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 							Example: "  omniglass system slot system-assignment update <name> <slot> codec-a",
 							Args:    pathArgs(3),
 							RunE: func(cmd *cobra.Command, args []string) error {

@@ -34,7 +34,7 @@ func TestAChildSystemFillsASlotThroughTheAPI(t *testing.T) {
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 
 	c.do(owner, http.MethodPost, "/systems", map[string]any{"name": "room-1"}, http.StatusCreated)
-	c.do(owner, http.MethodPost, "/systems", map[string]any{"name": "codec-a", "parent": "room-1"}, http.StatusCreated)
+	c.do(owner, http.MethodPost, "/systems", map[string]any{"name": "codec-a", "member_of": "room-1"}, http.StatusCreated)
 	c.do(owner, http.MethodPost, "/systems", map[string]any{"name": "stray"}, http.StatusCreated)
 	c.do(owner, http.MethodPatch, "/systems/room-1/slots/codecs",
 		map[string]any{"label": "Codecs", "holds": "systems"}, http.StatusOK)
@@ -94,9 +94,6 @@ func TestAChildSystemFillsASlotThroughTheAPI(t *testing.T) {
 		t.Fatalf("room-1's health members = %+v, want codec-a as a system in codecs", report.Members)
 	}
 
-	// A fill does not need the child inside the system, so it can move out
-	// and keep filling the slot (#3636).
-	c.do(owner, http.MethodPost, "/systems/codec-a:move", map[string]any{"parent": ""}, http.StatusOK)
 	c.do(owner, http.MethodPatch, "/systems/room-1/slots/codecs", map[string]any{"holds": "components"}, http.StatusConflict)
 
 	c.do(owner, http.MethodDelete, put+"codec-a", nil, http.StatusNoContent)

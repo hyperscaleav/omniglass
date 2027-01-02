@@ -31,7 +31,6 @@ func newParentRefusalFixture(t *testing.T) *parentRefusalFixture {
 	f.c.do(f.owner, http.MethodPost, "/components", map[string]any{
 		"name": "plate", "product": "generic-device", "parent": "rack",
 	}, http.StatusCreated)
-	f.c.do(f.owner, http.MethodPost, "/systems", map[string]any{"name": "sub-av", "parent": "av"}, http.StatusCreated)
 	f.c.do(f.owner, http.MethodPost, "/locations", map[string]any{
 		"name": "annex-2", "location_type": "building", "parent": "east",
 	}, http.StatusCreated)
@@ -78,6 +77,15 @@ func TestAParentOutsideReadIsNotDisclosedOnAnyCreateDraftOrMove(t *testing.T) {
 			return b
 		}
 	}
+	inside := func(extra map[string]any) func(string) map[string]any {
+		return func(outer string) map[string]any {
+			b := map[string]any{"member_of": outer}
+			for k, v := range extra {
+				b[k] = v
+			}
+			return b
+		}
+	}
 	ops := []parentOp{
 		{"component create", f.techEast, f.floored, "/components", comp(map[string]any{"name": "probe", "product": "generic-device"}),
 			"rack", http.StatusCreated, "rack-west", api.ErrComponentParentOutOfScope},
@@ -85,12 +93,10 @@ func TestAParentOutsideReadIsNotDisclosedOnAnyCreateDraftOrMove(t *testing.T) {
 			"rack", http.StatusOK, "rack-west", api.ErrComponentParentOutOfScope},
 		{"component move", f.mover, f.moverFloored, "/components/plate:move", comp(nil),
 			"rack", http.StatusOK, "rack-west", api.ErrComponentParentOutOfScope},
-		{"system create", f.techEast, f.floored, "/systems", comp(map[string]any{"name": "probe"}),
-			"av", http.StatusCreated, "av-west", api.ErrSystemParentOutOfScope},
-		{"system draft", f.techEast, f.floored, "/systems:renderLabel", comp(map[string]any{"name": "probe-d"}),
-			"av", http.StatusOK, "av-west", api.ErrSystemParentOutOfScope},
-		{"system move", f.mover, f.moverFloored, "/systems/sub-av:move", comp(nil),
-			"av", http.StatusOK, "av-west", api.ErrSystemParentOutOfScope},
+		{"system create", f.techEast, f.floored, "/systems", inside(map[string]any{"name": "probe"}),
+			"av", http.StatusCreated, "av-west", api.ErrSystemOuterOutOfScope},
+		{"system draft", f.techEast, f.floored, "/systems:renderLabel", inside(map[string]any{"name": "probe-d"}),
+			"av", http.StatusOK, "av-west", api.ErrSystemOuterOutOfScope},
 		{"location create", f.techEast, f.floored, "/locations", comp(map[string]any{"name": "probe", "location_type": "room"}),
 			"annex", http.StatusCreated, "west", "forbidden"},
 		{"location draft", f.techEast, f.floored, "/locations:renderLabel", comp(map[string]any{"name": "probe-d", "location_type": "room"}),
@@ -161,5 +167,5 @@ func TestAScopedRootCreateSaysWhatWouldAdmitIt(t *testing.T) {
 	// The owner is served under a parent too, the body the scoped callers above
 	// are refused on.
 	f.c.do(f.owner, http.MethodPost, "/components", map[string]any{"name": "probe", "product": "generic-device", "parent": "rack-west"}, http.StatusCreated)
-	f.c.do(f.owner, http.MethodPost, "/systems", map[string]any{"name": "probe", "parent": "av-west"}, http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/systems", map[string]any{"name": "probe", "member_of": "av-west"}, http.StatusCreated)
 }

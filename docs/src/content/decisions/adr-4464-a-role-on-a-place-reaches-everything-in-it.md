@@ -2,7 +2,7 @@
 title: "A role on a place reaches everything in it"
 date: 2026-12-30
 status: Accepted
-summary: "A role on a location does what it says to everything there and below. A role on a system does the same to the systems inside it and to its own components, one step and no further. A component in more than one system is deleted or moved only by someone who may do that on every one of them. Replaces the list of special cases in ADR-1498, ADR-2687, ADR-3873 and ADR-4076"
+summary: "A role on a location does what it says to everything there and below. A role on a system does the same to its own components, one step and no further. Amended by #4588: it no longer reaches the systems inside it. A component in more than one system is deleted or moved only by someone who may do that on every one of them. Replaces the list of special cases in ADR-1498, ADR-2687, ADR-3873 and ADR-4076"
 refs: [4464, 10, 1498, 2687, 3873, 4076, 4446]
 ---
 
@@ -15,7 +15,7 @@ refs: [4464, 10, 1498, 2687, 3873, 4076, 4446]
      and all they own.
   2. **On a system**, it does the same to the system and the components in it, wherever they are placed. It is one
      step: not those components' other systems. It reaches the systems inside that one, as it did before, but not
-     the components of those.
+     the components of those. (**Amended by #4588:** it no longer reaches the systems inside.)
   3. **A component in more than one system** is deleted or moved only by someone who may do that on all of them.
      This holds when it moves along with a system or a location too. Any one of them is enough to edit it, command
      it, or take it out of your own system. The refusal names no system.
@@ -32,3 +32,4 @@ refs: [4464, 10, 1498, 2687, 3873, 4076, 4446]
 - **Breaking:** a role on a location or a system reaches more than it did, secrets included. Deleting or moving a
   shared component takes more than it did. A system or a component inside another, with a location of its own, goes
   by that location alone, where a role on the outer one's location used to reach it.
+- **Amended (#4588):** a role on an outer system no longer reaches the systems inside it ([ADR-4588](/developer/architecture/decisions/adr-4588/)).

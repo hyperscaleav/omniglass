@@ -45,7 +45,7 @@ func TestTheLabKeepsItsSystemsAcrossMembership(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, n := range []string{room + "-east", room + "-west"} {
-		if _, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: n, ParentName: new(room)}, r.all, r.all, r.all); err != nil {
+		if _, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: n, MemberOf: new(room), MemberOfWrite: r.all}, r.all, r.all, r.all); err != nil {
 			t.Fatal(err)
 		}
 	}

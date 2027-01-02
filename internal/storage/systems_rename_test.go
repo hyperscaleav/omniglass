@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"errors"
+	"github.com/jackc/pgx/v5"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
@@ -29,7 +30,7 @@ func TestRenameSystem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "av-child", ParentName: strptr("av-root")}, all, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "av-child", MemberOf: strptr("av-root"), MemberOfWrite: everything}, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 
@@ -57,14 +58,9 @@ func TestRenameSystem(t *testing.T) {
 		t.Fatalf("get by old name = %v, want ErrSystemNotFound", err)
 	}
 
-	// The child's parent_id (a UUID FK) is untouched: the child still resolves and
-	// its parent is the same row.
-	got, err := gw.GetSystem(ctx, "av-child", all)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.ParentID == nil || *got.ParentID != up.ID {
-		t.Fatalf("child parent_id = %v, want %q (rename must not touch UUID FKs)", got.ParentID, up.ID)
+	// The membership holds ids, so the inner system is still in the renamed one.
+	if n := memberCount(t, dsn, up.ID); n != 1 {
+		t.Fatalf("systems in the renamed one = %d, want 1", n)
 	}
 
 	// The old name is free; a create can reuse it.
@@ -72,16 +68,13 @@ func TestRenameSystem(t *testing.T) {
 		t.Fatalf("old name should be free after rename: %v", err)
 	}
 
-	// Renaming onto a taken name -> ErrSystemExists (the API's 409). The
-	// collision has to land in av-child's OWN placement bucket (#627 scopes
-	// name uniqueness to placement): av-child is a child of av-root-renamed
-	// (system_parent_name_key), so newName itself (the root/orphan bucket)
-	// can no longer collide with it; a sibling under the same parent can.
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "av-sibling", ParentName: strptr(newName)}, all, all, all); err != nil {
+	// Renaming onto a taken name -> ErrSystemExists (the API's 409). av-child
+	// is at no location, as av-sibling is, so the two share a name space.
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "av-sibling"}, all, all, all); err != nil {
 		t.Fatalf("sibling for dup-rename case: %v", err)
 	}
-	if _, err := gw.RenameSystem(ctx, "", "av-child", "av-sibling", all, all, false); !errors.Is(err, storage.ErrSystemExistsUnderParent) {
-		t.Fatalf("dup rename err = %v, want ErrSystemExistsUnderParent", err)
+	if _, err := gw.RenameSystem(ctx, "", "av-child", "av-sibling", all, all, false); !errors.Is(err, storage.ErrSystemExistsUnplaced) {
+		t.Fatalf("dup rename err = %v, want ErrSystemExistsUnplaced", err)
 	}
 
 	// Bad slug -> ErrInvalidEntityName (before touching the DB).
@@ -115,4 +108,20 @@ func TestRenameSystem(t *testing.T) {
 	}
 
 	assertOneRenameAudit(t, ctx, gw, "system", root.ID)
+}
+
+// memberCount is how many systems are directly in one.
+func memberCount(t *testing.T, dsn, outerID string) int {
+	t.Helper()
+	conn, err := pgx.Connect(context.Background(), dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer conn.Close(context.Background())
+	var n int
+	if err := conn.QueryRow(context.Background(), `select count(*) from membership_relationship
+		where downstream_system_id = $1::uuid and upstream_system_id is not null`, outerID).Scan(&n); err != nil {
+		t.Fatalf("count members: %v", err)
+	}
+	return n
 }

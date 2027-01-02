@@ -113,9 +113,9 @@ func componentRelated(cs ...*storage.Component) []relatedRef {
 }
 
 func systemRelated(ss ...*storage.System) []relatedRef {
-	out := make([]relatedRef, 0, 2*len(ss))
+	out := make([]relatedRef, 0, len(ss))
 	for _, s := range ss {
-		out = append(out, relatedRef{"location", s.LocationID}, relatedRef{"system", s.ParentID})
+		out = append(out, relatedRef{"location", s.LocationID})
 	}
 	return out
 }
@@ -139,12 +139,11 @@ func (r relatedReads) componentBody(c *storage.Component) componentBody {
 	return b
 }
 
-// systemBody is a system's wire form: its location and its parent by name and
-// label, each with its id where its reader may open it.
+// systemBody is a system's wire form: its location by name and label, with its
+// id where its reader may open it.
 func (r relatedReads) systemBody(s *storage.System) systemBody {
 	b := toSystemBody(s)
 	r.openOnly("location", &b.LocationID)
-	r.openOnly("system", &b.ParentID)
 	return b
 }
 

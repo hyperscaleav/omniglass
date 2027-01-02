@@ -12,8 +12,8 @@ const sys = (key: string, name: string, extra: Partial<System> = {}): System =>
 // standards it takes is slot_fit's to judge (#4009).
 describe("offeredChildren", () => {
   const room = sys("room", "room-101");
-  const child = sys("child", "codec-a", { parent_id: uuidFor("room") } as Partial<System>);
-  const elsewhere = sys("elsewhere", "codec-b", { parent_id: uuidFor("other-room") } as Partial<System>);
+  const child = sys("child", "codec-a");
+  const elsewhere = sys("elsewhere", "codec-b");
   const top = sys("top", "codec-c");
 
   it("offers systems from anywhere, not only this system's children", () => {
@@ -47,33 +47,33 @@ describe("offeredChildren", () => {
 });
 
 describe("childInSlot", () => {
-  it("finds a system in the slot by name even when it is not a child", () => {
-    const elsewhere = sys("elsewhere", "codec-b", { parent_id: uuidFor("other-room") } as Partial<System>);
+  it("finds a system in the slot by name wherever it is", () => {
+    const elsewhere = sys("elsewhere", "codec-b");
     expect(childInSlot(uuidFor("room"), "codecs", "codec-b", [elsewhere], undefined)).toBe(uuidFor("elsewhere"));
   });
 
-  // Any system can fill a slot now (#3636), so this system's own child is no
-  // better a guess than a system from elsewhere with the same name.
-  it("names no system when its own child and another system share the name", () => {
-    const child = sys("child", "codec", { parent_id: uuidFor("room") } as Partial<System>);
-    const twin = sys("twin", "codec", { parent_id: uuidFor("other-room") } as Partial<System>);
+  // Any system can fill a slot now (#3636), so neither of two with one name is
+  // the better guess.
+  it("names no system when two systems share the name", () => {
+    const child = sys("child", "codec");
+    const twin = sys("twin", "codec");
     expect(childInSlot(uuidFor("room"), "codecs", "codec", [twin, child], undefined)).toBeUndefined();
   });
 
-  it("finds its own child when no other system has the name", () => {
-    const child = sys("child", "codec", { parent_id: uuidFor("room") } as Partial<System>);
-    const other = sys("other", "display", { parent_id: uuidFor("other-room") } as Partial<System>);
+  it("finds the one system when no other system has the name", () => {
+    const child = sys("child", "codec");
+    const other = sys("other", "display");
     expect(childInSlot(uuidFor("room"), "codecs", "codec", [other, child], undefined)).toBe(uuidFor("child"));
   });
 
   it("names no system when health has not answered and two outside it share the name", () => {
-    const one = sys("one", "codec", { parent_id: uuidFor("other-room") } as Partial<System>);
-    const two = sys("two", "codec", { parent_id: uuidFor("third-room") } as Partial<System>);
+    const one = sys("one", "codec");
+    const two = sys("two", "codec");
     expect(childInSlot(uuidFor("room"), "codecs", "codec", [one, two], undefined)).toBeUndefined();
   });
 
   it("takes the id health gives over any name match", () => {
-    const one = sys("one", "codec", { parent_id: uuidFor("other-room") } as Partial<System>);
+    const one = sys("one", "codec");
     const health = { members: [{ kind: "system", id: uuidFor("two"), name: "codec", slot: "codecs" }] } as unknown as FleetHealth;
     expect(childInSlot(uuidFor("room"), "codecs", "codec", [one], health)).toBe(uuidFor("two"));
   });

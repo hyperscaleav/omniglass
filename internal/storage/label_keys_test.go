@@ -129,7 +129,7 @@ func TestNoLabelKeyReadsAScanSubqueryColumn(t *testing.T) {
 	}
 	s := &System{
 		StandardName: sentinel("standard_handle"), SystemTypeName: sentinel("system_type_handle"),
-		MemberCount: count, ParentName: sentinel("parent_name"), LocationName: sentinel("location_name"),
+		MemberCount: count, LocationName: sentinel("location_name"),
 	}
 	l := &Location{LocationType: *sentinel("location_type"), ParentName: sentinel("parent_name")}
 

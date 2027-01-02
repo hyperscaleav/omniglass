@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/seed"
@@ -90,14 +91,14 @@ func TestSystemCreateGeneratesFromTypeStem(t *testing.T) {
 		t.Fatalf("the second room's only board-meeting = %q, want board-meeting (a placement bucket counts alone)", elsewhere.Name)
 	}
 
-	// And the parent bucket is its own too, which is what makes system need
-	// THREE buckets where a location needs two.
-	nested, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), ParentName: &first.ID}, all, all, all)
+	// One made inside another takes the outer name in front, so it shares the
+	// room's names with no one.
+	nested, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), MemberOf: &first.ID, MemberOfWrite: everything}, all, all, all)
 	if err != nil {
-		t.Fatalf("create under a parent system: %v", err)
+		t.Fatalf("create inside a system: %v", err)
 	}
-	if nested.Name != "board-meeting" {
-		t.Fatalf("the only board-meeting under a parent = %q, want board-meeting", nested.Name)
+	if want := first.Name + "-board-meeting"; nested.Name != want {
+		t.Fatalf("the only board-meeting inside %s = %q, want %q", first.Name, nested.Name, want)
 	}
 }
 
@@ -336,43 +337,33 @@ func TestSystemMoveWithoutABucketChangeKeepsTheName(t *testing.T) {
 		t.Fatalf("a no-op move renamed the system to %q", noop.Name)
 	}
 
-	// A parented system relocated to another location keeps its parent bucket
-	// (a parent wins over a location), so that move changes no bucket either.
-	parent, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "the-plant", SystemTypeID: strp("board"), LocationName: &room}, all, all, all)
+	// A system inside another is named under it, at its location.
+	outer, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "the-plant", SystemTypeID: strp("board"), LocationName: &room}, all, all, all)
 	if err != nil {
-		t.Fatalf("create the parent: %v", err)
+		t.Fatalf("create the outer system: %v", err)
 	}
-	child, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), ParentName: &parent.Name}, all, all, all)
+	inner, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), MemberOf: &outer.Name, MemberOfWrite: everything}, all, all, all)
 	if err != nil {
-		t.Fatalf("create the child: %v", err)
+		t.Fatalf("create inside it: %v", err)
 	}
-	if child.Name != "board-meeting" {
-		t.Fatalf("the child create = %q, want board-meeting (its parent is its bucket)", child.Name)
+	if inner.Name != "the-plant-board-meeting" {
+		t.Fatalf("the create inside = %q, want the-plant-board-meeting", inner.Name)
 	}
-	sibling, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), ParentName: &parent.Name}, all, all, all)
+	sibling, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), MemberOf: &outer.Name, MemberOfWrite: everything}, all, all, all)
 	if err != nil {
-		t.Fatalf("create the child's sibling: %v", err)
+		t.Fatalf("create its sibling: %v", err)
 	}
-	if _, err := gw.RenameSystem(ctx, "", child.ID, "the-annex", all, all, false); err != nil {
-		t.Fatalf("rename the child: %v", err)
+	// Leaving the outer system changes no name, and neither does a move that
+	// states where it already is.
+	if err := gw.RemoveMemberSystem(ctx, "", outer.ID, sibling.ID, all, all); err != nil {
+		t.Fatalf("take the sibling out: %v", err)
 	}
-	relocated, err := gw.MoveSystem(ctx, "", sibling.ID, storage.SystemMove{LocationName: &room}, all, all, all)
+	restated, err := gw.MoveSystem(ctx, "", sibling.ID, storage.SystemMove{LocationName: &room}, all, all, all)
 	if err != nil {
-		t.Fatalf("relocate the parented sibling: %v", err)
+		t.Fatalf("restate the sibling's location: %v", err)
 	}
-	if relocated.Name != "board-meeting-2" {
-		t.Fatalf("relocating a parented system renamed it to %q: its parent still wins, so its bucket never moved", relocated.Name)
-	}
-
-	// And a move that DOES change the bucket still re-mints, so the guard
-	// narrows the trigger without disabling it (TestSystemMoveReMintsTheOrdinal
-	// is the full case).
-	lifted, err := gw.MoveSystem(ctx, "", sibling.ID, storage.SystemMove{ParentName: strp("")}, all, all, all)
-	if err != nil {
-		t.Fatalf("lift the sibling to its location bucket: %v", err)
-	}
-	if lifted.Name != "board-meeting" {
-		t.Fatalf("a move out of the parent bucket = %q, want board-meeting (the room's bare name was freed by the rename)", lifted.Name)
+	if restated.Name != "the-plant-board-meeting-2" {
+		t.Fatalf("leaving and restating renamed the system to %q", restated.Name)
 	}
 }
 
@@ -600,17 +591,20 @@ func TestSystemGeneratedNamesAreUniquePerBucket(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create placed: %v", err)
 	}
-	child, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), ParentName: &orphan.ID}, all, all, all)
+	inner, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), MemberOf: &orphan.ID, MemberOfWrite: everything}, all, all, all)
 	if err != nil {
-		t.Fatalf("create child: %v", err)
+		t.Fatalf("create inside: %v", err)
 	}
-	for _, s := range []*storage.System{orphan, placed, child} {
+	if inner.Name != "board-meeting-board-meeting" {
+		t.Errorf("the one inside = %q, want the outer name in front", inner.Name)
+	}
+	for _, s := range []*storage.System{orphan, placed} {
 		if s.Name != "board-meeting" {
 			t.Errorf("bucket-local name = %q, want board-meeting in every bucket", s.Name)
 		}
 	}
-	if orphan.ID == placed.ID || placed.ID == child.ID || orphan.ID == child.ID {
-		t.Fatal("three buckets returned fewer than three rows")
+	if orphan.ID == placed.ID {
+		t.Fatal("two buckets returned one row")
 	}
 
 	// A second in each bucket takes that bucket's ordinal 2, proving the
@@ -618,7 +612,6 @@ func TestSystemGeneratedNamesAreUniquePerBucket(t *testing.T) {
 	for _, spec := range []storage.SystemSpec{
 		{SystemTypeID: strp("board")},
 		{SystemTypeID: strp("board"), LocationName: &room},
-		{SystemTypeID: strp("board"), ParentName: &orphan.ID},
 	} {
 		s, err := gw.CreateSystem(ctx, "", spec, all, all, all)
 		if err != nil {
@@ -668,7 +661,7 @@ func TestStoredSystemOrdinalsRecomputeToThemselves(t *testing.T) {
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: strp("invariant-room-b")}, all, all, all); err != nil {
 		t.Fatalf("occupy the destination: %v", err)
 	}
-	child, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), ParentName: &parent.ID}, all, all, all)
+	child, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), MemberOf: &parent.ID, MemberOfWrite: everything}, all, all, all)
 	if err != nil {
 		t.Fatalf("create the child: %v", err)
 	}
@@ -692,10 +685,9 @@ func TestStoredSystemOrdinalsRecomputeToThemselves(t *testing.T) {
 	if _, err := gw.ResetSystemName(ctx, "", reset.ID, all, all); err != nil {
 		t.Fatalf("reset: %v", err)
 	}
-	// Out of the parent bucket and into a location's, a real bucket change: a
-	// parent wins over a location, so clearing it is what makes this a move
-	// BETWEEN buckets rather than within one.
-	if _, err := gw.MoveSystem(ctx, "", child.ID, storage.SystemMove{ParentName: strp(""), LocationName: strp("invariant-room-b")}, all, all, all); err != nil {
+	// A move to another location is a real bucket change, and the system stays
+	// inside the one it is in.
+	if _, err := gw.MoveSystem(ctx, "", child.ID, storage.SystemMove{LocationName: strp("invariant-room-b")}, all, all, all); err != nil {
 		t.Fatalf("move: %v", err)
 	}
 
@@ -718,7 +710,11 @@ func TestStoredSystemOrdinalsRecomputeToThemselves(t *testing.T) {
 			t.Errorf("system %q is operator-named but still records ordinal %d", s.Name, *s.Ordinal)
 			continue
 		}
-		name, ordinal, err := gw.ExportGenerateSystemName(ctx, s.SystemTypeID, s.ParentID, s.LocationID, &s.ID)
+		outer, err := gw.ExportFirstOuterName(ctx, s.ID)
+		if err != nil {
+			t.Fatalf("read what %q is in: %v", s.Name, err)
+		}
+		name, ordinal, err := gw.ExportGenerateSystemName(ctx, s.SystemTypeID, outer, s.LocationID, &s.ID)
 		if err != nil {
 			t.Fatalf("recompute the name of %q: %v", s.Name, err)
 		}
@@ -734,5 +730,77 @@ func TestStoredSystemOrdinalsRecomputeToThemselves(t *testing.T) {
 	// point of counting rather than trusting the loop ran.
 	if checked != 7 {
 		t.Fatalf("%d platform-named systems were checked, want 7: the fleet did not build as intended", checked)
+	}
+}
+
+// A name the platform makes inside another system has the outer name in front
+// (ADR-4588): bare first, then -2, the outer part cut to fit. The system joined
+// first gives it, and joining or leaving renames nothing.
+func TestANameMadeInsideASystemHasTheOuterNameInFront(t *testing.T) {
+	t.Parallel()
+	gw, ctx, room := newSystemNamegenDB(t)
+	mk := func(spec storage.SystemSpec) *storage.System {
+		t.Helper()
+		got, err := gw.CreateSystem(ctx, "", spec, all, all, all)
+		if err != nil {
+			t.Fatalf("create: %v", err)
+		}
+		return got
+	}
+	inside := func(outer *storage.System) *storage.System {
+		t.Helper()
+		return mk(storage.SystemSpec{SystemTypeID: strp("board"), MemberOf: &outer.ID, MemberOfWrite: everything})
+	}
+	boardroom := mk(storage.SystemSpec{Name: "boardroom", LocationName: &room})
+	first, second := inside(boardroom), inside(boardroom)
+	if first.Name != "boardroom-board-meeting" || second.Name != "boardroom-board-meeting-2" {
+		t.Fatalf("inside boardroom = %q, %q, want boardroom-board-meeting and -2", first.Name, second.Name)
+	}
+	if first.LocationID == nil || *first.LocationID != *boardroom.LocationID {
+		t.Errorf("one made inside takes the outer location, got %v", first.LocationID)
+	}
+
+	long := mk(storage.SystemSpec{Name: strings.Repeat("a", 100), LocationName: &room})
+	cut := inside(long)
+	if want := strings.Repeat("a", 100-len("-board-meeting")) + "-board-meeting"; cut.Name != want {
+		t.Errorf("inside a name of 100 = %q (%d long), want %q", cut.Name, len(cut.Name), want)
+	}
+
+	hall := mk(storage.SystemSpec{Name: "hall", LocationName: &room})
+	name := func(id string) string {
+		t.Helper()
+		got, err := gw.GetSystem(ctx, id, all)
+		if err != nil {
+			t.Fatalf("get: %v", err)
+		}
+		return got.Name
+	}
+	if err := gw.AddMemberSystem(ctx, "", hall.ID, first.ID, all, all); err != nil {
+		t.Fatalf("add to a second system: %v", err)
+	}
+	if got := name(first.ID); got != first.Name {
+		t.Errorf("joining a second system renamed it to %q", got)
+	}
+	// The one joined first still gives the name.
+	reset, err := gw.ResetSystemName(ctx, "", first.ID, all, all)
+	if err != nil {
+		t.Fatalf("reset: %v", err)
+	}
+	if reset.Name != "boardroom-board-meeting" {
+		t.Errorf("reset in two systems = %q, want the first one's name in front", reset.Name)
+	}
+	if err := gw.RemoveMemberSystem(ctx, "", boardroom.ID, first.ID, all, all); err != nil {
+		t.Fatalf("take it out of the first: %v", err)
+	}
+	if got := name(first.ID); got != "boardroom-board-meeting" {
+		t.Errorf("leaving renamed it to %q", got)
+	}
+	// A system made on its own and added later keeps its name until a re-mint.
+	alone := mk(storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room})
+	if err := gw.AddMemberSystem(ctx, "", hall.ID, alone.ID, all, all); err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	if got := name(alone.ID); got != alone.Name {
+		t.Errorf("joining renamed it from %q to %q", alone.Name, got)
 	}
 }

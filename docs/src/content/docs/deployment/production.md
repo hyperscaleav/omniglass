@@ -74,6 +74,16 @@ location they are now given; the audit log names those too. A label Omniglass ge
 later write, since an inner system now has a location of its own beside the outer one. After the upgrade nothing passes from an
 outer system to an inner one ([ADR-4569](/developer/architecture/decisions/adr-4569/)).
 
+**A system no longer has a parent.** The upgrade turns each parent into a membership, then drops the
+`parent` fields and flags from the API and CLI. Use `member_of` to make a system inside another. A role on
+an outer system no longer opens the systems inside it, or sends their alarms: give a role on the inner
+system or on its location. Search the audit log for `lost_reach` to see who that affects. An inner
+system with the same name as another system at its location gets the outer name in front, and the audit
+log lists each one. The upgrade rewrites no label: after it, run `omniglass system previewLabels` to see which generated
+labels are now out of date, and `omniglass system recomputeLabels` to write them. An address such as
+`outer.$sys.name` stops working, while ids and links stay
+([ADR-4588](/developer/architecture/decisions/adr-4588/)).
+
 **A role on a location or a system now reaches more.** A role on a location does what it says to
 everything there: the systems, the components and all they own, secrets included. A role on one system now
 reaches the components in it. Before you upgrade, look over who holds a role on a location or a system, and

@@ -1556,7 +1556,7 @@ func (p *PG) writeCalcOutputs(ctx context.Context, tx pgx.Tx, t calcTier, states
 // a system calc rule just wrote, or a sample pushed or fanned onto the
 // system. The skip's fingerprint reads no system value, so the mark is
 // durable. A value written on a child in a slot that holds systems marks
-// its parent too, when the parent's rules read the key on that slot's
+// the outer system too, when its rules read the key on that slot's
 // members (#3657).
 func (p *PG) markSystemValueReaders(ctx context.Context, tx txQuerier, systems, keys []string) error {
 	if len(systems) == 0 {

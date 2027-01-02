@@ -52,8 +52,9 @@ func uuidRoots(ids []string) []string {
 }
 
 // The scoped-tree primitive: the recursive ABAC walks shared by every fleet
-// entity that is a parent_id self-referencing tree (location, system, and
-// component). The entity-specific columns and scanning stay in each entity's
+// entity. A location and a component are parent_id trees; a system nests in
+// nothing (parentOf), so a walk over systems is the rows it starts from. The
+// entity-specific columns and scanning stay in each entity's
 // file; only the membership and subtree-expansion SQL lives here, so the
 // over-permit-safe scope filter is written once and reused.
 
@@ -67,6 +68,16 @@ const (
 	systemTable    scopeTable = "system"
 	componentTable scopeTable = "component"
 )
+
+// parentOf is what a row of alias nests under, for a walk shared by the three
+// tables. A system has no parent: a system in another is a membership, which
+// reaches nobody (ADR-4588), so no walk goes from one to the other.
+func (t scopeTable) parentOf(alias string) string {
+	if t == systemTable {
+		return "null::uuid"
+	}
+	return alias + ".parent_id"
+}
 
 // scopeKindTable maps a grant scope_kind to its tree table for validating a scope
 // target. Only the tree tiers are addressable; "all" has no target and "group" is
@@ -116,9 +127,9 @@ func inScopeTree(ctx context.Context, q querier, tbl scopeTable, targetID string
 	var ok bool
 	err := q.QueryRow(ctx, `
 		with recursive anc(id, parent_id) as (
-			select id, parent_id from `+string(tbl)+` where id = $1
+			select t.id, `+tbl.parentOf("t")+` from `+string(tbl)+` t where t.id = $1
 			union all
-			select t.id, t.parent_id from `+string(tbl)+` t join anc on t.id = anc.parent_id
+			select t.id, `+tbl.parentOf("t")+` from `+string(tbl)+` t join anc on t.id = anc.parent_id
 		) cycle id set is_cycle using path`+placed+`
 		select $1::uuid = any($4::uuid[])
 		    or exists(select 1 from anc where id = any($2::uuid[]))
@@ -204,12 +215,12 @@ func inScopeIDs(ctx context.Context, q querier, tbl scopeTable, ids []string, se
 		with recursive sub(id) as (
 			select id from `+string(tbl)+` where id = any($1::uuid[])
 			union all
-			select t.id from `+string(tbl)+` t join sub on t.parent_id = sub.id
+			select t.id from `+string(tbl)+` t join sub on `+tbl.parentOf("t")+` = sub.id
 		) cycle id set sub_cyc using sub_path,
 		subx(id, is_root) as (
 			select id, true from `+string(tbl)+` where id = any($2::uuid[])
 			union all
-			select t.id, false from `+string(tbl)+` t join subx on t.parent_id = subx.id
+			select t.id, false from `+string(tbl)+` t join subx on `+tbl.parentOf("t")+` = subx.id
 		) cycle id set subx_cyc using subx_path`+placed+`
 		select id from `+string(tbl)+`
 		where id = any($3::uuid[])
@@ -297,12 +308,13 @@ func placedRoots(tbl scopeTable, set scope.Set) placeRoots {
 // no other table a root).
 //
 //   - A location covers the locations below it, and the systems placed in them.
+//     A system in one of those systems is covered by where it is placed itself.
 //   - A component is covered when it is placed in one of those locations or is in
 //     one of those systems, primary or not, wherever it is placed. It is covered
 //     by a system root when it is in that very system.
-//   - What is inside another system or component, and has no location of its own,
-//     sits where the outer one does. One with a location of its own is covered by
-//     that location and not through the outer one.
+//   - A component inside another, with no location of its own, sits where the
+//     outer one does. One with a location of its own is covered by that location
+//     and not through the outer one.
 //
 // componentPlaceChains and systemPlaceChains walk the same edges up from a row
 // (notification_batch.go); TestWhoIsToldIsWhoCanRead holds the two together.
@@ -327,8 +339,6 @@ func placedCTEs(tbl scopeTable, roots placeRoots, first int, name string) (strin
 			select t.id from location t join `+loc+` on t.parent_id = `+loc+`.id
 		)`, systems+`(id) as (
 			select id from system where location_id in (select id from `+loc+`)
-			union
-			select t.id from system t join `+systems+` on t.parent_id = `+systems+`.id where t.location_id is null
 		)`)
 	}
 	if tbl == systemTable {
@@ -463,9 +473,9 @@ func inScopeTreeMany(ctx context.Context, q querier, tbl scopeTable, ids []strin
 	}
 	rows, err := q.Query(ctx, `
 		with recursive anc(target, id, parent_id, depth) as (
-			select id, id, parent_id, 0 from `+string(tbl)+` where id = any($1::uuid[])
+			select t.id, t.id, `+tbl.parentOf("t")+`, 0 from `+string(tbl)+` t where t.id = any($1::uuid[])
 			union all
-			select anc.target, t.id, t.parent_id, anc.depth + 1 from `+string(tbl)+` t join anc on t.id = anc.parent_id
+			select anc.target, t.id, `+tbl.parentOf("t")+`, anc.depth + 1 from `+string(tbl)+` t join anc on t.id = anc.parent_id
 		) cycle id set is_cycle using path`+placed+`
 		select target::text from anc
 		where (depth = 0 and id = any($4::uuid[])) or id = any($2::uuid[]) or (depth > 0 and id = any($3::uuid[]))`+placedArm,
@@ -507,12 +517,12 @@ func newNamedReadFilter(tbl scopeTable, read scope.Set, first int, cte string) r
 	start := `id = any($` + r + `::uuid[])`
 	if len(excluded) > 0 {
 		args = append(args, excluded)
-		start += ` or parent_id = any($` + strconv.Itoa(first+2) + `::uuid[])`
+		start += ` or ` + tbl.parentOf(t) + ` = any($` + strconv.Itoa(first+2) + `::uuid[])`
 	}
 	body := cte + `(id) as (
 			select id from ` + t + ` where ` + start + `
 			union all
-			select t.id from ` + t + ` t join ` + cte + ` on t.parent_id = ` + cte + `.id
+			select t.id from ` + t + ` t join ` + cte + ` on ` + tbl.parentOf("t") + ` = ` + cte + `.id
 		) cycle id set is_cycle using path `
 	placed := ""
 	if !places.empty() {

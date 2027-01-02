@@ -37,7 +37,7 @@ type batchCreateLocationsInput struct {
 
 type batchCreateSystemsInput struct {
 	Body struct {
-		Requests     []createSystemInputBody `json:"requests" minItems:"1" doc:"The systems to create, each the body POST /systems takes, in order: a parent before its children"`
+		Requests     []createSystemInputBody `json:"requests" minItems:"1" doc:"The systems to create, each the body POST /systems takes, in order: a system before those made inside it"`
 		ValidateOnly bool                    `json:"validate_only,omitempty" doc:"Run every request in the transaction and roll it back: the response is what the write would create (names minted, ids empty), or the row that would refuse it, and nothing is written"`
 	}
 }
@@ -117,10 +117,10 @@ func batchErr(err error, mapErr func(error) error) error {
 
 // dryIDs is what a dry run blanks: every id the batch minted, which the
 // rollback discarded. A reference to a row that was already there keeps its
-// id. Pure.
+// id. A kind with no parent passes nil. Pure.
 func dryIDs(minted map[string]bool, id *string, parentID **string) {
 	*id = ""
-	if *parentID != nil && minted[**parentID] {
+	if parentID != nil && *parentID != nil && minted[**parentID] {
 		*parentID = nil
 	}
 }
@@ -178,7 +178,7 @@ func registerBatchCreateRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 		Path:          "/systems:batchCreate",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create many systems in one write",
-		Description: "Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. " +
+		Description: "Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may be made inside (member_of) one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. " +
 			fmt.Sprintf("A batch carries at most %d requests; more is a 413 naming the limit, so split a bigger import (by building). ", batchRowLimit) +
 			"Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs " + planNeedsText() + ", each reaching the system or the components it creates (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names); one that is missing or does not reach is a 403 naming it, before the write starts. " + planOwnRowsText + " Admission, as POST /systems: the batch's systems, and the drivers their slots attach, are checked together, so capacity_warnings names the queues they take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed.",
 	}), "system", "create"), "secret", "bind"), func(ctx context.Context, in *batchCreateSystemsInput) (*batchCreateSystemsOutput, error) {
@@ -199,7 +199,7 @@ func registerBatchCreateRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 		}
 		specs := make([]storage.SystemSpec, len(in.Body.Requests))
 		for i, r := range in.Body.Requests {
-			specs[i] = systemSpecOf(r)
+			specs[i] = systemSpecFor(ctx, a, r)
 		}
 		made, warnings, err := admittedSystems(ctx, adm, func(ctx context.Context) ([]*storage.System, error) {
 			made, err := gw.BatchCreateSystems(ctx, actorID(ctx), specs, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"), in.Body.ValidateOnly)
@@ -226,7 +226,7 @@ func registerBatchCreateRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 		for _, s := range made {
 			b := rel.systemBody(s)
 			if in.Body.ValidateOnly {
-				dryIDs(minted, &b.ID, &b.ParentID)
+				dryIDs(minted, &b.ID, nil)
 			}
 			out.Body.Systems = append(out.Body.Systems, b)
 		}

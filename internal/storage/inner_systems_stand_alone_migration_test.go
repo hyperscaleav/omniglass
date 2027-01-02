@@ -21,6 +21,10 @@ import (
 
 const innerSystemsVersion = "20261231230525"
 
+// dropSystemParentVersion is the upgrade that drops a system's parent
+// (#4588). Rolling it back brings the column back.
+const dropSystemParentVersion = "20270102015748"
+
 // runMigrationUp runs one migration's up statements again, by hand.
 func runMigrationUp(t *testing.T, conn *pgx.Conn, version string) {
 	t.Helper()
@@ -67,7 +71,7 @@ func newInnerFleet(t *testing.T) *innerFleet {
 	} {
 		spec := storage.SystemSpec{Name: s.name}
 		if s.parent != "" {
-			spec.ParentName = &s.parent
+			spec.MemberOf, spec.MemberOfWrite = &s.parent, everything
 		}
 		if s.location != "" {
 			spec.LocationName = &s.location
@@ -251,8 +255,6 @@ func TestTheUpgradeGivesAnInnerSystemItsOwnValues(t *testing.T) {
 	if got := f.latestHealth(t, ctx, "location", "n1"); got != "healthy" {
 		t.Fatalf("n1 = %s before the upgrade, want healthy", got)
 	}
-	// Who reads and who is told, while the inner systems still have no location.
-	access := f.resolved(t, ctx)
 	// Rules read a variable that the inner systems' new location sets.
 	mustExec(t, f.conn, `with r as (
 			insert into system_calc_rule (name, reduce, output_lane, output_metric_type_id)
@@ -263,12 +265,15 @@ func TestTheUpgradeGivesAnInnerSystemItsOwnValues(t *testing.T) {
 		insert into system_calc_rule_variable_read (rule_id, variable_name) select id, 'wall' from r`)
 	mustExec(t, f.conn, `delete from system_event_rule_due`)
 	mustExec(t, f.conn, `delete from system_calc_rule_pending`)
-	if err := migrate.RollbackBelow(f.dsn, innerSystemsVersion); err != nil {
-		t.Fatalf("roll back below the upgrade: %v", err)
+	// The fleet as it stood, with each system made inside another naming it as
+	// its parent.
+	if err := migrate.RollbackBelow(f.dsn, dropSystemParentVersion); err != nil {
+		t.Fatalf("bring the parent back: %v", err)
 	}
-	if err := migrate.Run(f.dsn); err != nil {
-		t.Fatalf("migrate forward: %v", err)
-	}
+	mustExec(t, f.conn, `update system s set parent_id = m.downstream_system_id
+		from membership_relationship m where m.upstream_system_id = s.id`)
+	mustExec(t, f.conn, `delete from membership_relationship where upstream_system_id is not null`)
+	runMigrationUp(t, f.conn, innerSystemsVersion)
 
 	wantStored := strings.Join([]string{
 		"away at s1, deep at n1, lost at -, lost-inner at -, mid at n1, outer at n1",
@@ -279,55 +284,6 @@ func TestTheUpgradeGivesAnInnerSystemItsOwnValues(t *testing.T) {
 	// The health fixture's own system is not part of this.
 	if got := f.stored(t, ctx); got != wantStored {
 		t.Errorf("after the upgrade the systems hold\n%s\nwant\n%s", got, wantStored)
-	}
-
-	// What each resolves to. Values that came down from a system are the same as
-	// before. An inner system with no location of its own also gets its new
-	// location's values now, which it did not before (mid and deep).
-	placed := "map[site:west team:%s tier:gold zone:north-zone]"
-	want := map[string]string{
-		"outer tags": "map[asset:outer-only site:west team:outer tier:gold zone:north-zone]",
-		"mid tags":   fmt.Sprintf(placed, "mid"),
-		"deep tags":  fmt.Sprintf(placed, "mid"),
-		"away tags":  "map[site:west team:outer tier:gold]",
-		"lost tags":  "map[team:lost]", "lost-inner tags": "map[team:lost]",
-
-		"outer hours": "hours-outer", "mid hours": "hours-outer", "deep hours": "hours-deep",
-		"away hours": "hours-outer", "lost hours": "hours-lost", "lost-inner hours": "hours-lost",
-		"in-outer hours": "hours-outer", "in-mid hours": "hours-outer", "in-deep hours": "hours-deep",
-		"in-away hours": "hours-outer", "in-lost hours": "hours-lost", "in-lost-inner hours": "hours-lost",
-
-		"in-outer tags": "map[team:outer tier:gold]", "in-mid tags": "map[team:mid tier:gold]",
-		"in-deep tags": "map[team:mid tier:gold]", "in-away tags": "map[team:outer tier:gold]",
-		"in-lost tags": "map[team:lost]", "in-lost-inner tags": "map[team:lost]",
-
-		"in-outer variables":      `map[language:"platform" mode:"outer" volume:"outer"]`,
-		"in-mid variables":        `map[language:"platform" mode:"mid" volume:"outer"]`,
-		"in-deep variables":       `map[language:"platform" mode:"mid" volume:"outer"]`,
-		"in-away variables":       `map[language:"platform" mode:"outer" volume:"outer"]`,
-		"in-lost variables":       `map[language:"platform" volume:"lost"]`,
-		"in-lost-inner variables": `map[language:"platform" volume:"lost"]`,
-
-		"outer told at": "n1 north west", "mid told at": "n1 north west", "deep told at": "n1 north west",
-		"away told at": "s1 south west", "lost told at": "", "lost-inner told at": "",
-
-		"read at west": "away deep mid outer", "read at north": "deep mid outer", "read at n1": "deep mid outer",
-		"read at south": "away", "read at s1": "away",
-	}
-	got := f.resolved(t, ctx)
-	for _, key := range slices.Sorted(maps.Keys(want)) {
-		if got[key] != want[key] {
-			t.Errorf("%s = %s, want %s", key, got[key], want[key])
-		}
-	}
-
-	for _, key := range slices.Sorted(maps.Keys(access)) {
-		if (strings.HasPrefix(key, "read ") || strings.HasSuffix(key, " told at")) && got[key] != access[key] {
-			t.Errorf("%s went from %s to %s over the upgrade", key, access[key], got[key])
-		}
-	}
-	if access["read by a role on outer"] != "away deep mid outer" {
-		t.Errorf("a role on outer reads %q before the upgrade", access["read by a role on outer"])
 	}
 
 	// The rules of the systems given a location are marked to run again.
@@ -375,15 +331,6 @@ func TestTheUpgradeGivesAnInnerSystemItsOwnValues(t *testing.T) {
 		t.Errorf("the audit log holds\n%s\nwant\n%s", logged, wantLogged)
 	}
 
-	// An inner system reaches its new location through the outer one (#4061),
-	// so the upgrade changes no location's health.
-	if n, err := f.gw.HealNestedSystemHealth(ctx); err != nil || n != 0 {
-		t.Errorf("the boot recompute took %d locations, %v, want none", n, err)
-	}
-	if got := f.latestHealth(t, ctx, "location", "n1"); got != "healthy" {
-		t.Errorf("n1 = %s after the upgrade, want healthy while outer is", got)
-	}
-
 	// A second run writes nothing.
 	stored, entries := f.stored(t, ctx), scalar(t, f.conn, `select count(*)::text from audit_log`)
 	runMigrationUp(t, f.conn, innerSystemsVersion)
@@ -392,6 +339,60 @@ func TestTheUpgradeGivesAnInnerSystemItsOwnValues(t *testing.T) {
 	}
 	if n := scalar(t, f.conn, `select count(*)::text from audit_log`); n != entries {
 		t.Errorf("a second run took the audit log from %s entries to %s", entries, n)
+	}
+
+	// Then the parents become memberships (#4588).
+	if err := migrate.Run(f.dsn); err != nil {
+		t.Fatalf("migrate forward: %v", err)
+	}
+
+	// What each resolves to. Values that came down from a system are the same as
+	// before. An inner system with no location of its own also gets its new
+	// location's values now, which it did not before (mid and deep).
+	placed := "map[site:west team:%s tier:gold zone:north-zone]"
+	want := map[string]string{
+		"outer tags": "map[asset:outer-only site:west team:outer tier:gold zone:north-zone]",
+		"mid tags":   fmt.Sprintf(placed, "mid"),
+		"deep tags":  fmt.Sprintf(placed, "mid"),
+		"away tags":  "map[site:west team:outer tier:gold]",
+		"lost tags":  "map[team:lost]", "lost-inner tags": "map[team:lost]",
+
+		"outer hours": "hours-outer", "mid hours": "hours-outer", "deep hours": "hours-deep",
+		"away hours": "hours-outer", "lost hours": "hours-lost", "lost-inner hours": "hours-lost",
+		"in-outer hours": "hours-outer", "in-mid hours": "hours-outer", "in-deep hours": "hours-deep",
+		"in-away hours": "hours-outer", "in-lost hours": "hours-lost", "in-lost-inner hours": "hours-lost",
+
+		"in-outer tags": "map[team:outer tier:gold]", "in-mid tags": "map[team:mid tier:gold]",
+		"in-deep tags": "map[team:mid tier:gold]", "in-away tags": "map[team:outer tier:gold]",
+		"in-lost tags": "map[team:lost]", "in-lost-inner tags": "map[team:lost]",
+
+		"in-outer variables":      `map[language:"platform" mode:"outer" volume:"outer"]`,
+		"in-mid variables":        `map[language:"platform" mode:"mid" volume:"outer"]`,
+		"in-deep variables":       `map[language:"platform" mode:"mid" volume:"outer"]`,
+		"in-away variables":       `map[language:"platform" mode:"outer" volume:"outer"]`,
+		"in-lost variables":       `map[language:"platform" volume:"lost"]`,
+		"in-lost-inner variables": `map[language:"platform" volume:"lost"]`,
+
+		"outer told at": "n1 north west", "mid told at": "n1 north west", "deep told at": "n1 north west",
+		"away told at": "s1 south west", "lost told at": "", "lost-inner told at": "",
+
+		"read at west": "away deep mid outer", "read at north": "deep mid outer", "read at n1": "deep mid outer",
+		"read at south": "away", "read at s1": "away",
+	}
+	got := f.resolved(t, ctx)
+	for _, key := range slices.Sorted(maps.Keys(want)) {
+		if got[key] != want[key] {
+			t.Errorf("%s = %s, want %s", key, got[key], want[key])
+		}
+	}
+
+	// An inner system reaches its new location through the outer one (#4061),
+	// so the upgrade changes no location's health.
+	if n, err := f.gw.HealNestedSystemHealth(ctx); err != nil || n != 0 {
+		t.Errorf("the boot recompute took %d locations, %v, want none", n, err)
+	}
+	if got := f.latestHealth(t, ctx, "location", "n1"); got != "healthy" {
+		t.Errorf("n1 = %s after the upgrade, want healthy while outer is", got)
 	}
 
 	// A later change to an outer system reaches no inner one.
@@ -436,6 +437,9 @@ func TestTheUpgradeOpensTheAlarmANewLimitCallsFor(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close(f.ctx)
+	if err := migrate.RollbackBelow(f.dsn, dropSystemParentVersion); err != nil {
+		t.Fatalf("bring the parent back: %v", err)
+	}
 	mustExec(t, conn, `update system set parent_id = (select id from system where name = 'wing'), location_id = null where name = 'room-101'`)
 	for _, v := range []struct{ kind, owner, value string }{{"platform", "", "100"}, {"location", "hq", "50"}} {
 		spec := storage.VariableSpec{Name: "max-rtt", ValueType: "float", OwnerKind: v.kind, Value: json.RawMessage(v.value), OwnerRead: all}
@@ -460,6 +464,9 @@ func TestTheUpgradeOpensTheAlarmANewLimitCallsFor(t *testing.T) {
 	}
 
 	runMigrationUp(t, conn, innerSystemsVersion)
+	if err := migrate.Run(f.dsn); err != nil {
+		t.Fatalf("migrate forward: %v", err)
+	}
 	// The upgraded server starts afresh.
 	gw, err := storage.NewPG(f.ctx, f.dsn)
 	if err != nil {

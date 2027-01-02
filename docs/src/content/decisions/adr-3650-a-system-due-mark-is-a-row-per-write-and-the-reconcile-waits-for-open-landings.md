@@ -47,3 +47,4 @@ refs: [3650, 3590, 3207, 3535, 3652]
 - **Amended (#3710):** the bound was the snapshot's xmax. That is one past the newest transaction that has
   finished, so on a quiet server an open landing could be the newest transaction of all, its id equal to
   xmax, and be taken as ended. A pass's own transaction id is above every one already given out.
+- **Amended (#4588):** a system has no parent. A child system here is one that fills a slot, and the rules that read it are those of the system whose slot it fills ([ADR-4588](/developer/architecture/decisions/adr-4588/)).

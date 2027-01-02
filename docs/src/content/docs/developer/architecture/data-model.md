@@ -244,7 +244,6 @@ fleet: {
     shape: sql_table
     id: uuid {constraint: primary_key}
     location_id: uuid {constraint: foreign_key}
-    parent_id: uuid {constraint: foreign_key}
     standard_id: uuid {constraint: foreign_key}
     system_type_id: uuid {constraint: foreign_key}
   }
@@ -1268,7 +1267,6 @@ fleet.service_hours.location_id -> fleet.location.id
 fleet.service_hours.schedule_id -> fleet.schedule.id
 fleet.service_hours.system_id -> fleet.system.id
 fleet.system.location_id -> fleet.location.id
-fleet.system.parent_id -> fleet.system.id
 fleet.system.standard_id -> catalog.standard.id
 fleet.system.system_type_id -> catalog.system_type.id
 fleet.system_connection_choice.standard_connection_id -> identity.standard_connection.id

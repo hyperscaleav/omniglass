@@ -825,6 +825,49 @@ describe("the one form, empty", () => {
     expect(within(form).getByRole("button", { name: /create system/i })).toBeTruthy();
   });
 
+  it("offers only updatable systems under Inside system, and creates with member_of", async () => {
+    const asked: Record<string, unknown>[] = [];
+    const outer = uuidFor("ef-outer");
+    const server = await mountCreate("system", undefined, undefined, undefined, {
+      "/systems": {
+        systems: [
+          { id: outer, name: "boardroom", label: "Boardroom", location_id: uuidFor("ef-west"), parent_id: null, actions: ["update"] },
+          { id: uuidFor("ef-shut"), name: "vault", label: "Vault", location_id: uuidFor("ef-west"), parent_id: null, actions: [] },
+        ],
+      },
+      "POST /systems:renderLabel": (req: Req) => {
+        asked.push(req.body as Record<string, unknown>);
+        return { name: "boardroom-collaboration", label: "Boardroom Collaboration", rule: "global" };
+      },
+    });
+    const form = await screen.findByTestId("entity-create-form");
+    const inside = within(form).getByLabelText("Inside system");
+    await pickTree(within(form).getByLabelText("Type"), "Collaboration");
+    await expect(pickTree(inside, "Vault")).rejects.toThrow();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await pickTree(inside, "Boardroom");
+    await waitFor(() => expect(asked.at(-1)).toMatchObject({ member_of: outer }));
+    await server.settle();
+    // Held while the name is still being answered.
+    const submit = within(form).getByRole("button", { name: /create system/i });
+    await waitFor(() => expect(submit).not.toBeDisabled());
+    fireEvent.click(submit);
+    await waitFor(() => expect(vi.mocked(createSystem)).toHaveBeenLastCalledWith(expect.objectContaining({ member_of: outer })));
+  });
+
+  it("names the outer system's location beside the name, until a location is picked", async () => {
+    const outer = uuidFor("ef-outer");
+    await mountCreate("system", undefined, undefined, undefined, {
+      "/systems": { systems: [{ id: outer, name: "boardroom", label: "Boardroom", location_id: uuidFor("ef-west"), actions: ["update"] }] },
+    });
+    const form = await screen.findByTestId("entity-create-form");
+    await pickTree(within(form).getByLabelText("Type"), "Collaboration");
+    await pickTree(within(form).getByLabelText("Inside system"), "Boardroom");
+    await waitFor(() => expect(within(form).getByText(/Unique at Headquarters \/ West Building\./)).toBeTruthy());
+    await pickTree(within(form).getByLabelText("Location"), "Headquarters");
+    await waitFor(() => expect(within(form).getByText(/Unique at Headquarters\./)).toBeTruthy());
+  });
+
   it("prefills the placement from `under`, the explorer's create-where-you-stand", async () => {
     await mountCreate("system", uuidFor("ef-west"));
     const form = await screen.findByTestId("entity-create-form");
@@ -1021,7 +1064,7 @@ describe("the one form, system rename precheck", () => {
     const mockCheckFn = vi.mocked(checkSystemRename);
     mockCheckFn.mockResolvedValueOnce({ valid: true, available: true });
 
-    // Set up test with a system that has a parent_id
+    // Two systems at one location
     const server = serve(formApi(owner, [], {
       "/systems": {
         systems: [
@@ -1029,7 +1072,6 @@ describe("the one form, system rename precheck", () => {
             id: uuidFor("parent-sys"),
             name: "parent",
             label: "Parent System",
-            parent_id: undefined,
             location_id: uuidFor("ef-room"),
             actions: ["create", "update", "delete", "rename"]
           },
@@ -1037,7 +1079,6 @@ describe("the one form, system rename precheck", () => {
             id: uuidFor("child-sys"),
             name: "child",
             label: "Child System",
-            parent_id: uuidFor("parent-sys"),
             location_id: uuidFor("ef-room"),
             actions: ["create", "update", "delete", "rename"]
           },

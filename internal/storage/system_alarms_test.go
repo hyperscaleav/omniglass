@@ -240,7 +240,7 @@ func TestTheQueuesLocationFilterKeepsANestedSystemsAlarm(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
 	parent := "room-101"
-	sub, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "room-101-sub", ParentName: &parent}, f.all, f.all, f.all)
+	sub, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "room-101-sub", MemberOf: &parent, MemberOfWrite: everything}, f.all, f.all, f.all)
 	if err != nil {
 		t.Fatal(err)
 	}

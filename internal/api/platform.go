@@ -15,7 +15,7 @@ import (
 func mapPlatformErr(err error) (error, bool) {
 	switch {
 	case errors.Is(err, storage.ErrPlatformSystemReserved):
-		return huma.Error409Conflict("the platform system is reserved to Omniglass: it may be relabeled, not renamed, retyped, moved, deleted or given a child system"), true
+		return huma.Error409Conflict("the platform system is reserved to Omniglass: it may be relabeled, not renamed, retyped, moved, deleted, put in a system or given one to hold"), true
 	case errors.Is(err, storage.ErrPlatformTypeReserved):
 		return huma.Error409Conflict("the platform system type is reserved to the platform system"), true
 	case errors.Is(err, storage.ErrPlatformComponentReserved):

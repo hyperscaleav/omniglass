@@ -78,7 +78,7 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 	// In two systems: the first by name takes its location from a system around it,
 	// the second has its own.
 	create("/systems", "outer", "Secret Outer", map[string]any{"location": "hq-vault"})
-	create("/systems", "a-inner", "Inner", map[string]any{"parent": "outer"})
+	create("/systems", "a-inner", "Inner", map[string]any{"member_of": "outer"})
 	device("shared", "Shared Mic", map[string]any{"system": "a-inner"})
 	c.do(s.owner, http.MethodPut, "/systems/boardroom/members/shared", nil, http.StatusNoContent)
 	device("spare", "Secret Spare", map[string]any{"location": "hq-vault"})

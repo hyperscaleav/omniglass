@@ -47,7 +47,7 @@ func checkPlanReachAgrees(t *testing.T, newScopes func(func(string, string, ...s
 		t.Fatal(err)
 	}
 
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "bay", ParentName: ptr("wing")}, all, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "bay", MemberOf: ptr("wing"), MemberOfWrite: everything}, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "loose"}, all, all, all); err != nil {
@@ -58,11 +58,11 @@ func checkPlanReachAgrees(t *testing.T, newScopes func(func(string, string, ...s
 		return ps
 	}
 	room := func(parent, location *string) storage.PlannedSystem {
-		return storage.PlannedSystem{System: storage.SystemSpec{Name: "room", SystemTypeID: &sysType, StandardID: &std, ParentName: parent, LocationName: location},
+		return storage.PlannedSystem{System: storage.SystemSpec{Name: "room", SystemTypeID: &sysType, StandardID: &std, MemberOf: parent, MemberOfWrite: everything, LocationName: location},
 			Components: []storage.PlannedComponent{{Slot: "screen", Component: storage.ComponentSpec{ProductName: &disp.Name},
 				Endpoints: []storage.EndpointSpec{{Transport: "tcp", Params: []byte(`{"target":"10.9.8.7:80"}`)}}}}}
 	}
-	floor := storage.PlannedSystem{System: storage.SystemSpec{Name: "floor", ParentName: ptr("wing")}}
+	floor := storage.PlannedSystem{System: storage.SystemSpec{Name: "floor", MemberOf: ptr("wing"), MemberOfWrite: everything}}
 	placedFloor := storage.PlannedSystem{System: storage.SystemSpec{Name: "floor", LocationName: ptr("hq")}}
 	landings := map[string][]storage.PlannedSystem{
 		"a root on a floor":                     {room(nil, ptr("f1"))},
@@ -76,7 +76,7 @@ func checkPlanReachAgrees(t *testing.T, newScopes func(func(string, string, ...s
 		"a location that does not exist":        {room(nil, ptr("nowhere"))},
 		"an earlier parent, no such location":   {floor, room(ptr("floor"), ptr("nowhere"))},
 		"two earlier systems of the same name":  {floor, placedFloor, room(ptr("floor"), ptr("f1"))},
-		"a name that is not one, out of reach":  {{System: storage.SystemSpec{Name: "Not A Name", ParentName: ptr("wing")}}},
+		"a name that is not one, out of reach":  {{System: storage.SystemSpec{Name: "Not A Name", MemberOf: ptr("wing"), MemberOfWrite: everything}}},
 		"a system with no components, a parent": {floor},
 		// Every spelling of a reference, and a batch over several places: the
 		// check resolves them all at once and the write one row at a time.
@@ -195,15 +195,16 @@ func TestPlanReachLeavesARepeatedNameToTheWrite(t *testing.T) {
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "floor", LocationName: ptr("annex")}, all, all, all); err != nil {
 		t.Fatal(err)
 	}
+	atHQ := scope.Set{LocationIDs: []string{hq.ID}}
 	sc := storage.NewPlanScopes(func(resource, action string, _ ...string) scope.Set {
-		if resource == "system" && action == "create" {
-			return scope.Set{LocationIDs: []string{hq.ID}}
+		if resource == "system" && (action == "create" || action == "update") {
+			return atHQ
 		}
 		return all
 	})
 	batch := []storage.PlannedSystem{
 		{System: storage.SystemSpec{Name: "floor", LocationName: ptr("hq")}},
-		{System: storage.SystemSpec{Name: "room", ParentName: ptr("floor")}},
+		{System: storage.SystemSpec{Name: "room", MemberOf: ptr("floor"), MemberOfWrite: atHQ}},
 	}
 	if _, err := gw.BatchCreatePlannedSystems(ctx, "", batch, sc, true); err != nil {
 		t.Fatalf("the write refuses: %v", err)
@@ -211,7 +212,7 @@ func TestPlanReachLeavesARepeatedNameToTheWrite(t *testing.T) {
 	if err := gw.CheckPlanReach(ctx, batch, sc); err != nil {
 		t.Errorf("the write lands and the check refuses: %v", err)
 	}
-	if err := gw.CheckPlanReach(ctx, batch[1:], sc); !errors.Is(err, storage.ErrParentSystemForbidden) {
+	if err := gw.CheckPlanReach(ctx, batch[1:], sc); !errors.Is(err, storage.ErrOuterSystemForbidden) {
 		t.Errorf("with no earlier row of that name the check answers %v, want the parent refused", err)
 	}
 }
