@@ -29,9 +29,9 @@ type causeRig struct {
 	conn *pgx.Conn
 }
 
-func newCauseRig(t *testing.T) *causeRig {
+func newCauseRig(t *testing.T, opts ...storage.Option) *causeRig {
 	t.Helper()
-	f := newCorrFixture(t)
+	f := newCorrFixture(t, opts...)
 	conn, err := pgx.Connect(f.ctx, f.dsn)
 	if err != nil {
 		t.Fatal(err)

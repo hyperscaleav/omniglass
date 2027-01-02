@@ -22,9 +22,9 @@ import (
 
 // rack is a switch with a PDU and another component on it, and a display and a
 // camera the PDU powers. Every one of them was read as answering an hour ago.
-func newRack(t *testing.T) *causeRig {
+func newRack(t *testing.T, opts ...storage.Option) *causeRig {
 	t.Helper()
-	r := newCauseRig(t)
+	r := newCauseRig(t, opts...)
 	for _, name := range []string{"core-1", "pdu-1", "peer-1", "tv-1", "cam-1"} {
 		c, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: name}, r.all, r.all, r.all, r.all, r.all)
 		if err != nil {
@@ -230,6 +230,116 @@ func TestARuleThatNeedsTheListsReadGroupsOnTheSweep(t *testing.T) {
 	r.sweep(t)
 	if got := r.reason(t, tv); got != "pdu-1 own-peer-answers" {
 		t.Errorf("after the sweep: %q, want pdu-1 own-peer-answers", got)
+	}
+}
+
+// upsRack is a rack with a UPS on the switch that powers the PDU. The UPS, the PDU, the
+// display and the camera stop in that order, the display and the camera are read
+// again, the PDU with them, the peer answers, and the sweep groups the PDU and
+// the display under the UPS, the PDU by "Upstream power lost".
+func upsRack(t *testing.T, r *causeRig) (tv, cam *storage.Alarm) {
+	t.Helper()
+	ups, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "ups-1"}, r.all, r.all, r.all, r.all, r.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.comps["ups-1"] = ups.ID
+	if _, err := r.gw.CreateEndpoint(r.ctx, "", storage.EndpointSpec{Transport: "tcp", Component: new("ups-1"), Params: []byte(`{"target":"127.0.0.1:1"}`)}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := storagetest.Connect(r.ctx, r.gw, "", "pdu-1", storagetest.Link{Upstream: "ups-1", Kind: connection.KindPowerCord, Port: "1"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := storagetest.Connect(r.ctx, r.gw, "", "ups-1", storagetest.Link{Upstream: "core-1", Kind: connection.KindNetworkLink, Port: "p3"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.answered(t, "ups-1", "up", time.Now().Add(-time.Hour))
+	r.stops(t, "ups-1", 50*time.Second)
+	r.stops(t, "pdu-1", 40*time.Second)
+	tv = r.stops(t, "tv-1", 30*time.Second)
+	cam = r.stops(t, "cam-1", 30*time.Second)
+	for _, name := range []string{"pdu-1", "tv-1", "cam-1"} {
+		r.answered(t, name, "down", time.Now())
+	}
+	r.answered(t, "peer-1", "up", time.Now())
+	r.sweep(t)
+	if got := r.reason(t, r.raisedBy(t, "pdu-1", "reachability-lost")); got != "ups-1 upstream-power-lost" {
+		t.Fatalf("the PDU before the UPS clears: %q", got)
+	}
+	if got := r.reason(t, tv); !strings.HasPrefix(got, "ups-1 ") {
+		t.Fatalf("before the UPS clears: %q, want it grouped under ups-1", got)
+	}
+	return tv, cam
+}
+
+// Alarms whose root clears read the lists around their next cause once between
+// them, not once for each.
+func TestAPromotionReadsTheListsOnceForItsBatch(t *testing.T) {
+	t.Parallel()
+	counter := &stmtCounter{}
+	r := newRack(t, storage.WithQueryTracer(counter))
+	tv, cam := upsRack(t, r)
+	// The UPS answers again, and what it powers is still down.
+	r.answered(t, "ups-1", "up", time.Now())
+	counter.reset()
+	r.sweepIn(t, 2*time.Minute)
+	for name, a := range map[string]*storage.Alarm{"tv-1": tv, "cam-1": cam} {
+		if got := r.reason(t, a); !strings.HasPrefix(got, "pdu-1 ") {
+			t.Fatalf("%s after the UPS cleared: %q, want it grouped under pdu-1", name, got)
+		}
+	}
+	if reads := counter.count("d.protocol = p.first and d.provider_component_id = any"); reads > 1 {
+		t.Errorf("the sweep that promoted the alarms read the lists %d times, want once at most", reads)
+	}
+}
+
+// Alarms that come apart from one cause are promoted each on its own, and read
+// the lists around that cause once between them.
+func TestAlarmsThatComeApartShareOneListRead(t *testing.T) {
+	t.Parallel()
+	counter := &stmtCounter{}
+	r := newRack(t, storage.WithQueryTracer(counter))
+	tv2, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "tv-2"}, r.all, r.all, r.all, r.all, r.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.comps["tv-2"] = tv2.ID
+	if _, err := r.gw.CreateEndpoint(r.ctx, "", storage.EndpointSpec{Transport: "tcp", Component: new("tv-2"), Params: []byte(`{"target":"127.0.0.1:1"}`)}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := storagetest.Connect(r.ctx, r.gw, "", "tv-2", storagetest.Link{Upstream: "pdu-1", Kind: connection.KindPowerCord, Port: "3"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.answered(t, "tv-2", "up", time.Now().Add(-time.Hour))
+	r.stops(t, "pdu-1", 30*time.Second)
+	tvs := []*storage.Alarm{r.stops(t, "tv-1", 30*time.Second), r.stops(t, "tv-2", 30*time.Second)}
+	r.answered(t, "cam-1", "up", time.Now())
+	counter.reset()
+	r.sweep(t)
+	r.sweep(t)
+	for _, a := range tvs {
+		if got := r.reason(t, a); got != "" {
+			t.Fatalf("%s is under %q, want it to stand alone: the camera on the same PDU answers", a.ComponentName, got)
+		}
+	}
+	if reads := counter.count("d.protocol = p.first and d.provider_component_id = any"); reads > 2 {
+		t.Errorf("the sweeps read the lists %d times, want twice at most: once to take both apart, once to promote both", reads)
+	}
+}
+
+// With "Upstream down" off, an alarm whose root clears is still grouped: "Upstream power lost" groups the display under the PDU.
+func TestAPromotionReadsTheListsWhenNothingFitsWithout(t *testing.T) {
+	t.Parallel()
+	r := newRack(t)
+	r.enable(t, "upstream-down", false)
+	tv, _ := upsRack(t, r)
+	r.answered(t, "ups-1", "up", time.Now())
+	r.sweepIn(t, 2*time.Minute)
+	if got := r.reason(t, tv); got != "pdu-1 upstream-power-lost" {
+		t.Errorf("after the UPS cleared: %q, want pdu-1 upstream-power-lost", got)
+	}
+	if told := r.sent(t); told[tv.ID] != 0 {
+		t.Errorf("the display was told %d times, want nobody told", told[tv.ID])
 	}
 }
 
