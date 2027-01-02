@@ -1,6 +1,7 @@
 package correlate
 
 import (
+	"cmp"
 	"slices"
 	"time"
 )
@@ -118,21 +119,43 @@ func (w *World) Reports(component string) map[string]bool { return w.Has[compone
 // rule is the better of the two (sharper), so a reason only gets sharper. One
 // with a root that no rule fits any more is left with none: what was shown since
 // says its root is not why it failed.
+//
+// Alarms are decided in the order they opened, as Decide does: on the first
+// pass a later one with no root, and none under it, is not open yet, so in a
+// loop the older outage stays the root.
 func Again(r Round) map[string]Rooting {
 	alarms := slices.Clone(r.Alarms)
 	g := newGraph(r.Rules, r.Edges, alarms)
 	g.settle(nil)
 	worth := worthOf(g.rules)
 	out := map[string]Rooting{}
+	var order []int
+	for _, id := range r.Raised {
+		if i, ok := g.at[id]; ok {
+			order = append(order, i)
+		}
+	}
+	slices.SortFunc(order, func(i, j int) int {
+		return cmp.Or(alarms[i].Since.Compare(alarms[j].Since), cmp.Compare(alarms[i].ID, alarms[j].ID))
+	})
+	rootOf := map[string]bool{}
+	for _, a := range alarms {
+		rootOf[a.Root] = true
+	}
+	for _, i := range order {
+		if a := alarms[i]; a.Root == "" && !rootOf[a.ID] {
+			g.hidden[a.ID] = true
+		}
+	}
+	hid := len(g.hidden) > 0
 	// One that takes a root may be the root another took before it: ask those
-	// again until nothing moves, to as many times as a walk goes deep.
+	// again until nothing moves, to as many times as a walk goes deep. Where
+	// any was hidden there is a second pass with all of them open.
 	for again, pass := true, 0; again && pass < 64; pass++ {
-		again = false
-		for _, id := range r.Raised {
-			i, ok := g.at[id]
-			if !ok {
-				continue
-			}
+		again = pass == 0 && hid
+		for _, i := range order {
+			id := alarms[i].ID
+			delete(g.hidden, id)
 			x := alarms[i]
 			to, found := g.root(x)
 			var next Rooting
