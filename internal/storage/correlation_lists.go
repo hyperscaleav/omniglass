@@ -522,7 +522,17 @@ func (p *PG) ReasonReads(ctx context.Context, alarmIDs []string, read scope.Set)
 	}
 	seen := newReadFilter(componentTable, read, 7)
 	args := append([]any{alarmIDs, listed, reads.down1, reads.first, reads.down2, reads.second}, seen.Args...)
-	ids, err := collectStrings(ctx, p.pool, reasonReadsSQL(seen), args...)
+	// The planner guesses this walk far too large and would compile it, which on
+	// a long list takes many times as long as running it.
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("storage: begin the read of what %d reasons were read from: %w", len(alarmIDs), err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := noJIT(ctx, tx); err != nil {
+		return nil, err
+	}
+	ids, err := collectStrings(ctx, tx, reasonReadsSQL(seen), args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: what the reasons of %d alarms were read from: %w", len(alarmIDs), err)
 	}
