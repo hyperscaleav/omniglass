@@ -59,8 +59,42 @@ func heldByPlannedDisruption(ctx context.Context, q querier, r EventRule, compon
 		return endpointHeld(ctx, q, r, endpointRef{componentID, instance}, now)
 	case PortLinkKey:
 		return portHeld(ctx, q, r, componentID, instance, now)
+	case outletStateKey:
+		return outletHeld(ctx, q, r, componentID, instance, now)
 	}
 	return false, nil
+}
+
+// outletStateKey is the property a PDU reports each outlet's on or off on, one
+// instance per outlet.
+const outletStateKey = "outlet-state"
+
+// outletHeld reports whether a fire on a PDU's outlet is held back (#4175): the
+// newest command Omniglass sent the outlet that is still inside its hold is a
+// power cycle, either the PDU's own set-outlet reboot or the power-cycle of the
+// component on it. A switch off sent after a cycle is the newer one, so it is
+// not held. It reads the PDU's last day of commands, its own and those sent
+// through it, each by its index, and only when a rule is about to fire.
+func outletHeld(ctx context.Context, q querier, r EventRule, pduID, outlet string, now time.Time) (bool, error) {
+	var cycle bool
+	err := q.QueryRow(ctx, `select cycle from (
+			select c.dispatched_at, c.id, c.params ->> 'state' = '`+supplyCarriers[CommandPowerCycle].cycle+`' as cycle
+			from command c join command_type ct on ct.id = c.command_type_id
+			where c.component_id = $1::uuid and c.ts > $3::timestamptz - interval '1 day' and c.instance = $2 and c.via_component_id is null
+			  and ct.official and ct.name = '`+supplyCarriers[CommandPowerCycle].command+`' and `+holdRunningSQL("$3::timestamptz")+`
+			union all
+			select c.dispatched_at, c.id, true
+			from command c join command_type ct on ct.id = c.command_type_id
+			where c.via_component_id = $1::uuid and c.ts > $3::timestamptz - interval '1 day' and c.target_instance = $2
+			  and ct.official and ct.name = '`+CommandPowerCycle+`' and `+holdRunningSQL("$3::timestamptz")+`
+		) sent order by dispatched_at desc, id desc limit 1`, pduID, outlet, now).Scan(&cycle)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("storage: rule %s: what was sent to outlet %s: %w", r.Name, outlet, err)
+	}
+	return cycle, nil
 }
 
 // portLagBudget bounds how long a dependent reading up explains its port

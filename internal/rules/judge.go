@@ -25,18 +25,19 @@ type Component struct {
 // connection carries.
 type ConnectionPorts struct {
 	Network PortEnds `expr:"network" doc:"The ports its network links name"`
+	ACPower PortEnds `expr:"ac_power" doc:"The outlets its power cords name"`
 }
 
 // PortEnds is a component's connected ports for one protocol, by which end of
 // the connection the component is.
 type PortEnds struct {
-	Source []string `expr:"source" doc:"The component's ports that a network link leaves from (a switch port a codec is plugged into), sorted; empty when none. instance in component.connection_ports.network.source reads only the ports something is connected to"`
+	Source []string `expr:"source" doc:"The component's ports that a connection of this kind leaves from (a switch port a codec is plugged into, a PDU outlet a display is), sorted; empty when none. instance in component.connection_ports.network.source reads only the ports something is connected to"`
 }
 
-// NetworkPorts is the connected ports of a component whose network links leave
-// from ports.
-func NetworkPorts(ports []string) ConnectionPorts {
-	return ConnectionPorts{Network: PortEnds{Source: ports}}
+// Ports is the connected ports of a component whose network links leave from
+// network and whose power cords leave from power.
+func Ports(network, power []string) ConnectionPorts {
+	return ConnectionPorts{Network: PortEnds{Source: network}, ACPower: PortEnds{Source: power}}
 }
 
 // MetricInput is the criteria site's prepared input on the metric lane.

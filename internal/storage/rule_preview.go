@@ -372,7 +372,7 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 		}
 		c := byID[k.component]
 		sample := func(v any) rules.Sample {
-			return rules.Sample{Value: v, Key: r.SampleKey, Instance: k.instance, Component: rules.Component{Name: c.name, Type: c.typeName, Ports: rules.NetworkPorts(c.ports)},
+			return rules.Sample{Value: v, Key: r.SampleKey, Instance: k.instance, Component: rules.Component{Name: c.name, Type: c.typeName, Ports: connectedPorts(c.ports)},
 				Variables: vars[c.id]}
 		}
 		j := judgeOf[k]
@@ -555,7 +555,7 @@ func previewEventReach(ctx context.Context, q querier, spec RulePreviewSpec, vis
 // visible scope, in one statement.
 func previewCandidates(ctx context.Context, q querier, reach eventReach, visible scope.Set) ([]previewCandidate, error) {
 	f := newReadFilter(componentTable, visible, 3)
-	rows, err := q.Query(ctx, f.With+` select c.id::text, c.name, coalesce(ct.name, ''), `+networkPortsSQL("c.id")+`,
+	rows, err := q.Query(ctx, f.With+` select c.id::text, c.name, coalesce(ct.name, ''), `+connectedPortsSQL("c.id")+`,
 			coalesce((select array_agg(ep.name order by ep.name) from endpoint ep where ep.component = c.id and ep.transport = $2), '{}')
 		from component c left join product pr on pr.id = c.product_id left join component_type ct on ct.id = pr.component_type_id
 		where `+f.Pred("c.id")+` and `+reach.pred+`

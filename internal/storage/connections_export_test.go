@@ -70,7 +70,7 @@ func (p *PG) ExportEdgeScans(ctx context.Context, component, port, endpoint, col
 			return err
 		},
 		"the ports others hang off": func(tx pgx.Tx) error {
-			_, err := collectStrings(ctx, tx, `select unnest(`+networkPortsSQL("$1::uuid")+`)`, component)
+			_, err := collectStrings(ctx, tx, `select unnest(`+connectedPortsSQL("$1::uuid")+`)`, component)
 			return err
 		},
 		"the hold set of a command": func(tx pgx.Tx) error {

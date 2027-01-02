@@ -10,10 +10,11 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
 
-// Taking a network link away from a port (#4411, ADR-4411). The due marks of
+// Taking a network link or a power cord away from a port (#4411, ADR-4411). The due marks of
 // what reads it say which ports lost one (lost_ports), so an evaluation closes
 // the alarm whose cause is gone, though its clear criteria is not true, as a
 // rule does when a value is taken away (#4369).
@@ -66,9 +67,11 @@ func readsPorts(r EventRule) bool {
 // with ClearReasonLinkEnded, and reports whether it closed anything; else the
 // rule is stepped as for any sample. A value that cannot be read closes nothing.
 func (p *PG) closeOnLostPorts(ctx context.Context, tx pgx.Tx, r EventRule, o *ruleOwner, instance string, lost []string, h ruleHistory) (bool, error) {
+	has := connectedPorts(o.ports)
 	var gone []string
 	for _, port := range lost {
-		if !slices.Contains(o.ports, port) { // something else may be on it now
+		// Something else may be on it now.
+		if !slices.Contains(has.Network.Source, port) && !slices.Contains(has.ACPower.Source, port) {
 			gone = append(gone, port)
 		}
 	}
@@ -85,7 +88,10 @@ func (p *PG) closeOnLostPorts(ctx context.Context, tx pgx.Tx, r EventRule, o *ru
 	}
 	if !slices.Contains(gone, instance) {
 		before := *o
-		before.ports = slices.Concat(o.ports, gone)
+		before.ports = slices.Clone(o.ports)
+		for _, port := range gone {
+			before.ports = append(before.ports, connection.ProtocolNetwork+"/"+port, connection.ProtocolACPower+"/"+port)
+		}
 		slices.Sort(before.ports)
 		if then, ok, _, _ := p.decideObservers(r, &before, instance, observerValues(newest), h); !ok || then != rules.Fire {
 			return false, nil

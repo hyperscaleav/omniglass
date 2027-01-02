@@ -11,6 +11,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/correlate"
 	"github.com/hyperscaleav/omniglass/internal/relationship"
+	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -292,13 +293,13 @@ func (p *PG) endConnection(ctx context.Context, tx pgx.Tx, id string) error {
 	if _, err := tx.Exec(ctx, `delete from connection_claim where connection_id = $1::uuid`, id); err != nil {
 		return fmt.Errorf("storage: end a connection's claims: %w", err)
 	}
-	var network bool
+	var read bool
 	if err := tx.QueryRow(ctx, `with gone as (delete from connection_edge where connection_id = $1::uuid returning protocol)
-		select coalesce(bool_or(protocol = $2), false) from gone`, id, connection.ProtocolNetwork).Scan(&network); err != nil {
+		select coalesce(bool_or(protocol in ($2, $3)), false) from gone`, id, connection.ProtocolNetwork, connection.ProtocolACPower).Scan(&read); err != nil {
 		return fmt.Errorf("storage: end what a connection joins: %w", err)
 	}
 	c := dataChange{kind: changedPorts, components: []string{from}, ports: []string{port}}
-	if network && port != "" {
+	if read && port != "" {
 		c.lost = c.ports
 	}
 	return p.rerunRules(ctx, tx, c)
@@ -419,11 +420,27 @@ func (p *PG) endConnectionRow(ctx context.Context, tx pgx.Tx, actorID string, be
 // state a network link's port reads as (#2875).
 const PortLinkKey = correlate.LinkKey
 
-// networkPortsSQL is the ports of component col that a network link leaves
-// from, sorted: a rule's component.connection_ports.network.source.
-func networkPortsSQL(col string) string {
-	return `array(select distinct d.provider_port from connection_edge d where d.provider_component_id = ` + col +
-		` and d.protocol = '` + connection.ProtocolNetwork + `' and d.provider_port is not null order by d.provider_port)`
+// connectedPortsSQL is the ports of component col that a network link or a
+// power cord leaves from, each as protocol, a slash and the port, sorted: what a
+// rule's component.connection_ports reads (connectedPorts). One probe of the
+// provider's rows for both, so a component that gives neither costs the same.
+func connectedPortsSQL(col string) string {
+	return `array(select distinct d.protocol || '/' || d.provider_port from connection_edge d where d.provider_component_id = ` + col +
+		` and d.protocol in ('` + connection.ProtocolNetwork + `', '` + connection.ProtocolACPower + `') and d.provider_port is not null order by 1)`
+}
+
+// connectedPorts is what connectedPortsSQL read, by protocol. Pure.
+func connectedPorts(tagged []string) rules.ConnectionPorts {
+	var network, power []string
+	for _, t := range tagged {
+		switch protocol, port, _ := strings.Cut(t, "/"); protocol {
+		case connection.ProtocolNetwork:
+			network = append(network, port)
+		case connection.ProtocolACPower:
+			power = append(power, port)
+		}
+	}
+	return rules.Ports(network, power)
 }
 
 // PortLinkRule is the shipped event rule on PortLinkKey (#2895): a port with

@@ -47,6 +47,23 @@ rules:
     severity: average
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
+  # An outlet switched off under something plugged into it (#4175): the outlet
+  # reads off for the sustain on an outlet a power cord names, and the PDU gets
+  # one alarm about that outlet, the cause the fed component's own alarm is
+  # grouped under (correlation_rules.yaml). An outlet nothing is plugged into
+  # raises nothing. Average, as port-link-down is. It clears when the outlet
+  # reads on, or once nothing is plugged into it. A power cycle sent from
+  # Omniglass holds it back (disruption_hold.go).
+  - name: outlet-off
+    label: Outlet switched off
+    description: An outlet that a component is plugged into was switched off.
+    sample_key: outlet-state
+    fire_criteria: { expr: 'value == "off" && instance in component.connection_ports.ac_power.source' }
+    fire_sustain: 15s
+    clear_criteria: { expr: 'value == "on" || !(instance in component.connection_ports.ac_power.source)' }
+    severity: average
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
   # A projector's light source near the end of its rated life (#3175,
   # ADR-3175): less than a tenth of it left, as the projector reports it, so
   # the picture is dimming and a replacement is due. It clears on a new

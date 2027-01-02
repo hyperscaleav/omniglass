@@ -45,7 +45,7 @@ type dataChange struct {
 	components, systems []string
 	// ports are the names of the ports that gained or lost something.
 	ports []string
-	// lost is the ports that lost a network link, what an alarm's cause may have
+	// lost is the ports that lost a network link or a power cord, what an alarm's cause may have
 	// gone with.
 	lost []string
 	// types are the ids of the metric and property types that lost a value, or got it back.
@@ -155,10 +155,10 @@ func (p *PG) portsGoWith(ctx context.Context, tx pgx.Tx, componentID string) err
 }
 
 // portsOfPeersSQL is every component with a port that leads to component $1,
-// those ports, and the ones of them that carry a network link: what deleting it
+// those ports, and the ones of them that carry a network link or power: what deleting it
 // takes something off.
 const portsOfPeersSQL = `select c.from_component_id::text, coalesce(array_agg(distinct c.from_port) filter (where c.from_port is not null), '{}'),
 		coalesce(array_agg(distinct c.from_port) filter (where c.from_port is not null
-			and exists (select 1 from connection_edge e where e.connection_id = c.id and e.protocol = 'network')), '{}')
+			and exists (select 1 from connection_edge e where e.connection_id = c.id and e.protocol in ('network', 'ac_power'))), '{}')
 	from connection_relationship c where c.to_component_id = $1::uuid and c.from_component_id <> $1::uuid and c.ended_at is null
 	group by c.from_component_id order by c.from_component_id`
