@@ -1,0 +1,33 @@
+title: One correlation rule, several events on each side
+description: One rule names the ways a camera goes quiet and the ways its switch can show why, and the camera's alarm names the pair that matched.
+setup:
+  - post: /correlation-rules
+    body:
+      name: camera-cut-off
+      label: Camera cut off
+      event: [{ sample_key: endpoint-reachable }, { sample_key: signal-state }]
+      related_event: [{ sample_key: link-state, same_port: true }, { sample_key: endpoint-reachable, alarm_effect: outage }]
+      relationship: { side: upstream, protocols: [network] }
+      time_limit: 10m
+      type: caused_by
+  - patch: /correlation-rules/builtin/switch-port-down
+    body: { enabled: false }
+  - patch: /correlation-rules/local/camera-cut-off
+    body: { enabled: true }
+  - until: { get: '/components/hq-divisible-conference-1-network-switch-1/simulation', contains: '"status":"running"', timeout: 240000 }
+  - until: { get: '/components/hq-divisible-conference-1-camera-1/simulation', contains: '"status":"running"', timeout: 240000 }
+  - pause: 60
+  - put: '/components/hq-divisible-conference-1-network-switch-1/impairment'
+    body: { faults: [{ name: cable-pulled-ge2 }] }
+  - until: { get: '/components/hq-divisible-conference-1-camera-1/alarms', contains: '"pair"', timeout: 240000 }
+steps:
+  - cli: { run: omniglass correlation-rule get camera-cut-off, shows: link-state }
+    caption: One rule now lists two events on each side. Any one pairs with any other.
+  - goto: /components/hq-divisible-conference-1-camera-1
+    caption: The camera's cable was pulled. The shipped rule for that is off here.
+  - click: '[data-testid="alarms-box"] >> text=Reachability lost'
+    caption: Open the camera's alarm.
+  - wait: { text: 'Grouped by', timeout: 20000 }
+    caption: It names the rule, and which pair of events matched.
+    poster: true
+    hold: 500

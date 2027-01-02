@@ -1,0 +1,38 @@
+{
+  "id": "rule-lists",
+  "title": "One correlation rule, several events on each side",
+  "description": "One rule names the ways a camera goes quiet and the ways its switch can show why, and the camera's alarm names the pair that matched.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "cli",
+      "caption": "One rule now lists two events on each side. Any one pairs with any other.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "goto",
+      "caption": "The camera's cable was pulled. The shipped rule for that is off here.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "click",
+      "caption": "Open the camera's alarm.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "wait",
+      "caption": "It names the rule, and which pair of events matched.",
+      "still": "step-04.png"
+    }
+  ],
+  "poster": "step-04.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 39.2,
+    "bytes": 385577,
+    "previewBytes": 417886
+  }
+}
