@@ -9,7 +9,7 @@ import ExpressionField from "./ExpressionField";
 import { EXPRESSION_HELP } from "../lib/expressionEditor";
 import Button from "./Button";
 import CorrelationPicture from "./CorrelationPicture";
-import CorrelationLivePreview, { useLivePreview } from "./CorrelationPreview";
+import CorrelationLivePreview, { PREVIEW_HINT, useLivePreview } from "./CorrelationPreview";
 import { Conditions, EventBlock } from "./CorrelationBlocks";
 import { Plus, Save } from "./icons";
 import { toast } from "./ui/Toast";
@@ -273,8 +273,6 @@ export default function CorrelationForm(p: {
       {/* The rest of the form follows from the type. */}
       <Show when={picked()}>
         <div class="flex flex-col gap-4">
-          <CorrelationPicture draft={d()} events={events()} examples={examples()} icons={icons()} alarmWords={said()} />
-
           <EventBlock part="trigger" draft={d()} known={known()} change={change} openCounts={openCounts()} named={usingExpression() || !!d().when} error={eventsMissing("trigger")} read={[["event rules", eventRules], ["event types", eventTypes]]} />
 
           <Conditions draft={d()} change={change} error={shown}>
@@ -295,16 +293,21 @@ export default function CorrelationForm(p: {
             )}
           </Show>
 
-          {/* A change is previewed as it is applied, so only a new rule asks here. */}
-          <Show when={!editing && complete()}>
-            <Show when={d().type === "caused_by"} fallback={<p class="text-sm text-muted">No alarm rolls up or is held back. Links show once the rule is on.</p>}>
-              <Show when={!dead()} fallback={<p class="text-sm font-semibold text-warning" data-testid="correlation-dead">This rule would never match.</p>}>
-                <Show when={!d().when.trim() || whenOk() !== false} fallback={<p class="text-sm text-muted">Fix the expression to see what rolls up.</p>}>
-                  <CorrelationLivePreview live={preview.live()} retry={preview.retry} why={why} include={include()} onInclude={setInclude} labels={labels()} canInclude={canTurnOn()} />
+          {/* One preview: the rule drawn, then what it would do to the alarms. */}
+          <section class="flex flex-col gap-2" aria-label="Preview">
+            <Eyebrow label="Preview" hint={PREVIEW_HINT} />
+            <CorrelationPicture draft={d()} events={events()} examples={examples()} icons={icons()} alarmWords={said()} />
+            {/* A change is previewed as it is applied, so only a new rule asks here. */}
+            <Show when={!editing && complete()}>
+              <Show when={d().type === "caused_by"} fallback={<p class="text-sm text-muted">No alarm rolls up or is held back. Links show once the rule is on.</p>}>
+                <Show when={!dead()} fallback={<p class="text-sm font-semibold text-warning" data-testid="correlation-dead">This rule would never match.</p>}>
+                  <Show when={!d().when.trim() || whenOk() !== false} fallback={<p class="text-sm text-muted">Fix the expression to see what rolls up.</p>}>
+                    <CorrelationLivePreview live={preview.live()} retry={preview.retry} why={why} include={include()} onInclude={setInclude} labels={labels()} canInclude={canTurnOn()} />
+                  </Show>
                 </Show>
               </Show>
             </Show>
-          </Show>
+          </section>
 
           <Show when={p.start?.copyOf}>
             {(original) => (
@@ -369,7 +372,6 @@ export function CorrelationRead(p: { rule: CorrelationRule }): JSX.Element {
   const known = (): Known => ({ events: events(), rules: eventRules.data ?? [], levels: levels.data ?? [] });
   return (
     <div class="flex flex-col gap-3">
-      <CorrelationPicture draft={draft()} events={events()} examples={[]} />
       <EventBlock part="trigger" draft={draft()} known={known()} named={!!p.rule.when} />
       <Conditions draft={draft()}>
         <Show when={p.rule.when}>
@@ -380,6 +382,10 @@ export function CorrelationRead(p: { rule: CorrelationRule }): JSX.Element {
         </Show>
       </Conditions>
       <EventBlock part="follow" draft={draft()} known={known()} named={!!p.rule.when} />
+      <section class="flex flex-col gap-2" aria-label="Preview">
+        <Eyebrow label="Preview" />
+        <CorrelationPicture draft={draft()} events={events()} examples={[]} />
+      </section>
     </div>
   );
 }

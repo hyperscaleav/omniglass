@@ -28,6 +28,15 @@ export type Relation = { key: string; protocol: string; port: boolean; label: st
 
 const ends = (p: string) => PROTOCOL_ENDS[p] ?? { source: protocolWord(p), reaches: protocolWord(p) };
 const PORT = "port:";
+// Power is one pick for the outlet and for PoE, as .power is in an expression.
+// A rule that holds only one of the two keeps that one's word.
+const POWER = ["ac_power", "poe"];
+const power = (): Relation => ({ ...cable("ac_power"), key: "power", label: "Power" });
+const protocolsOf = (key: string): string[] => (key === "power" ? POWER : [key]);
+const bothPower = (protocols: readonly string[]) => POWER.every((p) => protocols.includes(p));
+const cables = (protocols: readonly string[]): Relation[] =>
+  bothPower(protocols) ? [...new Set(protocols.map((p) => (POWER.includes(p) ? "power" : p)))].map((k) => (k === "power" ? power() : cable(k))) : protocols.map(cable);
+export const relationshipLabels = (protocols: readonly string[]): string[] => cables(protocols).map((r) => r.label);
 const cable = (p: string): Relation => ({ key: p, protocol: p, port: false, label: protocolWord(p), source: ends(p).source, reaches: ends(p).reaches });
 const portOf = (p: string): Relation => ({ key: PORT + p, protocol: p, port: true, label: protocolWord(p), source: "a component", reaches: ends(p).pluggedInto! });
 // A host link is no cable, and the server takes it with anything; the form
@@ -36,7 +45,7 @@ const ALONE = new Set(["host"]);
 const SAME: Relation = { key: "same", protocol: "", port: false, label: "Same system", source: "a component or system", reaches: "anything in the same system" };
 
 function all(type: CorrelationType): Relation[] {
-  const joined = PROTOCOLS.map((p) => cable(p.name));
+  const joined = PROTOCOLS.filter((p) => p.name !== "poe").map((p) => (p.name === "ac_power" ? power() : cable(p.name)));
   if (type === "related_to") return [...joined, SAME];
   return [...joined, ...PROTOCOLS.filter((p) => ends(p.name).pluggedInto && ends(p.name).factKey === "link-state").map((p) => portOf(p.name))];
 }
@@ -45,7 +54,7 @@ const isPort = (d: CorrelationDraft): boolean => d.type === "caused_by" && !d.sa
 
 export function chosen(d: CorrelationDraft): Relation[] {
   if (d.sameSystem) return [SAME];
-  return d.protocols.map(isPort(d) ? portOf : cable);
+  return isPort(d) ? d.protocols.map(portOf) : cables(d.protocols);
 }
 
 // offered is what can still be added: the cables go together, the rest alone.
@@ -68,16 +77,18 @@ export function pickRelation(d: CorrelationDraft, key: string): CorrelationDraft
   if (key === SAME.key) return { ...bare(turned(d, "upper")), sameSystem: true, protocols: [] };
   if (key.startsWith(PORT)) return { ...bare(turned(d, "lower")), sameSystem: false, protocols: [key.slice(PORT.length)] };
   const held = chosen(d);
+  const keys = protocolsOf(key);
   const alone = ALONE.has(key) || held.some((r) => r.port || r.key === SAME.key || ALONE.has(r.key));
   if (held.length === 0 || alone) {
     const next = turned(d, "upper");
-    return { ...(isPort(d) || d.sameSystem ? bare(next) : next), sameSystem: false, protocols: [key] };
+    return { ...(isPort(d) || d.sameSystem ? bare(next) : next), sameSystem: false, protocols: keys };
   }
-  return { ...d, protocols: [...d.protocols.filter((p) => p !== key), key] };
+  return { ...d, protocols: [...d.protocols.filter((p) => !keys.includes(p)), ...keys] };
 }
 
 export function dropRelation(d: CorrelationDraft, key: string): CorrelationDraft {
-  const rest = d.protocols.filter((p) => p !== (key.startsWith(PORT) ? key.slice(PORT.length) : key));
+  const gone = protocolsOf(key.startsWith(PORT) ? key.slice(PORT.length) : key);
+  const rest = d.protocols.filter((p) => !gone.includes(p));
   if (key === SAME.key) return { ...d, sameSystem: false };
   return rest.length ? { ...d, protocols: rest } : { ...turned(d, "upper"), protocols: [] };
 }

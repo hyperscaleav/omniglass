@@ -1,7 +1,6 @@
 import { For, Show, createEffect, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import Button from "./Button";
-import Eyebrow from "./Eyebrow";
 import InfoTip from "./InfoTip";
 import Tooltip from "./ui/Tooltip";
 import { entityLabel } from "../lib/entities";
@@ -71,7 +70,7 @@ export function useLivePreview(body: () => PreviewCorrelationRuleInputBody | und
   return { live, retry: () => setAgain((n) => n + 1) };
 }
 
-const PREVIEW_HINT = "What the rule would do to your open alarms, by the server's own matching. Nothing changes.";
+export const PREVIEW_HINT = "What the rule would do to your open alarms, by the server's own matching. Nothing changes.";
 const OPEN_HINT = "Left unticked, the rule is for new alarms, and the open ones stay as they are.";
 const WEEK_HINT = "What the rule would have done to alarms that have cleared, by the relationships there were then.";
 
@@ -91,8 +90,7 @@ export default function CorrelationLivePreview(p: {
 }): JSX.Element {
   const facts = (): PreviewFacts | undefined => (p.live.answer ? previewFacts(p.live.answer, p.live.without) : undefined);
   return (
-    <section class="flex flex-col gap-2" aria-label="Preview" aria-live="polite" data-testid="correlation-live-preview">
-      <Eyebrow label="Preview" hint={PREVIEW_HINT} />
+    <div class="flex flex-col gap-2" aria-live="polite" data-testid="correlation-live-preview">
       <Show when={p.live.state === "asking"}>
         <span class="flex items-center gap-2 text-sm text-muted">
           <span class="loading loading-spinner loading-xs" /> Checking alarms…
@@ -146,7 +144,7 @@ export default function CorrelationLivePreview(p: {
           </div>
         )}
       </Show>
-    </section>
+    </div>
   );
 }
 

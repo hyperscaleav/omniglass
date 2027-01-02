@@ -29,13 +29,13 @@ import {
   eventChoices,
   eventWords,
   originalOf,
-  protocolWord,
   typeOf,
   updateCorrelationRule,
   type CorrelationChange,
   type CorrelationRule,
   type EventChoice,
 } from "../lib/correlation_rules";
+import { relationshipLabels } from "../lib/correlation_story";
 
 // Correlation rules (Catalog > Actions > Correlation rules, #3759): which alarm
 // can cause which, and which events are only related. Each row has its switch. Every change, switching on or off,
@@ -86,7 +86,7 @@ const sideName = (choices: EventChoice[], events: CorrelationRule["event"]): str
 const values = (r: CorrelationRule): string[] => [...r.event, ...r.related_event].map((e) => e.sample_key || e.event_type || "");
 
 const relationshipWords = (r: CorrelationRule): string =>
-  r.relationship.side === "same_system" ? "Same system" : (r.relationship.protocols ?? []).map(protocolWord).join(", ");
+  r.relationship.side === "same_system" ? "Same system" : relationshipLabels(r.relationship.protocols ?? []).join(", ");
 
 function WhereCell(p: { rule: CorrelationRule }): JSX.Element {
   // A Causes rule that runs downstream is about the port a device is plugged into.

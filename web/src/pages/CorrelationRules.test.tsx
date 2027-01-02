@@ -294,7 +294,7 @@ describe("the new rule form", () => {
     const relate = (word: string) => pick("Add a relationship", word);
     const fill = async () => {
       await trigger("UPS on battery");
-      await relate("AC power");
+      await relate("Power");
       await follow("Power off");
     };
     const said = () => within(form).getByTestId("correlation-picture").textContent!;
@@ -311,8 +311,9 @@ describe("the new rule form", () => {
     expect(form.textContent).toContain("Pick a type.");
     fireEvent.click(within(form).getByRole("radio", { name: "Causes" }));
     const picture = within(form).getByTestId("correlation-picture");
-    // Top to bottom: type, picture, trigger, conditions, what follows.
-    const order = [within(form).getByRole("radio", { name: "Causes" }), picture, ...["If this happens", "Under these conditions", "Then any of these roll up under it"].map((name) => within(form).getByRole("region", { name }))];
+    // Top to bottom: type, trigger, conditions, what follows, the preview with the picture.
+    const order = [within(form).getByRole("radio", { name: "Causes" }), ...["If this happens", "Under these conditions", "Then any of these roll up under it", "Preview"].map((name) => within(form).getByRole("region", { name }))];
+    expect(order.at(-1)!.contains(picture)).toBe(true);
     for (let i = 1; i < order.length; i++) expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(form.textContent).not.toMatch(/upstream|downstream/i);
   });
@@ -324,8 +325,13 @@ describe("the new rule form", () => {
     await previewed();
     expect(within(form).getByRole("region", { name: "If this happens" }).textContent).toContain("on any power source");
     expect(within(form).getByRole("region", { name: "Then any of these roll up under it" }).textContent).toContain("on any device it powers");
+    // One preview: the picture sits in it, above the count, and is not called an example.
+    const section = within(form).getByRole("region", { name: "Preview" });
+    const picture = within(section).getByTestId("correlation-picture");
+    expect(picture.compareDocumentPosition(within(section).getByTestId("correlation-preview")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(section.textContent).not.toContain("Example");
     expect(said()).toContain("such as ups-1");
-    expect(said()).toContain("AC power within 10 minutes");
+    expect(said()).toContain("Power within 10 minutes");
     expect(said()).toContain("ComponentPower off");
     expect(said()).not.toContain("display-1");
     expect(said()).toContain("Power off on any device it powers");
@@ -333,7 +339,7 @@ describe("the new rule form", () => {
     // The API lists no connections fleet-wide, so nothing is said of which exist.
     expect(form.textContent).not.toMatch(/joined|Nothing in your fleet/);
     // Same system is for Related to.
-    fireEvent.click(within(form).getByRole("button", { name: "Remove AC power" }));
+    fireEvent.click(within(form).getByRole("button", { name: "Remove Power" }));
     fireEvent.input(within(form).getByRole("combobox", { name: "Add a relationship" }), { target: { value: "Same" } });
     expect(screen.queryByRole("option", { name: /^Same system/ })).toBeNull();
   });
@@ -341,7 +347,7 @@ describe("the new rule form", () => {
   it("previews by itself, after a pause, and says what would roll up", async () => {
     const { server, form, trigger, relate, follow, previewed } = await open();
     await trigger("UPS on battery");
-    await relate("AC power");
+    await relate("Power");
     expect(within(form).queryByTestId("correlation-live-preview")).toBeNull();
     await follow("Power off");
     await previewed();
@@ -355,7 +361,7 @@ describe("the new rule form", () => {
   it("says which other rule moves an alarm, and keeps it out of the picture", async () => {
     const through = { rule: "connected-component-down", rule_label: "Connected component down", cause: { alarm_id: uuidFor("al-display-1"), component: "display-1", component_id: uuidFor("display-1") } };
     const moves = [move("display-1"), { ...move("switch-1"), through }];
-    const { form, fill, previewed, said } = await open({ "POST /correlation-rules:preview": answer({ open_alarms: outcome({ grouped: 2, alarms: moves }) }) });
+    const { form, fill, previewed } = await open({ "POST /correlation-rules:preview": answer({ open_alarms: outcome({ grouped: 2, alarms: moves }) }) });
     await fill();
     await previewed();
     expect(within(form).getByTestId("correlation-preview").textContent).toContain("caused by display-1 (Connected component down)");
@@ -399,7 +405,7 @@ describe("the new rule form", () => {
     expect(server.callsTo("POST", "/correlation-rules")[0]!.body).toEqual({
       name: "ups-on-battery-on-a-power-source", label: "UPS on battery on a power source", type: "caused_by", time_limit: "10m",
       related_event: [{ sample_key: "ups-state" }], event: [{ sample_key: "power-state" }],
-      relationship: { side: "upstream", protocols: ["ac_power"] },
+      relationship: { side: "upstream", protocols: ["ac_power", "poe"] },
     });
     expect(server.callsTo("PATCH", "/correlation-rules/local/made")[0]!.body).toEqual({ enabled: true });
   });
@@ -508,10 +514,18 @@ describe("the new rule form", () => {
 
   it("says a shipped rule already does this", async () => {
     const { form, fill } = await open({
-      "/correlation-rules": { correlation_rules: [{ ...shipped, related_event: [{ sample_key: "ups-state" }] }] },
+      "/correlation-rules": { correlation_rules: [{ ...shipped, related_event: [{ sample_key: "ups-state" }], relationship: { side: "upstream", protocols: ["ac_power", "poe"] } }] },
     });
     await fill();
     expect(within(form).getByTestId("correlation-twin").textContent).toContain("Upstream power lost already does this. It is on.");
+  });
+
+  it("does not call a rule for the outlet alone the same as one for all power", async () => {
+    const { form, fill } = await open({
+      "/correlation-rules": { correlation_rules: [{ ...shipped, related_event: [{ sample_key: "ups-state" }] }] },
+    });
+    await fill();
+    expect(within(form).queryByTestId("correlation-twin")).toBeNull();
   });
 
   it("names an event no rule raises by its property's label in the list", async () => {

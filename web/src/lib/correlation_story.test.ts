@@ -64,7 +64,7 @@ describe("the relationship", () => {
   it("joins cables, and takes the port and the system one alone", () => {
     const both = pickRelation(pickRelation(started, "ac_power"), "network");
     expect(chosen(both).map((r) => r.label)).toEqual(["AC power", "Network"]);
-    expect(offered(both).map((r) => r.key)).toEqual(["audio", "poe", "rs232_control", "video"]);
+    expect(offered(both).map((r) => r.key)).toEqual(["power", "audio", "rs232_control", "video"]);
     expect(chosen(pickRelation(both, "host")).map((r) => r.key)).toEqual(["host"]);
     expect(offered(pickRelation(started, "host"))).toEqual([]);
     expect(chosen(dropRelation(both, "ac_power")).map((r) => r.key)).toEqual(["network"]);
@@ -155,5 +155,26 @@ describe("the preview", () => {
     expect(whyNothing({ ...base, open: both, answer: answer({ not_saved: 2 }) })).toBe("2 alarms were not checked: a value the expression reads wasn't saved when they opened.");
     // Open alarms not all read: nothing is said about which exist.
     expect(whyNothing({ ...base, open: undefined })).toBe("No open alarm would move.");
+  });
+});
+
+describe("the power relationship", () => {
+  const causes = { ...emptyCorrelationDraft(), type: "caused_by" as const };
+  it("is one pick for the outlet and for PoE", () => {
+    const words = offered(causes).map((r) => r.label);
+    expect(words).toContain("Power");
+    expect(words).not.toContain("AC power");
+    expect(words).not.toContain("PoE");
+    const got = pickRelation(causes, "power");
+    expect(got.protocols).toEqual(["ac_power", "poe"]);
+    expect(chosen(got).map((r) => r.label)).toEqual(["Power"]);
+    expect([triggerWhere(got), followWhere(got)]).toEqual(["any power source", "any device it powers"]);
+    expect(offered(got).map((r) => r.label)).not.toContain("Power");
+    expect(dropRelation(got, "power").protocols).toEqual([]);
+  });
+  it("keeps its own word for a rule that holds only one of the two", () => {
+    expect(chosen({ ...causes, protocols: ["ac_power"] }).map((r) => r.label)).toEqual(["AC power"]);
+    // Picking Power widens it, and nothing is listed twice.
+    expect(pickRelation({ ...causes, protocols: ["ac_power"] }, "power").protocols).toEqual(["ac_power", "poe"]);
   });
 });

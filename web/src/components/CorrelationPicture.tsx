@@ -11,8 +11,7 @@ import type { CorrelationDraft } from "../lib/correlation_rules";
 
 // A correlation rule drawn (#3759): what sets it off on top, what follows
 // below, the relationship between. With a preview that would roll something up
-// it names those, each in alarm, and says it is an example; with none it shows
-// the kinds of thing.
+// it draws those, each in alarm; with none it shows the kinds of thing.
 
 const SHOWN = 3;
 const either = (words: string[]) => words.join(" or ");
@@ -86,12 +85,10 @@ export default function CorrelationPicture(p: {
 
   return (
     <div class="flex flex-col items-center rounded-box border border-base-300 p-3" role="group" aria-label="Picture of the rule" data-testid="correlation-picture">
-      <Show when={example()}>
+      <Show when={p.examples.length > 1}>
         <div class="flex w-full items-center justify-between gap-2 pb-2">
-          <span class="text-[12px] text-muted">Example{p.examples.length > 1 ? ` ${(at() % p.examples.length) + 1} of ${p.examples.length}` : ""}</span>
-          <Show when={p.examples.length > 1}>
-            <Button intent="quiet" size="xs" reads onClick={() => setAt(at() + 1)}>Next</Button>
-          </Show>
+          <span class="text-[12px] text-muted">{(at() % p.examples.length) + 1} of {p.examples.length}</span>
+          <Button intent="quiet" size="xs" reads onClick={() => setAt(at() + 1)}>Next</Button>
         </div>
       </Show>
       <div class="flex max-w-full">

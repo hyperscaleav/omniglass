@@ -85,7 +85,7 @@ test.describe("correlation rules @simulator", () => {
       await expression.blur();
       await trigger();
       await trigger("Lamp out");
-      await pick("Add a relationship", "AC power");
+      await pick("Add a relationship", "Power");
       await follow();
       await follow("Lamp out");
       await expect(form.getByRole("region", { name: "If this happens" })).toContainText("on any power source");
