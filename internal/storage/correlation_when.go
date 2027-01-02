@@ -275,6 +275,25 @@ func newWhenRun() *whenRun {
 // noLists is a side's lists where they are not read.
 var noLists = &rules.CorrelationAround{}
 
+// fitsUnread reports whether w holds with the lists it reads unread, as an alarm
+// opens, and reads nothing else: no value, type or relationship.
+func fitsUnread(w *rules.CorrelationWhen) bool {
+	if w == nil || !w.ReadsAroundAlone() {
+		return false
+	}
+	var p rules.CorrelationPair
+	// The sides in the order bind lists them: the event's, then the related event's.
+	event, related := w.AroundRead()
+	if event {
+		p.Around[0] = noLists
+	}
+	if related {
+		p.Around[1] = noLists
+	}
+	holds, err := w.Holds(p)
+	return err == nil && holds
+}
+
 var errWhensTookTooLong = errors.New("the rules' whens took too long together")
 
 // bind gives r its when, to be asked in this run.

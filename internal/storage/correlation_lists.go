@@ -314,11 +314,13 @@ func (s *ruleSet) loadLists(ctx context.Context, q querier, round correlate.Roun
 }
 
 // sharpenRules is the rules whose answer can change with what other components
-// show: each form with a list, and its time limit, as parallel lists. The ones a
-// person wrote also come apart (own), with the values their events are read from:
-// one of those may fit an alarm it did not as the alarm opened, with the lists
-// unread, where a shipped one cannot (the shipped "Upstream down" fits an unread
-// list wherever the other shipped ones could fit a read one).
+// show: each form with a list, and its time limit, as parallel lists. Some also
+// come apart (keys), with the values their events are read from: one of those may
+// fit an alarm it did not as the alarm opened, with the lists unread. A person's
+// rule always may. A shipped one may only where no shipped rule in force for the
+// same two events fits an unread list: with "Upstream down" on, it groups what
+// "Upstream power lost" could, and the sweep asks again from there; with it off,
+// nothing does, and the sweep must ask the alarms that stand alone.
 func (s *ruleSet) sharpenRules() (ids []string, limits []time.Duration, keys []string, within []time.Duration) {
 	if s == nil || !s.whens.any() {
 		return nil, nil, nil, nil
@@ -326,12 +328,29 @@ func (s *ruleSet) sharpenRules() (ids []string, limits []time.Duration, keys []s
 	for _, r := range s.rules {
 		if w := s.whens.of[formOf(r)]; w != nil && w.ReadsAround() {
 			ids, limits = append(ids, r.ID), append(limits, r.TimeLimit)
-			if !r.Shipped {
+			if !r.Shipped || !s.fitsUnreadFor(r) {
 				keys, within = append(keys, r.Event), append(within, r.TimeLimit)
 			}
 		}
 	}
 	return ids, limits, keys, within
+}
+
+// fitsUnreadFor reports whether a shipped rule in force links the same two
+// events over the same relationship as r, and fits with the lists unread: one
+// with no when, or a when that holds of empty lists.
+func (s *ruleSet) fitsUnreadFor(r correlate.Rule) bool {
+	for _, o := range s.rules {
+		if !o.Shipped || o.Until != 0 || o.Event != r.Event || o.Related != r.Related || o.Effect != r.Effect ||
+			o.Downstream != r.Downstream || o.Caused != r.Caused || o.SamePort != r.SamePort || !slices.Equal(o.Protocols, r.Protocols) {
+			continue
+		}
+		w, has := s.whens.of[formOf(o)]
+		if !has || fitsUnread(w) {
+			return true
+		}
+	}
+	return false
 }
 
 // sharpenDueSQL is the open alarms that opened, at $3, within the time limit of a

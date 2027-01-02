@@ -25,7 +25,8 @@ refs: [4578, 4174, 4197]
      sweep. It only gets sharper, and nobody is told again. An alarm that no rule fits any more comes apart and is told.
      The lists are not read as an alarm opens: `upstream-power-lost` claims nothing from an empty one,
      `upstream-down` fits it, and a person's rule that reads one waits for the sweep, also where a rule that reads
-     none grouped the alarm as it opened.
+     none grouped the alarm as it opened. With `upstream-down` off, nothing groups a power outage as it opens, so the
+     sweep asks `upstream-power-lost` of the alarms that stand alone too.
   5. **The lists are read live, not saved.** This is the exception to [ADR-4197](/developer/architecture/decisions/adr-4197/)
      point 6. That point keeps a value from changing what a rule said of an alarm. Here what other components show is
      the thing being asked, and it arrives after the alarm opens. They are read once for a whole check, only the steps and

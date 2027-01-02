@@ -229,6 +229,24 @@ func TestARuleThatNeedsTheListsReadGroupsOnTheSweep(t *testing.T) {
 	}
 }
 
+// With "Upstream down" off, nothing groups a power outage as it opens, with the
+// lists unread: the sweep reads them and "Upstream power lost" groups it then.
+func TestAShippedListRuleGroupsOnTheSweepWithUpstreamDownOff(t *testing.T) {
+	t.Parallel()
+	r := newRack(t)
+	r.enable(t, "upstream-down", false)
+	r.stops(t, "pdu-1", 30*time.Second)
+	tv := r.stops(t, "tv-1", 30*time.Second)
+	r.stops(t, "cam-1", 30*time.Second)
+	r.answered(t, "tv-1", "down", time.Now())
+	r.answered(t, "cam-1", "down", time.Now())
+	r.answered(t, "peer-1", "up", time.Now())
+	r.sweep(t)
+	if got := r.reason(t, tv); got != "pdu-1 upstream-power-lost" {
+		t.Errorf("after the sweep: %q, want pdu-1 upstream-power-lost", got)
+	}
+}
+
 // A person's rule that reads a list is asked again of an alarm a shipped rule
 // that reads none grouped as it opened, and named once it fits.
 func TestAPersonsListRuleSharpensAnAlarmAShippedRuleGrouped(t *testing.T) {
