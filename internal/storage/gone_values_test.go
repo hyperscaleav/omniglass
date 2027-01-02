@@ -81,6 +81,24 @@ func (r *endedRig) wantOpen(when string, want int) {
 	}
 }
 
+// wantCleared says why the alarms of goneRule closed. Only an event alarm on the
+// value itself names why the value went (onValue). One on a calculated value, and
+// a system's, close by their own path, as link_ended.
+func (r *endedRig) wantCleared(reader, onValue string) {
+	r.t.Helper()
+	want := storage.ClearReasonLinkEnded
+	if reader == "event rule" {
+		want = onValue
+	}
+	var got string
+	r.must(r.conn.QueryRow(r.ctx, `select coalesce(string_agg(distinct coalesce(cleared_reason, ''), ','), '') from alarm a
+		where a.cleared_at is not null and (a.raised_by_rule_id in (select id from component_event_rule where name = 'in-trouble')
+			or a.system_event_rule_id in (select id from system_event_rule where name = 'room-in-trouble'))`).Scan(&got))
+	if got != want {
+		r.t.Errorf("cleared_reason %q, want %q", got, want)
+	}
+}
+
 func eachGone(t *testing.T, run func(t *testing.T, r *endedRig, reader string, c endedCase)) {
 	t.Helper()
 	for _, c := range endedCases {
@@ -138,6 +156,7 @@ func TestDeletingAnEndpointClosesWhatStoodOnItsValues(t *testing.T) {
 		r.wantOpen("read", 1)
 		r.deleteSNMP("codec-2")
 		r.wantOpen("endpoint deleted", 0)
+		r.wantCleared(reader, storage.ClearReasonEndpointGone)
 	})
 }
 
@@ -150,6 +169,7 @@ func TestADriverThatStopsReadingAValueClosesWhatStoodOnIt(t *testing.T) {
 		r.wantOpen("read", 1)
 		r.editDriver(drv.ID, goneDriverDropped)
 		r.wantOpen("the driver dropped the values", 0)
+		r.wantCleared(reader, storage.ClearReasonDriverChanged)
 		r.editDriver(drv.ID, goneDriverSpec)
 		r.wantOpen("the driver reads them again", 1)
 	})
