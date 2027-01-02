@@ -1,0 +1,26 @@
+---
+// One shipped correlation rule's `when`, rendered from the boot seed
+// (docs/src/generated/correlation-rules.json, written by make gen via
+// cmd/correlationgen from internal/seed/correlation_rules.yaml), so a page
+// that teaches the expression never holds a hand copy of it.
+//
+// Usage: <CorrelationRuleWhen name="upstream-power-lost" />
+import facts from '../generated/correlation-rules.json';
+
+interface Props {
+  name: string;
+}
+
+const { name } = Astro.props;
+const rule = facts.rules.find((r) => r.name === name) as { when?: string } | undefined;
+if (!rule) {
+  throw new Error(`CorrelationRuleWhen: no shipped correlation rule named ${name}; run make gen`);
+}
+if (!rule.when) {
+  throw new Error(`CorrelationRuleWhen: shipped correlation rule ${name} has no when`);
+}
+// One statement a line, as a person would write it.
+const text = rule.when.split(/;\s*/).join(';\n');
+---
+
+<pre><code>{text}</code></pre>

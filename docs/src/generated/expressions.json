@@ -345,6 +345,126 @@
        "doc": "the component's product, by name"
       },
       {
+       "name": "event.component.upstream.\u003ccarries\u003e",
+       "type": "[]record",
+       "doc": "the components on a connection that carries this: power, or a protocol of the connection catalog"
+      },
+      {
+       "name": "event.component.upstream.\u003ccarries\u003e[].down",
+       "type": "bool",
+       "doc": "its last reading, taken since the outage began, says it does not answer"
+      },
+      {
+       "name": "event.component.upstream.\u003ccarries\u003e[].answers",
+       "type": "bool",
+       "doc": "it has answered all along and was checked since the outage began"
+      },
+      {
+       "name": "event.component.upstream.\u003ccarries\u003e[].has",
+       "type": "map[string]bool",
+       "doc": "whether it reports a value of a key, by the key's name"
+      },
+      {
+       "name": "event.component.upstream.\u003ccarries\u003e[].upstream.\u003ccarries\u003e",
+       "type": "[]record",
+       "doc": "the components on a connection that carries this: power, or a protocol of the connection catalog"
+      },
+      {
+       "name": "event.component.upstream.\u003ccarries\u003e[].upstream.\u003ccarries\u003e[].down",
+       "type": "bool",
+       "doc": "its last reading, taken since the outage began, says it does not answer"
+      },
+      {
+       "name": "event.component.upstream.\u003ccarries\u003e[].upstream.\u003ccarries\u003e[].answers",
+       "type": "bool",
+       "doc": "it has answered all along and was checked since the outage began"
+      },
+      {
+       "name": "event.component.upstream.\u003ccarries\u003e[].upstream.\u003ccarries\u003e[].has",
+       "type": "map[string]bool",
+       "doc": "whether it reports a value of a key, by the key's name"
+      },
+      {
+       "name": "event.component.upstream.\u003ccarries\u003e[].downstream.\u003ccarries\u003e",
+       "type": "[]record",
+       "doc": "the components on a connection that carries this: power, or a protocol of the connection catalog"
+      },
+      {
+       "name": "event.component.upstream.\u003ccarries\u003e[].downstream.\u003ccarries\u003e[].down",
+       "type": "bool",
+       "doc": "its last reading, taken since the outage began, says it does not answer"
+      },
+      {
+       "name": "event.component.upstream.\u003ccarries\u003e[].downstream.\u003ccarries\u003e[].answers",
+       "type": "bool",
+       "doc": "it has answered all along and was checked since the outage began"
+      },
+      {
+       "name": "event.component.upstream.\u003ccarries\u003e[].downstream.\u003ccarries\u003e[].has",
+       "type": "map[string]bool",
+       "doc": "whether it reports a value of a key, by the key's name"
+      },
+      {
+       "name": "event.component.downstream.\u003ccarries\u003e",
+       "type": "[]record",
+       "doc": "the components on a connection that carries this: power, or a protocol of the connection catalog"
+      },
+      {
+       "name": "event.component.downstream.\u003ccarries\u003e[].down",
+       "type": "bool",
+       "doc": "its last reading, taken since the outage began, says it does not answer"
+      },
+      {
+       "name": "event.component.downstream.\u003ccarries\u003e[].answers",
+       "type": "bool",
+       "doc": "it has answered all along and was checked since the outage began"
+      },
+      {
+       "name": "event.component.downstream.\u003ccarries\u003e[].has",
+       "type": "map[string]bool",
+       "doc": "whether it reports a value of a key, by the key's name"
+      },
+      {
+       "name": "event.component.downstream.\u003ccarries\u003e[].upstream.\u003ccarries\u003e",
+       "type": "[]record",
+       "doc": "the components on a connection that carries this: power, or a protocol of the connection catalog"
+      },
+      {
+       "name": "event.component.downstream.\u003ccarries\u003e[].upstream.\u003ccarries\u003e[].down",
+       "type": "bool",
+       "doc": "its last reading, taken since the outage began, says it does not answer"
+      },
+      {
+       "name": "event.component.downstream.\u003ccarries\u003e[].upstream.\u003ccarries\u003e[].answers",
+       "type": "bool",
+       "doc": "it has answered all along and was checked since the outage began"
+      },
+      {
+       "name": "event.component.downstream.\u003ccarries\u003e[].upstream.\u003ccarries\u003e[].has",
+       "type": "map[string]bool",
+       "doc": "whether it reports a value of a key, by the key's name"
+      },
+      {
+       "name": "event.component.downstream.\u003ccarries\u003e[].downstream.\u003ccarries\u003e",
+       "type": "[]record",
+       "doc": "the components on a connection that carries this: power, or a protocol of the connection catalog"
+      },
+      {
+       "name": "event.component.downstream.\u003ccarries\u003e[].downstream.\u003ccarries\u003e[].down",
+       "type": "bool",
+       "doc": "its last reading, taken since the outage began, says it does not answer"
+      },
+      {
+       "name": "event.component.downstream.\u003ccarries\u003e[].downstream.\u003ccarries\u003e[].answers",
+       "type": "bool",
+       "doc": "it has answered all along and was checked since the outage began"
+      },
+      {
+       "name": "event.component.downstream.\u003ccarries\u003e[].downstream.\u003ccarries\u003e[].has",
+       "type": "map[string]bool",
+       "doc": "whether it reports a value of a key, by the key's name"
+      },
+      {
        "name": "related_event.type",
        "type": "string",
        "doc": "the component's type, by name"
@@ -353,6 +473,126 @@
        "name": "related_event.product",
        "type": "string",
        "doc": "the component's product, by name"
+      },
+      {
+       "name": "related_event.component.upstream.\u003ccarries\u003e",
+       "type": "[]record",
+       "doc": "the components on a connection that carries this: power, or a protocol of the connection catalog"
+      },
+      {
+       "name": "related_event.component.upstream.\u003ccarries\u003e[].down",
+       "type": "bool",
+       "doc": "its last reading, taken since the outage began, says it does not answer"
+      },
+      {
+       "name": "related_event.component.upstream.\u003ccarries\u003e[].answers",
+       "type": "bool",
+       "doc": "it has answered all along and was checked since the outage began"
+      },
+      {
+       "name": "related_event.component.upstream.\u003ccarries\u003e[].has",
+       "type": "map[string]bool",
+       "doc": "whether it reports a value of a key, by the key's name"
+      },
+      {
+       "name": "related_event.component.upstream.\u003ccarries\u003e[].upstream.\u003ccarries\u003e",
+       "type": "[]record",
+       "doc": "the components on a connection that carries this: power, or a protocol of the connection catalog"
+      },
+      {
+       "name": "related_event.component.upstream.\u003ccarries\u003e[].upstream.\u003ccarries\u003e[].down",
+       "type": "bool",
+       "doc": "its last reading, taken since the outage began, says it does not answer"
+      },
+      {
+       "name": "related_event.component.upstream.\u003ccarries\u003e[].upstream.\u003ccarries\u003e[].answers",
+       "type": "bool",
+       "doc": "it has answered all along and was checked since the outage began"
+      },
+      {
+       "name": "related_event.component.upstream.\u003ccarries\u003e[].upstream.\u003ccarries\u003e[].has",
+       "type": "map[string]bool",
+       "doc": "whether it reports a value of a key, by the key's name"
+      },
+      {
+       "name": "related_event.component.upstream.\u003ccarries\u003e[].downstream.\u003ccarries\u003e",
+       "type": "[]record",
+       "doc": "the components on a connection that carries this: power, or a protocol of the connection catalog"
+      },
+      {
+       "name": "related_event.component.upstream.\u003ccarries\u003e[].downstream.\u003ccarries\u003e[].down",
+       "type": "bool",
+       "doc": "its last reading, taken since the outage began, says it does not answer"
+      },
+      {
+       "name": "related_event.component.upstream.\u003ccarries\u003e[].downstream.\u003ccarries\u003e[].answers",
+       "type": "bool",
+       "doc": "it has answered all along and was checked since the outage began"
+      },
+      {
+       "name": "related_event.component.upstream.\u003ccarries\u003e[].downstream.\u003ccarries\u003e[].has",
+       "type": "map[string]bool",
+       "doc": "whether it reports a value of a key, by the key's name"
+      },
+      {
+       "name": "related_event.component.downstream.\u003ccarries\u003e",
+       "type": "[]record",
+       "doc": "the components on a connection that carries this: power, or a protocol of the connection catalog"
+      },
+      {
+       "name": "related_event.component.downstream.\u003ccarries\u003e[].down",
+       "type": "bool",
+       "doc": "its last reading, taken since the outage began, says it does not answer"
+      },
+      {
+       "name": "related_event.component.downstream.\u003ccarries\u003e[].answers",
+       "type": "bool",
+       "doc": "it has answered all along and was checked since the outage began"
+      },
+      {
+       "name": "related_event.component.downstream.\u003ccarries\u003e[].has",
+       "type": "map[string]bool",
+       "doc": "whether it reports a value of a key, by the key's name"
+      },
+      {
+       "name": "related_event.component.downstream.\u003ccarries\u003e[].upstream.\u003ccarries\u003e",
+       "type": "[]record",
+       "doc": "the components on a connection that carries this: power, or a protocol of the connection catalog"
+      },
+      {
+       "name": "related_event.component.downstream.\u003ccarries\u003e[].upstream.\u003ccarries\u003e[].down",
+       "type": "bool",
+       "doc": "its last reading, taken since the outage began, says it does not answer"
+      },
+      {
+       "name": "related_event.component.downstream.\u003ccarries\u003e[].upstream.\u003ccarries\u003e[].answers",
+       "type": "bool",
+       "doc": "it has answered all along and was checked since the outage began"
+      },
+      {
+       "name": "related_event.component.downstream.\u003ccarries\u003e[].upstream.\u003ccarries\u003e[].has",
+       "type": "map[string]bool",
+       "doc": "whether it reports a value of a key, by the key's name"
+      },
+      {
+       "name": "related_event.component.downstream.\u003ccarries\u003e[].downstream.\u003ccarries\u003e",
+       "type": "[]record",
+       "doc": "the components on a connection that carries this: power, or a protocol of the connection catalog"
+      },
+      {
+       "name": "related_event.component.downstream.\u003ccarries\u003e[].downstream.\u003ccarries\u003e[].down",
+       "type": "bool",
+       "doc": "its last reading, taken since the outage began, says it does not answer"
+      },
+      {
+       "name": "related_event.component.downstream.\u003ccarries\u003e[].downstream.\u003ccarries\u003e[].answers",
+       "type": "bool",
+       "doc": "it has answered all along and was checked since the outage began"
+      },
+      {
+       "name": "related_event.component.downstream.\u003ccarries\u003e[].downstream.\u003ccarries\u003e[].has",
+       "type": "map[string]bool",
+       "doc": "whether it reports a value of a key, by the key's name"
       },
       {
        "name": "relationship.protocol",

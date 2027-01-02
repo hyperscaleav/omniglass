@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/correlate"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -474,14 +475,14 @@ func takenRowsSQL(rules []correlate.Rule) string {
 
 // read reads a round's inputs as the chooser takes them, and the version of the
 // rules in the database at that moment.
-func (s *ruleSet) read(ctx context.Context, q querier, raised []string, adopt bool) (correlate.Round, int64, error) {
+func (s *ruleSet) read(ctx context.Context, q querier, raised []string, adopt bool) (correlate.Round, *whenRun, int64, error) {
 	round, taken, version, err := scanRound(ctx, q, s.round, raised, adopt)
 	if err != nil {
-		return round, 0, err
+		return round, nil, 0, err
 	}
 	round.Raised, round.Adopting = raised, adopt
-	s.rulesFor(&round, taken)
-	return round, version, nil
+	run := s.rulesFor(&round, taken)
+	return round, run, version, nil
 }
 
 // scanRound runs a statement of a round's rows: its edges and alarms, the shipped
@@ -572,10 +573,18 @@ const correlationStampWait = 500 * time.Millisecond
 // alarm. wait, when not zero, is the longest the read may take. A set older
 // than the database's is read again and the round with it.
 func (p *PG) readRound(ctx context.Context, tx pgx.Tx, raised []string, adopt bool, wait time.Duration) (correlate.Round, *ruleSet, error) {
+	return p.readRoundAs(ctx, tx, raised, adopt, wait, &listsFrom{read: scope.Set{All: true}})
+}
+
+// readRoundAs is readRound with the lists a rule reads taken as from says: for an
+// answer given to one reader, from the components it admits alone. With no from the lists
+// are not read and stand empty, as an alarm opens: they cost a read of every
+// component around a cause, which the sweep does once for a whole round.
+func (p *PG) readRoundAs(ctx context.Context, tx pgx.Tx, raised []string, adopt bool, wait time.Duration, from *listsFrom) (correlate.Round, *ruleSet, error) {
 	var round correlate.Round
 	var set *ruleSet
 	err := p.inCorrelationSavepoint(ctx, tx, wait, func() (err error) {
-		if round, set, err = p.readRoundIn(ctx, tx, raised, adopt); err != nil {
+		if round, set, err = p.readRoundIn(ctx, tx, raised, adopt, from); err != nil {
 			return fmt.Errorf("the root inputs of %d alarms: %w", len(raised), err)
 		}
 		return nil
@@ -665,7 +674,7 @@ func (p *PG) stampUnasked(ctx context.Context, tx pgx.Tx, alarms []string) error
 	return err
 }
 
-func (p *PG) readRoundIn(ctx context.Context, tx pgx.Tx, raised []string, adopt bool) (correlate.Round, *ruleSet, error) {
+func (p *PG) readRoundIn(ctx context.Context, tx pgx.Tx, raised []string, adopt bool, from *listsFrom) (correlate.Round, *ruleSet, error) {
 	set := p.correlation.Load()
 	for range 4 {
 		if set == nil {
@@ -678,11 +687,17 @@ func (p *PG) readRoundIn(ctx context.Context, tx pgx.Tx, raised []string, adopt 
 			}
 			p.correlation.Store(set)
 		}
-		round, version, err := set.read(ctx, tx, raised, adopt)
+		round, run, version, err := set.read(ctx, tx, raised, adopt)
 		if err != nil {
 			return correlate.Round{}, nil, err
 		}
 		if version == set.version {
+			if from == nil {
+				run.unread = true
+			} else if err := set.loadLists(ctx, tx, round, run, *from); err != nil {
+				return correlate.Round{}, nil, err
+			}
+			round.Unasked = run.isUnasked
 			return round, set, nil
 		}
 		set = nil
@@ -742,7 +757,7 @@ func (p *PG) rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt 
 	if len(raised) == 0 {
 		return nil, nil
 	}
-	round, set, err := p.readRound(ctx, tx, raised, adopt, correlationWait)
+	round, set, err := p.readRoundAs(ctx, tx, raised, adopt, correlationWait, nil)
 	if errors.Is(err, errNotCorrelated) {
 		slog.Warn("alarms were not checked for a cause, so each stands alone", "facility", "rules", "alarms", len(raised), "error", err.Error())
 		if adopt {
@@ -992,9 +1007,12 @@ func splitRoots(m map[string]string) ([]string, []string) {
 
 // rootNow is where the chooser puts an open component alarm now, whatever root
 // it names today, the zero value for a root of its own, and the rules it was
-// asked by. It writes nothing. When it cannot be asked it stands alone.
-func (p *PG) rootNow(ctx context.Context, tx pgx.Tx, alarmID string) (correlate.Rooting, *ruleSet, error) {
-	round, set, err := p.readRound(ctx, tx, []string{alarmID}, false, correlationWait)
+// asked by. It writes nothing. When it cannot be asked it stands alone. The
+// lists are read, or promotion would put back under its root one that a component
+// was just shown to answer for; batch has them read once for the alarms released
+// together.
+func (p *PG) rootNow(ctx context.Context, tx pgx.Tx, alarmID string, batch listBatch) (correlate.Rooting, *ruleSet, error) {
+	round, set, err := p.readRoundAs(ctx, tx, []string{alarmID}, false, correlationWait, &listsFrom{scope.Set{All: true}, batch})
 	if errors.Is(err, errNotCorrelated) {
 		slog.Warn("an alarm whose root cleared was not checked for another cause, so it stands alone", "facility", "rules", "alarm", alarmID, "error", err.Error())
 		return correlate.Rooting{}, nil, nil
@@ -1022,6 +1040,7 @@ const CausedSuppressed = "caused by an upstream outage: its root alarm notifies 
 const (
 	CausedCleared  = "cleared while caused by an upstream outage"
 	CausedPromoted = "its root cleared and it is still failing: now a root of its own, told as raised"
+	CausedApart    = "no longer shown to be caused by another alarm: now a root of its own, told as raised"
 )
 
 const causedRootSQL = `case when promoted_at is null then coalesce(root_alarm_id::text, '') else '' end`
@@ -1056,8 +1075,10 @@ func (p *PG) promoteDue(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return fmt.Errorf("storage: due promotions: %w", err)
 	}
+	batch := listBatch{}
+	p.readAhead(ctx, ids, batch)
 	for _, id := range ids {
-		if err := p.promoteOne(ctx, id, now); err != nil {
+		if err := p.promoteOne(ctx, id, now, batch); err != nil {
 			slog.Warn("a caused alarm whose root cleared was not promoted", "facility", "rules", "alarm", id, "error", err.Error())
 		}
 	}
@@ -1069,7 +1090,7 @@ func (p *PG) promoteDue(ctx context.Context, now time.Time) error {
 // upstream now explains it, it is re-pointed there and stays a caused alarm;
 // otherwise it is promoted, audited, health recomputed, and announced as
 // raised through the one queue seam, as a snooze's end announces (ADR-1318).
-func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) error {
+func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time, batch listBatch) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin promote: %w", err)
@@ -1104,7 +1125,7 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 	if !due {
 		return nil
 	}
-	other, set, err := p.rootNow(ctx, tx, alarmID)
+	other, set, err := p.rootNow(ctx, tx, alarmID, batch)
 	if err != nil {
 		return err
 	}
@@ -1126,6 +1147,10 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 		}
 		return tx.Commit(ctx)
 	}
+	why := CausedPromoted
+	if root == "" {
+		why = CausedApart
+	}
 	var promoted time.Time
 	if err := tx.QueryRow(ctx, `update alarm set promoted_at = now(), updated_at = now()
 		where id = $1::uuid and cleared_at is null and promoted_at is null returning promoted_at`, alarmID).Scan(&promoted); errors.Is(err, pgx.ErrNoRows) {
@@ -1134,7 +1159,7 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 		return fmt.Errorf("storage: promote alarm %s: %w", alarmID, err)
 	}
 	if err := writeAlarmAudit(ctx, tx, "", "promote", alarmID, map[string]any{"promoted_at": nil, "root_alarm_id": root},
-		map[string]any{"component": compName, "dedup_key": dedup, "promoted_at": promoted, "root_alarm_id": root, "Message": CausedPromoted}); err != nil {
+		map[string]any{"component": compName, "dedup_key": dedup, "promoted_at": promoted, "root_alarm_id": root, "Message": why}); err != nil {
 		return err
 	}
 	if err := p.RecomputeHealth(ctx, tx, compID); err != nil {

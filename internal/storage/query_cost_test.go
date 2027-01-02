@@ -16,6 +16,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/connection"
+	"github.com/hyperscaleav/omniglass/internal/correlate"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
@@ -294,6 +295,131 @@ func TestQueryCostOfAnOutageAskingARuleOfYourOwn(t *testing.T) {
 			}
 			if under != items {
 				t.Errorf("the strip took in %d alarms, want %d", under, items)
+			}
+		},
+	})
+}
+
+// A strip that powers a fleet of quiet components is the reason for them all, and
+// the sweep checks those reasons again by what the others it powers show (#4578).
+// It reads them together, not one component at a time.
+func TestQueryCostOfCheckingReasonsAgain(t *testing.T) {
+	t.Parallel()
+	// Each leaf has stopped and answered again many times: what it shows now is
+	// one row, read by a probe, not its whole history sorted (queries.md Q5).
+	const history = 40
+	// old is how many alarms, for each item, have been open for a day.
+	const old = 5
+	r := querycost.Check(t, querycost.Path{
+		Name:         "check again the reasons of the alarms under one strip",
+		LogEveryPlan: true,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'strip', (select id from product limit 1)`)
+			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `with made as (
+					insert into connection_relationship (from_component_id, to_component_id, kind, medium, reached_through, by)
+					select s.id, c.id, 'power-cord', 'power-cord', false, 'hand' from component c join component s on s.name = 'strip' where c.name like 'leaf-%'
+					returning id, from_component_id, to_component_id
+				), carried as (
+					insert into connection_relationship_protocol (connection_id, protocol, direction, provider) select id, 'ac_power', 'forward', 'from' from made
+				)
+				insert into connection_edge (connection_id, protocol, provider_component_id, dependent_component_id, reached_through)
+				select id, 'ac_power', from_component_id, to_component_id, false from made`)
+			db.Exec(t, unreachableSQL, `strip`)
+			db.Exec(t, unreachableSQL, `leaf-%`)
+			db.Exec(t, `update alarm set correlation_rule_id = r.id, cause_protocol = 'ac_power',
+					root_alarm_id = s.id, cause_alarm_id = s.id
+				from correlation_rule r, alarm s join component sc on sc.id = s.component_id and sc.name = 'strip'
+				where r.name = 'upstream-down' and alarm.id <> s.id`)
+			// Many more alarms have been open for a day, past every rule's time
+			// limit: the sweep finds the recent few without reading those.
+			db.Exec(t, `insert into component (name, product_id) select 'old-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, old*items)
+			db.Exec(t, unreachableSQL, `old-%`)
+			db.Exec(t, `update alarm set raised_at = now() - interval '1 day' from component c where c.id = alarm.component_id and c.name like 'old-%'`)
+			// Newest last, and down: none of them answers now.
+			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, value, provenance, source)
+				select now() - n * interval '1 minute', 'component', c.id, t.id, to_jsonb(case when n % 2 = 0 then 'up' else 'down' end), 'observed', ''
+				from component c, property_type t, generate_series(1, $1::int) n
+				where c.name like 'leaf-%' and t.name = $2`, history, correlate.ReachableKey)
+			db.Exec(t, `insert into property_observed (component_id, property_type_id, instance, provenance, observer, observed_at)
+				select c.id, t.id, '', 'observed', '', now() from component c, property_type t
+				where c.name like 'leaf-%' and t.name = $1`, correlate.ReachableKey)
+			db.Exec(t, `vacuum analyze`)
+			return func() error { return gw.ExportSharpenReasons(ctx) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var under int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from alarm where root_alarm_id is not null`).Scan(&under); err != nil {
+				t.Fatal(err)
+			}
+			if under != items {
+				t.Errorf("%d alarms are under the strip, want all %d: none of the others is shown to answer", under, items)
+			}
+		},
+	})
+	for sql, c := range r.Large.Costs {
+		if strings.Contains(sql, "with recent as materialized") {
+			if read := querycost.RowsRead(c.Plan); read > 3*int64(r.Large.Items) {
+				t.Errorf("finding the alarms to ask again read %d rows for %d recent alarms among %d open: it reads every open alarm\n%s", read, r.Large.Items, (old+1)*r.Large.Items, c.Plan)
+			}
+			continue
+		}
+		if !strings.Contains(sql, "path as materialized (") {
+			continue
+		}
+		if read := querycost.RowsRead(c.Plan); read > history*int64(r.Large.Items)/4 {
+			t.Errorf("the read of what is around the strip read %d rows for %d leaves of %d readings each: it reads their history, not what they show now\n%s", read, r.Large.Items, history, c.Plan)
+		}
+	}
+}
+
+// A scoped reader's alarm list asks which reasons were read off components they
+// may not open, over every form of the rules behind them (#4578). The type
+// catalog those forms compile against is read once, however many forms there are.
+func TestQueryCostOfCheckingWhichReasonsAReaderMaySee(t *testing.T) {
+	t.Parallel()
+	var alarm string
+	querycost.Check(t, querycost.Path{
+		Name: "a scoped reader's alarm list checks which reasons they may see",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'strip', (select id from product limit 1)`)
+			db.Exec(t, `insert into component (name, product_id) select 'leaf', (select id from product limit 1)`)
+			db.Exec(t, unreachableSQL, `strip`)
+			db.Exec(t, unreachableSQL, `leaf`)
+			db.Exec(t, `update alarm set correlation_rule_id = r.id, cause_protocol = 'ac_power',
+					root_alarm_id = s.id, cause_alarm_id = s.id, cause_component_id = s.component_id
+				from correlation_rule r, alarm s join component sc on sc.id = s.component_id and sc.name = 'strip'
+				where r.name = 'upstream-power-lost' and alarm.id <> s.id`)
+			// Each past form says something of its own, so none is the same text.
+			db.Exec(t, `insert into past_correlation_rule (rule_id, rule_name, events, related_events, side, protocols, time_limit, "when", rule_official, since, until, replaced_at)
+				select r.id, r.name, r.events, r.related_events, r.side, r.protocols, r.time_limit, r."when" || ' && ' || n || ' > 0', r.official, n, n + 1, now() - interval '1 day'
+				from correlation_rule r, generate_series(1, $1::int) n where r.name = 'upstream-power-lost'`, items)
+			if err := db.Conn.QueryRow(ctx, `select a.id::text from alarm a join component c on c.id = a.component_id where c.name = 'leaf'`).Scan(&alarm); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `vacuum analyze`)
+			return func() error {
+				_, err := gw.ReasonReads(ctx, []string{alarm}, scope.Set{})
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var forms int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from past_correlation_rule`).Scan(&forms); err != nil {
+				t.Fatal(err)
+			}
+			if forms != items {
+				t.Errorf("%d earlier forms, want %d: the path had nothing to compile", forms, items)
 			}
 		},
 	})

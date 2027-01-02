@@ -181,8 +181,11 @@ type graph struct {
 func newGraph(rules []Rule, edges []Edge, alarms []Alarm) *graph {
 	g := &graph{rules: slices.Clone(rules), byEvent: map[string][]int{}, up: map[string][]Edge{}, down: map[string][]Edge{},
 		alarms: alarms, at: map[string]int{}, byComp: map[string][]int{}, hidden: map[string]bool{}}
+	// The order pick breaks its last tie by, so that of two ways through a
+	// component with no alarm the walk keeps the one pick would: the rule whose
+	// when reads more, then a person's own, then by name.
 	slices.SortFunc(g.rules, func(a, b Rule) int {
-		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID), cmp.Compare(a.Since, b.Since),
+		return cmp.Or(cmp.Compare(b.Checks, a.Checks), compareOwnFirst(a.Shipped, b.Shipped), cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID), cmp.Compare(a.Since, b.Since),
 			cmp.Compare(a.Event, b.Event), cmp.Compare(a.Related, b.Related))
 	})
 	for i, r := range g.rules {
@@ -237,6 +240,9 @@ type hop struct {
 	rule, via string
 	edge      Edge
 	related   string
+	// What the rule says of itself, for choosing between two that fit.
+	checks  int
+	shipped bool
 }
 
 // offer is an alarm that may be x's cause: the first hop from x on the way to
@@ -341,7 +347,7 @@ func (g *graph) offered(x Alarm, only string, tell seen) []offer {
 					}
 					first := v.first
 					if depth == 0 {
-						first = hop{rule: r.ID, via: e.Upstream, edge: e, related: r.Related}
+						first = hop{rule: r.ID, via: e.Upstream, edge: e, related: r.Related, checks: r.Checks, shipped: r.Shipped}
 					}
 					asks := v.asks
 					if r.When != nil {
@@ -363,7 +369,7 @@ func (g *graph) offered(x Alarm, only string, tell seen) []offer {
 								miss, over = MissTime, true
 							case x.Since.Add(gap).Before(a.Since) || openedFirst(x, a.rootSince()):
 								miss = MissTime
-							case g.reachesOwn(a, own):
+							case g.reachesOwn(a, own), depth == 0 && g.feeds(x, a, e):
 								miss = MissLoop
 							case !g.holds(asks, x, a):
 								miss = MissWhen
@@ -428,6 +434,13 @@ func pick(found []offer) offer {
 		}
 		return 0
 	}
+	// One under another that is offered too says less of x than that one does.
+	under := func(o offer) int {
+		if o.alarm.Root != "" && slices.ContainsFunc(found, func(b offer) bool { return b.alarm.ID == o.alarm.Root }) {
+			return 1
+		}
+		return 0
+	}
 	port := func(o offer) int {
 		if o.onPort {
 			return 1
@@ -435,12 +448,42 @@ func pick(found []offer) offer {
 		return 0
 	}
 	return slices.MinFunc(found, func(a, b offer) int {
-		return cmp.Or(cmp.Compare(late(a), late(b)), cmp.Compare(port(a), port(b)),
+		return cmp.Or(cmp.Compare(late(a), late(b)), cmp.Compare(port(a), port(b)), cmp.Compare(under(a), under(b)),
 			cmp.Compare(a.alarm.Component, b.alarm.Component), cmp.Compare(a.alarm.Key, b.alarm.Key),
 			cmp.Compare(a.alarm.Instance, b.alarm.Instance), cmp.Compare(a.alarm.EventRule, b.alarm.EventRule), cmp.Compare(a.alarm.ID, b.alarm.ID),
 			cmp.Compare(a.first.edge.Upstream, b.first.edge.Upstream), cmp.Compare(a.first.edge.Protocol, b.first.edge.Protocol),
 			cmp.Compare(a.first.edge.Port, b.first.edge.Port), cmp.Compare(a.first.edge.DependentPort, b.first.edge.DependentPort),
-			cmp.Compare(a.first.rule, b.first.rule), cmp.Compare(a.first.related, b.first.related))
+			cmp.Compare(b.first.checks, a.first.checks), compareOwnFirst(a.first.shipped, b.first.shipped), cmp.Compare(a.first.rule, b.first.rule), cmp.Compare(a.first.related, b.first.related))
+	})
+}
+
+// compareOwnFirst orders a person's own rule before a shipped one.
+func compareOwnFirst(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	}
+	return -1
+}
+
+// feeds reports whether x's component is a power feed of a's, by a rule that
+// fits that way round, while e would have x lose its network to a. A switch can't
+// be why the PDU that powers it went out, unless the PDU is shown not to be why
+// the switch did.
+func (g *graph) feeds(x, a Alarm, e Edge) bool {
+	if IsPower(e.Protocol) {
+		return false
+	}
+	return slices.ContainsFunc(g.up[a.Component], func(back Edge) bool {
+		if back.Upstream != x.Component || !IsPower(back.Protocol) {
+			return false
+		}
+		return slices.ContainsFunc(g.byEvent[a.Key], func(ri int) bool {
+			r := g.rules[ri]
+			return !r.Downstream && r.covers(a) && r.along(back) && r.misses(x, back) == "" && (r.When == nil || g.holds([]ask{{ri, back}}, a, x))
+		})
 	})
 }
 
@@ -554,6 +597,10 @@ type Round struct {
 	Raised   []string
 	Adopt    []string
 	Adopting bool
+	// Unasked reports, once the rules have been asked, an alarm one could not be
+	// checked for. Again leaves such an alarm the root it has: not checked is not
+	// the same as no rule fits. Nil when every rule can be checked.
+	Unasked func(alarmID string) bool
 }
 
 // Decision is a round's roots: each raised alarm that has one (absent for
@@ -693,8 +740,15 @@ func Decide(r Round) Decision {
 		}
 	}
 	d := Decision{Raised: map[string]Rooting{}, Adopted: map[string]Rooting{}}
+	worth := worthOf(g.rules)
 	for _, a := range alarms {
 		now := Rooting{a.Named, a.Cause}
+		// A reason read off other components stays when the alarm is only given
+		// the same cause again by a rule that says less: the lists are not read
+		// as an alarm opens.
+		if was := initial[a.ID].Cause; !raised[a.ID] && now.Alarm != "" && now.Alarm == was.Alarm && now.Via == was.Via && worth.sharper(was.Rule, now.Rule) {
+			now.Cause = was
+		}
 		switch {
 		case raised[a.ID] && a.Named != "":
 			d.Raised[a.ID] = now

@@ -8,9 +8,8 @@ refs: [4591, 4174, 4197, 4198, 3759]
 
 - **Date:** 2027-01-01 | **Status:** Accepted | **Pages:** [rules and severity](/admin-guide/automation/rules/#several-events-in-one-rule), [alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)
 - **Decision:** (#4591)
-  1. **Each side is a list** with at least one entry, and no most: every entry of one is paired with every entry of
-     the other. Any event on one side pairs with any event on the other. The order
-     of a list means nothing, and an event is listed once on a side.
+  1. **Each side is a list of one or more entries, with no upper limit.** Every entry on one side pairs with every
+     entry on the other. The order of a list means nothing, and an event is listed once on a side.
   2. **A setting about one event stays on its entry:** `alarm_effect`, `caused` and `same_port`. `same_port` leaves
      `relationship`: it goes on the entry for the component at the upstream end of the connection, where the port is.
   3. **A `caused_by` rule still groups alarms,** so every entry names the value an alarm rule reads. A refusal names the

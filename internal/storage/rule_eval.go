@@ -1389,6 +1389,12 @@ func (p *PG) sweepEventRulesWith(ctx context.Context, now time.Time, streaks fun
 	if err != nil {
 		slog.Warn("the alarms whose cause may have gone could not be checked; the next sweep tries again", "facility", "rules", "error", err.Error())
 	}
+	// The alarms grouped by a rule that reads what other components show, which
+	// is read again (#4578). Before the promotions too, which tell of one that
+	// comes apart.
+	if err := p.sharpenReasons(ctx, now); err != nil {
+		slog.Warn("the reasons alarms are grouped by could not be checked again; the next sweep tries again", "facility", "rules", "error", err.Error())
+	}
 	// The services whose manages relationship ended, dropped from the
 	// firings and alarms that name them (#3633).
 	if err := p.dropManagersWithoutRelationship(ctx); err != nil {

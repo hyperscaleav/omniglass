@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // correlationWire is the read that says why an alarm is grouped, or is not.
@@ -60,12 +62,12 @@ func TestAnAlarmSaysWhyItIsGroupedOrNotOverHTTP(t *testing.T) {
 			t.Errorf("upstream-power-lost looked along %+v, want ac_power from pdu-1's 3", r.Relationship)
 		}
 	}
-	if want := map[string]string{"connected-component-down": "event", "upstream-power-lost": "related_event", "upstream-network-lost": "relationship", "host-down": "relationship", "switch-port-down": "relationship", "source-down": "event"}; alone.Caused || alone.Cause != nil || !maps.Equal(said, want) {
+	if want := map[string]string{"connected-component-down": "event", "upstream-power-lost": "related_event", "upstream-down": "related_event", "upstream-network-lost": "relationship", "host-down": "relationship", "switch-port-down": "relationship", "source-down": "event"}; alone.Caused || alone.Cause != nil || !maps.Equal(said, want) {
 		t.Errorf("an alarm that stands alone says %+v, want %v", alone, want)
 	}
 	hidden := func(raw string, names bool) {
 		t.Helper()
-		if strings.Contains(raw, f.ids["pdu-1"]) || strings.Contains(raw, "ac_power") || names && strings.Contains(raw, "upstream-power-lost") || !names && strings.Contains(raw, "pdu-1") {
+		if strings.Contains(raw, f.ids["pdu-1"]) || strings.Contains(raw, "ac_power") || names && (strings.Contains(raw, "upstream-power-lost") || strings.Contains(raw, "upstream-down")) || !names && strings.Contains(raw, "pdu-1") {
 			t.Errorf("a reader who may not open pdu-1 is told: %s", raw)
 		}
 	}
@@ -80,9 +82,9 @@ func TestAnAlarmSaysWhyItIsGroupedOrNotOverHTTP(t *testing.T) {
 	root := f.stopAnswering("pdu-1", "secret pdu message")
 	got, _ := f.correlation(f.owner, "codec-1", child)
 	if !got.Caused || got.RootAlarm == nil || got.RootAlarm.ID != root || len(got.Rules) != 0 || got.Cause == nil ||
-		got.Cause.AlarmID != root || got.Cause.Component != "pdu-1" || got.Cause.Rule != "upstream-power-lost" ||
+		got.Cause.AlarmID != root || got.Cause.Component != "pdu-1" || got.Cause.Rule != "upstream-down" ||
 		got.Cause.Relationship == nil || *got.Cause.Relationship != (causeEdgeWire{f.ids["pdu-1"], "pdu-1", "ac_power", "3"}) {
-		t.Errorf("a grouped alarm says %+v cause %+v, want pdu-1's alarm by upstream-power-lost over ac_power from 3", got, got.Cause)
+		t.Errorf("a grouped alarm says %+v cause %+v, want pdu-1's alarm by upstream-down over ac_power from 3", got, got.Cause)
 	}
 	scoped, raw = f.correlation(codecOnly, "codec-1", child)
 	hidden(raw, true)
@@ -197,7 +199,7 @@ func TestCorrelationRulesOverHTTP(t *testing.T) {
 	for _, r := range list.Rules {
 		on[r.Name] = r.Enabled
 	}
-	if want := map[string]bool{"connected-component-down": true, "not-a-shipped-rule": true, "source-down": true, "switch-port-down": true, "upstream-power-lost": false, "upstream-network-lost": true, "host-down": true}; !maps.Equal(on, want) {
+	if want := map[string]bool{"connected-component-down": true, "not-a-shipped-rule": true, "source-down": true, "switch-port-down": true, "upstream-power-lost": false, "upstream-down": true, "upstream-network-lost": true, "host-down": true}; !maps.Equal(on, want) {
 		t.Errorf("rules on = %v, want %v", on, want)
 	}
 	f.c.do(f.owner, http.MethodDelete, rules+"/local/not-a-shipped-rule", nil, http.StatusNoContent)
@@ -244,7 +246,9 @@ func TestACorrelationRuleIsPreviewedAndThenApplied(t *testing.T) {
 		return w, string(raw)
 	}
 	f.c.do(f.owner, http.MethodPost, "/relationships", connectBody("power-cord", "pdu-1", "3", "codec-1"), http.StatusCreated)
-	f.c.do(f.owner, http.MethodPatch, rules+"/builtin/upstream-power-lost", map[string]any{"enabled": false}, http.StatusOK)
+	for _, shipped := range []string{"/builtin/upstream-power-lost", "/builtin/upstream-down"} {
+		f.c.do(f.owner, http.MethodPatch, rules+shipped, map[string]any{"enabled": false}, http.StatusOK)
+	}
 	f.stopAnswering("pdu-1", "pdu unreachable")
 	child := f.stopAnswering("codec-1", "codec unreachable")
 	rule := map[string]any{"event": []any{map[string]any{"sample_key": "endpoint-reachable"}}, "related_event": []any{map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"}},
@@ -304,5 +308,118 @@ func TestAKeyACorrelationRuleReadsIsAConflictToDelete(t *testing.T) {
 		if raw := f.c.do(f.owner, http.MethodDelete, path, nil, http.StatusConflict); !strings.Contains(string(raw), "reads-both") {
 			t.Errorf("deleting %s is refused with %s, want the rule named", path, raw)
 		}
+	}
+}
+
+// The reason an alarm is grouped by can be read off components the reader may
+// not open (#4578): a reader who cannot open one of them is told the cause and
+// no reason.
+func TestAReasonReadFromAHiddenComponentIsNotTold(t *testing.T) {
+	t.Parallel()
+	f := newDependencyE2E(t)
+	f.c.do(f.owner, http.MethodPost, "/relationships", connectBody("power-cord", "pdu-1", "3", "codec-1"), http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/relationships", connectBody("power-cord", "pdu-1", "4", "panel-1"), http.StatusCreated)
+	viewer := func(name string, comps ...string) string {
+		var g []grant
+		for _, c := range comps {
+			g = append(g, grant{role: "viewer", scopeKind: "component", scopeID: f.ids[c]})
+		}
+		return userWithGrants(t, f.ctx, f.dsn, name, g)
+	}
+	both := viewer("sees-both", "codec-1", "pdu-1")
+	three := viewer("sees-three", "codec-1", "pdu-1", "panel-1")
+	f.stopAnswering("pdu-1", "pdu unreachable")
+	child := f.stopAnswering("codec-1", "codec unreachable")
+
+	for tok, want := range map[string]string{f.owner: "upstream-down", three: "upstream-down", both: ""} {
+		got, raw := f.correlation(tok, "codec-1", child)
+		if got.Cause == nil || got.Cause.Component != "pdu-1" || got.Cause.AlarmID == "" || got.Cause.Rule != want {
+			t.Errorf("the cause reads %+v, want pdu-1's alarm with the rule %q", got.Cause, want)
+		}
+		if want == "" && strings.Contains(raw, "upstream-down") {
+			t.Errorf("the rule is told: %s", raw)
+		}
+		list := string(f.c.do(tok, http.MethodGet, "/alarms", nil, http.StatusOK))
+		if strings.Contains(list, "upstream-down") != (want != "") {
+			t.Errorf("the alarm list, for the rule %q: %s", want, list)
+		}
+	}
+}
+
+// A rule that reads no list names the alarm only because no rule that reads one
+// fitted, so its name tells as much and is withheld alike. That holds after the
+// list rules are switched off, changed or deleted, and after their earlier forms
+// are gone: the name was chosen under the rules of its time.
+func TestARuleNamedBecauseNoListRuleFittedIsNotToldEither(t *testing.T) {
+	t.Parallel()
+	const listRule, rules = "/correlation-rules/local/net-list", "/correlation-rules"
+	rule := func(name, protocol, when string) map[string]any {
+		return map[string]any{"name": name, "event": []any{map[string]any{"sample_key": "endpoint-reachable"}},
+			"related_event": []any{map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"}},
+			"relationship":  map[string]any{"side": "upstream", "protocols": []string{protocol}},
+			"time_limit":    "10m", "type": "caused_by", "when": when}
+	}
+	netList := func(f *dependencyE2E) {
+		f.c.do(f.owner, http.MethodPost, rules, rule("net-list", "network", `all(related_event.component.downstream.network, .down)`), http.StatusCreated)
+		f.c.do(f.owner, http.MethodPatch, listRule, map[string]any{"enabled": true}, http.StatusOK)
+	}
+	off := func(f *dependencyE2E, name string) {
+		f.c.do(f.owner, http.MethodPatch, rules+"/builtin/"+name, map[string]any{"enabled": false}, http.StatusOK)
+	}
+	for name, then := range map[string]func(f *dependencyE2E){
+		"the list rules in force": func(*dependencyE2E) {},
+		"one switched off, another on a different protocol": func(f *dependencyE2E) {
+			netList(f)
+			off(f, "upstream-power-lost")
+		},
+		"all switched off and their history gone": func(f *dependencyE2E) {
+			off(f, "upstream-power-lost")
+			forgetPastRules(t, f)
+		},
+		"one deleted and its history gone": func(f *dependencyE2E) {
+			netList(f)
+			off(f, "upstream-power-lost")
+			f.c.do(f.owner, http.MethodDelete, listRule, nil, http.StatusNoContent)
+			forgetPastRules(t, f)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newDependencyE2E(t)
+			f.c.do(f.owner, http.MethodPost, "/relationships", connectBody("power-cord", "pdu-1", "3", "codec-1"), http.StatusCreated)
+			f.c.do(f.owner, http.MethodPost, "/relationships", connectBody("power-cord", "pdu-1", "4", "panel-1"), http.StatusCreated)
+			off(f, "upstream-down")
+			f.c.do(f.owner, http.MethodPost, rules, rule("power-cut", "ac_power", ""), http.StatusCreated)
+			f.c.do(f.owner, http.MethodPatch, rules+"/local/power-cut", map[string]any{"enabled": true}, http.StatusOK)
+			both := userWithGrants(t, f.ctx, f.dsn, "sees-both", []grant{
+				{role: "viewer", scopeKind: "component", scopeID: f.ids["codec-1"]}, {role: "viewer", scopeKind: "component", scopeID: f.ids["pdu-1"]}})
+			f.stopAnswering("pdu-1", "pdu unreachable")
+			child := f.stopAnswering("codec-1", "codec unreachable")
+			then(f)
+
+			for tok, want := range map[string]string{f.owner: "power-cut", both: ""} {
+				got, raw := f.correlation(tok, "codec-1", child)
+				if got.Cause == nil || got.Cause.Component != "pdu-1" || got.Cause.Rule != want {
+					t.Errorf("the cause reads %+v, want pdu-1's alarm with the rule %q", got.Cause, want)
+				}
+				if want == "" && strings.Contains(raw, "power-cut") {
+					t.Errorf("the rule is told: %s", raw)
+				}
+			}
+		})
+	}
+}
+
+// forgetPastRules drops the earlier forms of rules, as the sweep does once no
+// open alarm needs them.
+func forgetPastRules(t *testing.T, f *dependencyE2E) {
+	t.Helper()
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(f.ctx) }()
+	if _, err := conn.Exec(f.ctx, `delete from past_correlation_rule`); err != nil {
+		t.Fatal(err)
 	}
 }

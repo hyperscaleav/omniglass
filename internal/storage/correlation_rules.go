@@ -430,6 +430,9 @@ func checkRelatedWhen(ctx context.Context, q querier, r *CorrelationRule) error 
 	if err != nil {
 		return err
 	}
+	if w.ReadsAround() {
+		return invalidCorrelation("when: component.upstream and component.downstream are read by a %s rule alone: a %s rule would never fit with them", CorrelationCausedBy, CorrelationRelatedTo)
+	}
 	for _, read := range w.Reads() {
 		for _, e := range entriesOf(r) {
 			if e.side == read.Side && e.EventType != "" {
@@ -445,6 +448,12 @@ func compiledWhen(ctx context.Context, q querier, when string) (*rules.Correlati
 	if err != nil {
 		return nil, err
 	}
+	return whenIn(catalog, when)
+}
+
+// whenIn compiles when against a type catalog already read, for a caller with
+// many to compile. Pure.
+func whenIn(catalog rules.StandardEnvSpec, when string) (*rules.CorrelationWhen, error) {
 	return rules.CompileCorrelation(rules.CorrelationEnvSpec{Property: catalog.Property, Metric: catalog.Metric}, when)
 }
 
@@ -561,6 +570,11 @@ func (p *PG) UpsertCorrelationRules(ctx context.Context, specs []CorrelationRule
 				}
 			case len(there) > 0:
 				r.since = version
+				// upstream-down takes over part of what upstream-power-lost said:
+				// where that was switched off, it arrives switched off too.
+				if was := there["upstream-power-lost"]; r.Name == "upstream-down" && was != nil && !was.Enabled {
+					r.Enabled = false
+				}
 			}
 			if _, err := tx.Exec(ctx, `insert into correlation_rule as r (namespace, name, label, description, events, related_events, side, protocols,
 					time_limit, type, "when", enabled, official, since)

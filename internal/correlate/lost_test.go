@@ -55,15 +55,19 @@ func TestThreeRulesGroupWhatOneOverAllOfThemWould(t *testing.T) {
 	}
 }
 
-// Switching one of the three off leaves the other two working.
-func TestOneOfTheThreeOffLeavesTheOthers(t *testing.T) {
+// Switching one of the shipped rules about a lost upstream off leaves the others
+// working, and power with no power claim still groups.
+func TestOneShippedUpstreamRuleOffLeavesTheOthers(t *testing.T) {
 	t.Parallel()
 	for protocol, rule := range map[string]string{"ac_power": "upstream-power-lost", "network": "upstream-network-lost", "host": "host-down"} {
 		x := outage("x", "down", 60)
 		for _, off := range []string{"", "upstream-power-lost", "upstream-network-lost", "host-down"} {
 			got, _ := correlate.Root(x, without(off), []correlate.Edge{edge("down", "up", protocol)}, []correlate.Alarm{outage("u", "up", 0), x})
 			want := correlate.Rooting{Root: "u", Cause: correlate.Cause{Alarm: "u", Rule: "r-" + rule, Via: "up", Protocol: protocol, Event: correlate.ReachableKey, Related: correlate.ReachableKey}}
-			if off == rule {
+			switch {
+			case off == rule && rule == "upstream-power-lost":
+				want.Cause.Rule = "r-upstream-down"
+			case off == rule:
 				want = correlate.Rooting{}
 			}
 			if got != want {

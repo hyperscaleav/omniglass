@@ -20,6 +20,8 @@ refs: [4174, 2895, 3737, 3752, 3869, 4196, 3635, 3638, 4166, 4197, 4198, 4574, 4
      `upstream-network-lost` and `host-down`. The name says what was lost, and turning one off leaves the other
      two on. With all three on, an outage groups the same alarms as before. No release had the old name, so
      nothing carries an old choice over.
+     **Amended (#4578):** `upstream-down` is a shipped rule again, for lost power that nothing shows was power
+     ([ADR-4578](/developer/architecture/decisions/adr-4578/)).
   3. **A rule has a time limit, and the three ship with ten minutes.** This is the one change in what they do.
      An alarm may still be noticed up to five minutes before its cause, and never more than the limit. The root it
      names is held to the five minutes alone. The limit
@@ -59,7 +61,9 @@ refs: [4174, 2895, 3737, 3752, 3869, 4196, 3635, 3638, 4166, 4197, 4198, 4574, 4
      **Amended (#4166):** what a dark port is under does not hang on the order, unless the connections loop,
      and the alarm on the port a component is plugged into gives way to any other cause the walk finds, however much
      nearer the port is, while the rule `connected-component-down` is on
-     ([ADR-4166](/developer/architecture/decisions/adr-4166/)).
+     ([ADR-4166](/developer/architecture/decisions/adr-4166/)). **Amended (#4578):** a component is not put down to
+     lost network on one it powers, so a PDU whose management port is on the switch it powers is the root
+     whichever opens first ([ADR-4578](/developer/architecture/decisions/adr-4578/)).
 - **How it is read:** a server keeps the rules that are on in memory, already made into the one statement that
   reads a round's alarms. That statement also reads a number that goes up with every write to the rules.
   When the number is not the one the server holds, it reads the rules again. So a change counts from the next

@@ -274,6 +274,9 @@ func (UnimplementedGateway) UpstreamThroughs(context.Context, [][2]string) (map[
 func (UnimplementedGateway) EntityLabels(context.Context, []string) (map[string]string, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) ReasonReads(context.Context, []string, scope.Set) (map[string]bool, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) RootAlarms(context.Context, []string) (map[string]RootAlarm, error) {
 	return nil, nil
 }

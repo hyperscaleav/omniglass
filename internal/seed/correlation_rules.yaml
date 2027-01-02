@@ -25,8 +25,8 @@
 #                  the very port the connection comes from (always so with side:
 #                  downstream)
 #   time_limit     the longest time between the two events
-#   when           left out here: an expression that narrows what the fields above
-#                  picked (#4197)
+#   when           optional: an expression that narrows what the fields above
+#                  picked (#4197); the two power rules carry one
 #   type           caused_by: the related event caused the event
 # host is not a connection's protocol until #3635 moves it.
 correlation_rules:
@@ -48,13 +48,27 @@ correlation_rules:
     time_limit: 10m
     type: caused_by
 
+  # A component that stops answering says nothing of why (#4578). So the reason
+  # says power was lost only where other components show it, and falls back to
+  # upstream-down. Of two rules that fit, the one whose when checks more is named.
   - name: upstream-power-lost
     label: Upstream power lost
-    description: A component stopped answering, so a component it gives power to stopped answering.
+    description: A component lost its power. Everything it powers stopped answering too, and another on its network still answers.
     event: [{ sample_key: endpoint-reachable }]
     related_event: [{ sample_key: endpoint-reachable, alarm_effect: outage }]
     relationship: { side: upstream, protocols: [ac_power] }
     time_limit: 10m
+    when: let fed = filter(related_event.component.downstream.power, len(.upstream.power) == 1 && !.has["battery-charge"]); any(fed, .down) && all(fed, .down) && any(related_event.component.upstream.network, any(.downstream.network, .answers))
+    type: caused_by
+
+  - name: upstream-down
+    label: Upstream down
+    description: A component stopped answering, so a component it gives power to stopped answering. Whether it lost power or its network is not known.
+    event: [{ sample_key: endpoint-reachable }]
+    related_event: [{ sample_key: endpoint-reachable, alarm_effect: outage }]
+    relationship: { side: upstream, protocols: [ac_power] }
+    time_limit: 10m
+    when: let fed = filter(related_event.component.downstream.power, len(.upstream.power) == 1 && !.has["battery-charge"]); none(fed, .answers)
     type: caused_by
 
   - name: upstream-network-lost
