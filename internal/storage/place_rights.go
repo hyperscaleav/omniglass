@@ -153,12 +153,13 @@ func (w *placeWatch) gained(ctx context.Context, tx pgx.Tx) error {
 }
 
 // movesWith is every row a grant can come to reach, or stop reaching, when
-// the rows ids of table change place: they and what is inside them, the systems
-// placed in a location among them, and the components placed there or in any of
-// those systems, since a role on a system reaches the components in it. It takes
-// a system or a component inside another even where it has a location of its own,
-// since a grant on the outer one itself reaches it, which is where it differs
-// from what a move brings a service to match (match_scope.go).
+// the rows ids of table change place: they, the locations inside a location among
+// them, the systems placed in those, and the components placed there or in any of
+// those systems, since a role on a system reaches the components in it. A system
+// that is a member of another is not taken with it: a role on the outer one does
+// not reach it. It takes a component inside another even where it has a location
+// of its own, since a grant on the outer one itself reaches it, which is where it
+// differs from what a move brings a service to match (match_scope.go).
 func movesWith(ctx context.Context, tx pgx.Tx, table scopeTable, ids []string) (map[scopeTable][]string, error) {
 	start := map[scopeTable][]string{locationTable: {}, systemTable: {}, componentTable: {}}
 	start[table] = ids
