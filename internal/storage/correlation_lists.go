@@ -357,33 +357,6 @@ func (s *ruleSet) readsLists() bool {
 	})
 }
 
-// apartFromLists is the rules no list rule could have named an alarm instead of:
-// those on a value and a protocol that none of them is on.
-func (s *ruleSet) apartFromLists() []string {
-	if !s.readsLists() {
-		return []string{}
-	}
-	type link struct{ event, protocol string }
-	listed := map[link]bool{}
-	for _, r := range s.rules {
-		if w := s.whens.of[formOf(r)]; w != nil && w.ReadsAround() {
-			for _, protocol := range r.Protocols {
-				listed[link{r.Event, protocol}] = true
-			}
-		}
-	}
-	rivals, ids := map[string]bool{}, []string{}
-	for _, r := range s.rules {
-		rivals[r.ID] = rivals[r.ID] || slices.ContainsFunc(r.Protocols, func(protocol string) bool { return listed[link{r.Event, protocol}] })
-	}
-	for id, rival := range rivals {
-		if !rival {
-			ids = append(ids, id)
-		}
-	}
-	return ids
-}
-
 // readAhead reads into batch, at once, the lists of every component the alarms
 // due a promotion may be asked about: they are under one cause or many, and read
 // one at a time they cost a walk of the same neighbors for each. What cannot be
@@ -555,15 +528,7 @@ func (p *PG) sharpenReasons(ctx context.Context, now time.Time) error {
 	return tx.Commit(ctx)
 }
 
-// reasonTextsSQL is the whens that name a list, of each form, now or past, of the
-// rules that grouped the alarms $1 and of every rule in force: which of them was
-// named turns on what each of them reads.
-const reasonTextsSQL = `with asked as (select correlation_rule_id as id from alarm where id = any($1::uuid[]) and correlation_rule_id is not null)
-	select id::text, "when" from correlation_rule where (enabled or id in (select id from asked)) and "when" ~ 'upstream|downstream'
-	union
-	select rule_id::text, "when" from past_correlation_rule where rule_id in (select id from asked) and "when" ~ 'upstream|downstream'`
-
-// reasonReadsSQL is which of the grouped alarms $1, by a rule not in $6, can have had their rule chosen
+// reasonReadsSQL is which of the grouped alarms $1 can have had their rule chosen
 // by what a component its reader may not open shows: one a step or two along the
 // paths ($2 to $5, as listWorldSQL has them) from any component
 // on the way from the alarm's up to its cause's. What is two steps from a
@@ -574,7 +539,7 @@ func reasonReadsSQL(seen readFilter) string {
 	), asked as materialized (
 		select a.id, a.component_id as c0, a.cause_component_id as via, coalesce(ca.component_id, a.cause_component_id) as stop
 		from alarm a left join alarm ca on ca.id = a.cause_alarm_id
-		where a.id = any($1::uuid[]) and a.correlation_rule_id is not null and not a.correlation_rule_id = any($6::uuid[]) and a.component_id is not null
+		where a.id = any($1::uuid[]) and a.correlation_rule_id is not null and a.component_id is not null
 	), pair as (
 		select distinct c0, stop from asked
 	), up(c0, stop, c) as (
@@ -619,49 +584,16 @@ func reasonReadsSQL(seen readFilter) string {
 	select distinct side.id::text from side where side.c in (select c from shut)`)
 }
 
-// ReasonReads is which of the alarms have a reason read off other components
-// (#4578) of which read does not admit every one. That reader is not told the
-// reason.
+// ReasonReads is which of the alarms have a reason that may turn on what a
+// component outside read shows (#4578). Which rule an alarm is grouped by was
+// settled by the rules of its time, and what those read is not kept: an earlier
+// form of a rule is dropped once no open alarm needs it. So every grouped alarm
+// is checked, along every path a list can name.
 func (p *PG) ReasonReads(ctx context.Context, alarmIDs []string, read scope.Set) (map[string]bool, error) {
-	rows, err := p.pool.Query(ctx, reasonTextsSQL, alarmIDs)
-	if err != nil {
-		return nil, fmt.Errorf("storage: the rules behind the reasons of %d alarms: %w", len(alarmIDs), err)
-	}
-	var id, text string
-	var forms [][2]string
-	if _, err := pgx.ForEachRow(rows, []any{&id, &text}, func() error { forms = append(forms, [2]string{id, text}); return nil }); err != nil {
-		return nil, fmt.Errorf("storage: the rules behind the reasons of %d alarms: %w", len(alarmIDs), err)
-	}
-	if len(forms) == 0 {
-		return map[string]bool{}, nil
-	}
-	// One read of the catalog for every form, however many there are.
-	catalog, err := catalogEnvSpec(ctx, p.pool, nil)
-	if err != nil {
-		return nil, err
-	}
-	// Once any rule reads the lists, the name of every rule turns on them: one
-	// that reads none is named only where those did not fit. So every grouped
-	// alarm they could have named is checked, against what they read.
 	var reads listReads
-	listed := false
-	for _, f := range forms {
-		w, err := whenIn(catalog, f[1])
-		switch {
-		case err != nil:
-			reads.everyPath() // what it read cannot be told, so take all it could
-		case !w.ReadsAround():
-			continue
-		default:
-			reads.add(w)
-		}
-		listed = true
-	}
-	if !listed {
-		return map[string]bool{}, nil
-	}
-	seen := newReadFilter(componentTable, read, 7)
-	args := append([]any{alarmIDs, reads.down1, reads.first, reads.down2, reads.second, p.correlation.Load().apartFromLists()}, seen.Args...)
+	reads.everyPath()
+	seen := newReadFilter(componentTable, read, 6)
+	args := append([]any{alarmIDs, reads.down1, reads.first, reads.down2, reads.second}, seen.Args...)
 	// The planner guesses this walk far too large and would compile it, which on
 	// a long list takes many times as long as running it.
 	tx, err := p.pool.Begin(ctx)
